@@ -1,0 +1,1350 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { soundEngine } from './audio/soundEngine';
+import { AudioControl } from './components/AudioControl';
+import { ActiveLungeAnim, ChessBoard } from './components/ChessBoard';
+import { FloatingPopup } from './components/FloatingNumbers';
+import { GameOverModal, OnlineRematchProps } from './components/GameOverModal';
+import { MainMenu } from './components/MainMenu';
+import {
+  MobileBossStrip,
+  MobileBottomSlot,
+  MobileUtilityBar,
+} from './components/MobileGameHud';
+import { OnlineLobbyModal } from './components/OnlineLobbyModal';
+import { HoveredEntity, PieceTooltip } from './components/PieceTooltip';
+import { OnlineHudInfo, Sidebar } from './components/Sidebar';
+import {
+  ActiveAfterimageVfx,
+  ActiveBeamVfx,
+  ActiveBurstVfx,
+} from './components/VfxOverlay';
+import { getAbilityAvailability } from './engine/abilities';
+import { chooseAiAction } from './engine/ai';
+import {
+  getMinionAt,
+  getObstacleAt,
+  getPieceAt,
+  isBossAt,
+  samePos,
+} from './engine/board';
+import { getActiveAbilities } from './engine/characters';
+import {
+  applyGameAction,
+  applyResign,
+  createBossGame,
+  createChessGame,
+} from './engine/gameReducer';
+import { getLegalMoves } from './engine/moves';
+import { AbilityId, BossId, GameAction, GameEvent, GameState, Pos, Team } from './engine/types';
+import {
+  P2PConnectionStatus,
+  P2PSession,
+  createHostSession,
+  joinGuestSession,
+} from './network/p2p';
+import {
+  P2PMessage,
+  PeerRole,
+  extractRoomCodeFromSearch,
+  validateAndApplyGuestAction,
+} from './network/protocol';
+import {
+  HapticKind,
+  dispatchBackNavigation,
+  hapticFeedback,
+  useBackHandler,
+  useIsTouchDevice,
+} from './platform/device';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Flag,
+  Home,
+  RotateCcw,
+  WifiOff,
+} from 'lucide-react';
+
+type ActiveMatchConfig =
+  | { kind: 'chess'; vsAi: boolean }
+  | { kind: 'online' }
+  | { kind: 'boss'; bossId: BossId };
+
+const ACTION_PENDING_TIMEOUT_MS = 4500;
+
+export const App: React.FC = () => {
+  const [matchConfig, setMatchConfig] = useState<ActiveMatchConfig | null>(null);
+  const [gameState, setGameState] = useState<GameState | null>(null);
+  const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null);
+  const [activeAbilityId, setActiveAbilityId] = useState<AbilityId | null>(null);
+  const [hoveredEntity, setHoveredEntity] = useState<HoveredEntity | null>(null);
+  const [inspectedEntity, setInspectedEntity] = useState<HoveredEntity | null>(null);
+  const [aiThinking, setAiThinking] = useState(false);
+  const isTouch = useIsTouchDevice();
+
+  // P2P Online State
+  const initialRoomFromUrl = useMemo(
+    () => (typeof window !== 'undefined' ? extractRoomCodeFromSearch(window.location.search) : null),
+    []
+  );
+  const [lobbyOpen, setLobbyOpen] = useState<boolean>(Boolean(initialRoomFromUrl));
+  const [lobbyInitialTab, setLobbyInitialTab] = useState<'create' | 'join'>(
+    initialRoomFromUrl ? 'join' : 'create'
+  );
+  const [lobbyInitialCode, setLobbyInitialCode] = useState<string>(initialRoomFromUrl ?? '');
+  const [onlineRole, setOnlineRole] = useState<PeerRole | null>(null);
+  const [onlineRoomCode, setOnlineRoomCode] = useState<string>('');
+  const [onlineStatus, setOnlineStatus] = useState<P2PConnectionStatus | 'idle'>('idle');
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [onlineDisconnectReason, setOnlineDisconnectReason] = useState<string | null>(null);
+  const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
+  const [localOnlineTeam, setLocalOnlineTeam] = useState<Team>('white');
+  const [isActionPending, setIsActionPending] = useState<boolean>(false);
+  const [confirmResign, setConfirmResign] = useState<boolean>(false);
+  const [rematchStatus, setRematchStatus] = useState<
+    'idle' | 'offered_by_me' | 'offered_by_peer' | 'declined'
+  >('idle');
+  const [peerOfferSwapColors, setPeerOfferSwapColors] = useState<boolean>(true);
+
+  // Transient VFX & Animation states
+  const [lastMove, setLastMove] = useState<{ from: Pos; to: Pos } | null>(null);
+  const [lungeAnim, setLungeAnim] = useState<ActiveLungeAnim | null>(null);
+  const [bossHitFlash, setBossHitFlash] = useState(false);
+  const [sansDodgeAnim, setSansDodgeAnim] = useState(false);
+  const [boardShake, setBoardShake] = useState(false);
+  const [beams, setBeams] = useState<ActiveBeamVfx[]>([]);
+  const [bursts, setBursts] = useState<ActiveBurstVfx[]>([]);
+  const [afterimages, setAfterimages] = useState<ActiveAfterimageVfx[]>([]);
+  const [popups, setPopups] = useState<FloatingPopup[]>([]);
+
+  // Refs for fresh closures inside PeerJS callbacks
+  const sessionRef = useRef<P2PSession | null>(null);
+  const stateRef = useRef<GameState | null>(null);
+  const teamsRef = useRef<{ hostTeam: Team; guestTeam: Team }>({
+    hostTeam: 'white',
+    guestTeam: 'black',
+  });
+  const seqRef = useRef<number>(0);
+  const pendingTimerRef = useRef<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const vfxIdRef = useRef(1);
+  const nextVfxId = () => `vfx-${vfxIdRef.current++}`;
+
+  useEffect(() => {
+    stateRef.current = gameState;
+  }, [gameState]);
+
+  const showNotice = useCallback((msg: string) => {
+    setOnlineNotice(msg);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setOnlineNotice(null);
+      noticeTimerRef.current = null;
+    }, 3400);
+  }, []);
+
+  const clearPendingLock = useCallback(() => {
+    if (pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+    setIsActionPending(false);
+  }, []);
+
+  const armPendingLock = useCallback(() => {
+    clearPendingLock();
+    setIsActionPending(true);
+    pendingTimerRef.current = window.setTimeout(() => {
+      pendingTimerRef.current = null;
+      setIsActionPending(false);
+      showNotice('Нет ответа от Хоста — попробуйте выполнить ход ещё раз.');
+    }, ACTION_PENDING_TIMEOUT_MS);
+  }, [clearPendingLock, showNotice]);
+
+  const stripRoomQueryParam = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.search.includes('room=')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  const clearTransientVisuals = useCallback(() => {
+    setLastMove(null);
+    setLungeAnim(null);
+    setBossHitFlash(false);
+    setSansDodgeAnim(false);
+    setBoardShake(false);
+    setBeams([]);
+    setBursts([]);
+    setAfterimages([]);
+    setPopups([]);
+    setHoveredEntity(null);
+    setInspectedEntity(null);
+    setConfirmResign(false);
+  }, []);
+
+  const destroyOnlineSession = useCallback(
+    (sendLeave = true) => {
+      clearPendingLock();
+      if (sessionRef.current) {
+        sessionRef.current.destroy(sendLeave);
+        sessionRef.current = null;
+      }
+      setOnlineRole(null);
+      setOnlineRoomCode('');
+      setOnlineStatus('idle');
+      setOnlineError(null);
+      setOnlineDisconnectReason(null);
+      setRematchStatus('idle');
+      setConfirmResign(false);
+      seqRef.current = 0;
+    },
+    [clearPendingLock]
+  );
+
+  // Clean up WebRTC on unmount
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current !== null) window.clearTimeout(pendingTimerRef.current);
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+      sessionRef.current?.destroy(true);
+      sessionRef.current = null;
+    };
+  }, []);
+
+  const triggerEvents = useCallback((events: GameEvent[]) => {
+    let strongestHaptic: HapticKind | null = null;
+    const hapticRank: Record<HapticKind, number> = { tap: 1, hit: 2, ability: 3, heavy: 4 };
+    const queueHaptic = (kind: HapticKind) => {
+      if (!strongestHaptic || hapticRank[kind] > hapticRank[strongestHaptic]) {
+        strongestHaptic = kind;
+      }
+    };
+
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'sound':
+          soundEngine.play(ev.sfx);
+          if (
+            ev.sfx === 'sandevistan' ||
+            ev.sfx === 'victory' ||
+            ev.sfx === 'defeat' ||
+            ev.sfx === 'bossRoar' ||
+            ev.sfx === 'revive'
+          ) {
+            queueHaptic('heavy');
+          } else if (
+            ev.sfx === 'laser' ||
+            ev.sfx === 'choke' ||
+            ev.sfx === 'harpoon' ||
+            ev.sfx === 'obsidian' ||
+            ev.sfx === 'shadowStep' ||
+            ev.sfx === 'silentSlash' ||
+            ev.sfx === 'bossLaser'
+          ) {
+            queueHaptic('ability');
+          } else if (ev.sfx === 'capture' || ev.sfx === 'bossHit') {
+            queueHaptic('hit');
+          }
+          break;
+
+        case 'move':
+          setLastMove({ from: ev.from, to: ev.to });
+          queueHaptic('tap');
+          if (ev.sandevistan) {
+            const id = nextVfxId();
+            setAfterimages((prev) => [...prev, { id, from: ev.from, to: ev.to }]);
+            window.setTimeout(() => {
+              setAfterimages((prev) => prev.filter((a) => a.id !== id));
+            }, 780);
+          }
+          break;
+
+        case 'bounce_attack': {
+          queueHaptic('hit');
+          const dxTiles = Math.max(-2, Math.min(2, ev.target.col - ev.from.col));
+          const dyTiles = Math.max(-2, Math.min(2, ev.target.row - ev.from.row));
+          setLungeAnim({ pieceId: ev.pieceId, dxTiles, dyTiles });
+          window.setTimeout(() => setLungeAnim(null), 400);
+
+          if (ev.sandevistan) {
+            const id = nextVfxId();
+            setAfterimages((prev) => [...prev, { id, from: ev.from, to: ev.target }]);
+            window.setTimeout(() => {
+              setAfterimages((prev) => prev.filter((a) => a.id !== id));
+            }, 780);
+          }
+          break;
+        }
+
+        case 'damage': {
+          queueHaptic('hit');
+          const id = nextVfxId();
+          const text = ev.label ?? `-${ev.amount}`;
+          const color = ev.targetKind === 'hero' ? 'red' : 'amber';
+          setPopups((prev) => [...prev, { id, pos: ev.pos, text, color }]);
+          window.setTimeout(() => {
+            setPopups((prev) => prev.filter((p) => p.id !== id));
+          }, 1180);
+          break;
+        }
+
+        case 'floating_text': {
+          const id = nextVfxId();
+          setPopups((prev) => [
+            ...prev,
+            { id, pos: ev.pos, text: ev.text, color: ev.color },
+          ]);
+          window.setTimeout(() => {
+            setPopups((prev) => prev.filter((p) => p.id !== id));
+          }, 1180);
+          break;
+        }
+
+        case 'vfx_beam': {
+          queueHaptic('ability');
+          const id = nextVfxId();
+          setBeams((prev) => [
+            ...prev,
+            {
+              id,
+              kind: ev.kind,
+              from: ev.from,
+              to: ev.to,
+              width: ev.width,
+            },
+          ]);
+          if (ev.kind === 'gaster' || ev.kind === 'eye_dash' || ev.kind === 'laser') {
+            setBoardShake(true);
+            window.setTimeout(() => setBoardShake(false), 340);
+          }
+          window.setTimeout(() => {
+            setBeams((prev) => prev.filter((b) => b.id !== id));
+          }, 620);
+          break;
+        }
+
+        case 'vfx_burst': {
+          queueHaptic(ev.kind === 'phase2' ? 'heavy' : 'ability');
+          const id = nextVfxId();
+          setBursts((prev) => [...prev, { id, kind: ev.kind, pos: ev.pos }]);
+          if (ev.kind === 'phase2') {
+            setBoardShake(true);
+            window.setTimeout(() => setBoardShake(false), 400);
+          }
+          window.setTimeout(() => {
+            setBursts((prev) => prev.filter((b) => b.id !== id));
+          }, 580);
+          break;
+        }
+
+        case 'boss_hit':
+          queueHaptic('heavy');
+          setBossHitFlash(true);
+          setBoardShake(true);
+          window.setTimeout(() => {
+            setBossHitFlash(false);
+            setBoardShake(false);
+          }, 360);
+          break;
+
+        case 'boss_dodge':
+          setSansDodgeAnim(true);
+          window.setTimeout(() => setSansDodgeAnim(false), 440);
+          break;
+
+        default:
+          break;
+      }
+    }
+
+    if (strongestHaptic) {
+      hapticFeedback(strongestHaptic);
+    }
+  }, []);
+
+  /**
+   * Host helper: commits authoritative state locally and broadcasts sync_state + events to Guest.
+   */
+  const hostCommitAndBroadcast = useCallback(
+    (nextState: GameState, events: GameEvent[], hostTeam: Team, guestTeam: Team) => {
+      stateRef.current = nextState;
+      teamsRef.current = { hostTeam, guestTeam };
+      seqRef.current += 1;
+
+      setGameState(nextState);
+      setLocalOnlineTeam(hostTeam);
+      setActiveAbilityId(null);
+      setInspectedEntity(null);
+      setConfirmResign(false);
+
+      if (nextState.lockedPieceId && nextState.activeTeam === hostTeam) {
+        setSelectedPieceId(nextState.lockedPieceId);
+      } else {
+        setSelectedPieceId(null);
+      }
+
+      if (events.length > 0) {
+        triggerEvents(events);
+      }
+
+      sessionRef.current?.send({
+        type: 'sync_state',
+        state: nextState,
+        events,
+        hostTeam,
+        guestTeam,
+        seq: seqRef.current,
+      });
+    },
+    [triggerEvents]
+  );
+
+  /**
+   * Host authoritative rematch launcher (supports optional color swap without reconnecting P2P!).
+   */
+  const startHostRematch = useCallback(
+    (swapColors: boolean) => {
+      const prevTeams = teamsRef.current;
+      const nextHostTeam: Team = swapColors ? prevTeams.guestTeam : prevTeams.hostTeam;
+      const nextGuestTeam: Team = swapColors ? prevTeams.hostTeam : prevTeams.guestTeam;
+
+      clearTransientVisuals();
+      setRematchStatus('idle');
+      soundEngine.play('uiClick');
+
+      const fresh = createChessGame('chess_online');
+      hostCommitAndBroadcast(fresh, [], nextHostTeam, nextGuestTeam);
+    },
+    [clearTransientVisuals, hostCommitAndBroadcast]
+  );
+
+  const handleHostIncomingMessage = useCallback(
+    (msg: P2PMessage) => {
+      const current = stateRef.current;
+      const { hostTeam, guestTeam } = teamsRef.current;
+
+      switch (msg.type) {
+        case 'hello':
+          if (current) {
+            sessionRef.current?.send({
+              type: 'sync_state',
+              state: current,
+              events: [],
+              hostTeam,
+              guestTeam,
+              seq: seqRef.current,
+            });
+          }
+          break;
+
+        case 'action': {
+          if (!current) return;
+          const validated = validateAndApplyGuestAction(current, guestTeam, msg.action);
+          if (!validated.ok) {
+            sessionRef.current?.send({
+              type: 'action_rejected',
+              reason: validated.reason ?? 'Недопустимый ход.',
+            });
+            return;
+          }
+          hostCommitAndBroadcast(validated.state, validated.events, hostTeam, guestTeam);
+          break;
+        }
+
+        case 'resign': {
+          if (!current || current.winner) return;
+          const res = applyResign(current, guestTeam);
+          if (res.valid) {
+            hostCommitAndBroadcast(res.state, res.events, hostTeam, guestTeam);
+          }
+          break;
+        }
+
+        case 'rematch_offer':
+          setPeerOfferSwapColors(msg.swapColors);
+          setRematchStatus('offered_by_peer');
+          soundEngine.play('uiClick');
+          break;
+
+        case 'rematch_accept':
+          startHostRematch(msg.swapColors);
+          break;
+
+        case 'rematch_decline':
+          setRematchStatus('declined');
+          break;
+
+        default:
+          break;
+      }
+    },
+    [hostCommitAndBroadcast, startHostRematch]
+  );
+
+  const handleGuestIncomingMessage = useCallback(
+    (msg: P2PMessage) => {
+      switch (msg.type) {
+        case 'sync_state': {
+          if (msg.seq <= seqRef.current) return; // drop stale/duplicate packets
+          seqRef.current = msg.seq;
+          clearPendingLock();
+
+          const wasGameOver = Boolean(stateRef.current?.winner);
+          const isFreshMatch = !msg.state.winner && (wasGameOver || !stateRef.current);
+
+          if (isFreshMatch) {
+            clearTransientVisuals();
+            setRematchStatus('idle');
+          }
+
+          teamsRef.current = { hostTeam: msg.hostTeam, guestTeam: msg.guestTeam };
+          stateRef.current = msg.state;
+          setLocalOnlineTeam(msg.guestTeam);
+          setMatchConfig({ kind: 'online' });
+          setGameState(msg.state);
+          setLobbyOpen(false);
+          setActiveAbilityId(null);
+          setInspectedEntity(null);
+          setConfirmResign(false);
+
+          if (msg.state.lockedPieceId && msg.state.activeTeam === msg.guestTeam) {
+            setSelectedPieceId(msg.state.lockedPieceId);
+          } else {
+            setSelectedPieceId(null);
+          }
+
+          if (msg.events.length > 0) {
+            triggerEvents(msg.events);
+          }
+          break;
+        }
+
+        case 'action_rejected':
+          clearPendingLock();
+          showNotice(msg.reason);
+          break;
+
+        case 'rematch_offer':
+          setPeerOfferSwapColors(msg.swapColors);
+          setRematchStatus('offered_by_peer');
+          soundEngine.play('uiClick');
+          break;
+
+        case 'rematch_accept':
+          setRematchStatus('idle');
+          break;
+
+        case 'rematch_decline':
+          setRematchStatus('declined');
+          break;
+
+        default:
+          break;
+      }
+    },
+    [clearPendingLock, clearTransientVisuals, showNotice, triggerEvents]
+  );
+
+  const handleCreateOnlineRoom = useCallback(() => {
+    soundEngine.play('uiClick');
+    destroyOnlineSession(false);
+    setOnlineRole('host');
+    setOnlineError(null);
+    setOnlineDisconnectReason(null);
+
+    const session = createHostSession({
+      onRoomReady: (code) => {
+        setOnlineRoomCode(code);
+      },
+      onStatusChange: (status) => {
+        setOnlineStatus(status);
+      },
+      onConnected: () => {
+        soundEngine.play('uiClick');
+        clearTransientVisuals();
+        setOnlineError(null);
+        setOnlineDisconnectReason(null);
+        setLobbyOpen(false);
+        setMatchConfig({ kind: 'online' });
+        setRematchStatus('idle');
+
+        const fresh = createChessGame('chess_online');
+        hostCommitAndBroadcast(fresh, [], 'white', 'black');
+      },
+      onMessage: handleHostIncomingMessage,
+      onPeerDisconnected: (reason) => {
+        clearPendingLock();
+        setOnlineDisconnectReason(reason);
+      },
+      onError: (message) => {
+        setOnlineError(message);
+      },
+    });
+
+    sessionRef.current = session;
+  }, [
+    clearPendingLock,
+    clearTransientVisuals,
+    destroyOnlineSession,
+    handleHostIncomingMessage,
+    hostCommitAndBroadcast,
+  ]);
+
+  const handleJoinOnlineRoom = useCallback(
+    (code: string) => {
+      soundEngine.play('uiClick');
+      destroyOnlineSession(false);
+      setOnlineRole('guest');
+      setOnlineRoomCode(code);
+      setOnlineError(null);
+      setOnlineDisconnectReason(null);
+
+      const session = joinGuestSession(code, {
+        onStatusChange: (status) => {
+          setOnlineStatus(status);
+        },
+        onConnected: () => {
+          setOnlineError(null);
+          setOnlineDisconnectReason(null);
+        },
+        onMessage: handleGuestIncomingMessage,
+        onPeerDisconnected: (reason) => {
+          clearPendingLock();
+          setOnlineDisconnectReason(reason);
+        },
+        onError: (message) => {
+          clearPendingLock();
+          setOnlineError(message);
+        },
+      });
+
+      sessionRef.current = session;
+    },
+    [clearPendingLock, destroyOnlineSession, handleGuestIncomingMessage]
+  );
+
+  const handleCancelLobbyPending = useCallback(() => {
+    soundEngine.play('uiClick');
+    destroyOnlineSession(true);
+  }, [destroyOnlineSession]);
+
+  const handleCloseLobby = useCallback(() => {
+    soundEngine.play('uiClick');
+    destroyOnlineSession(true);
+    stripRoomQueryParam();
+    setLobbyOpen(false);
+  }, [destroyOnlineSession, stripRoomQueryParam]);
+
+  const handleOpenOnlineLobby = useCallback(() => {
+    soundEngine.play('uiClick');
+    destroyOnlineSession(false);
+    setLobbyInitialTab('create');
+    setLobbyInitialCode('');
+    setLobbyOpen(true);
+  }, [destroyOnlineSession]);
+
+  const dispatchAction = useCallback(
+    (action: GameAction) => {
+      const current = stateRef.current;
+      if (!current || current.winner) return;
+
+      // Online P2P Host-Authoritative dispatch
+      if (current.mode === 'chess_online') {
+        if (!sessionRef.current || onlineStatus !== 'connected') return;
+        if (isActionPending) return;
+        if (current.activeTeam !== localOnlineTeam) return;
+
+        if (onlineRole === 'host') {
+          const result = applyGameAction(current, action);
+          if (!result.valid) return;
+          const { hostTeam, guestTeam } = teamsRef.current;
+          hostCommitAndBroadcast(result.state, result.events, hostTeam, guestTeam);
+        } else if (onlineRole === 'guest') {
+          armPendingLock();
+          setActiveAbilityId(null);
+          setInspectedEntity(null);
+          const sent = sessionRef.current.send({ type: 'action', action });
+          if (!sent) {
+            clearPendingLock();
+            showNotice('Не удалось отправить ход: канал P2P закрыт.');
+          }
+        }
+        return;
+      }
+
+      // Offline / Local modes
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const result = applyGameAction(prev, action);
+        if (!result.valid) return prev;
+
+        triggerEvents(result.events);
+
+        if (result.state.lockedPieceId) {
+          setSelectedPieceId(result.state.lockedPieceId);
+        } else if (action.type === 'END_TURN' || result.state.activeTeam !== prev.activeTeam) {
+          setSelectedPieceId(null);
+        } else if (action.type === 'MOVE_PIECE' || action.type === 'USE_ABILITY') {
+          if (result.state.mode === 'boss_raid') {
+            const updatedPiece = result.state.pieces.find((p) => p.id === action.pieceId);
+            setSelectedPieceId(updatedPiece && !updatedPiece.hasActedThisTurn ? action.pieceId : null);
+          } else {
+            setSelectedPieceId(null);
+          }
+        }
+        setActiveAbilityId(null);
+        setInspectedEntity(null);
+
+        return result.state;
+      });
+    },
+    [
+      armPendingLock,
+      clearPendingLock,
+      hostCommitAndBroadcast,
+      isActionPending,
+      localOnlineTeam,
+      onlineRole,
+      onlineStatus,
+      showNotice,
+      triggerEvents,
+    ]
+  );
+
+  const handleConfirmResign = useCallback(() => {
+    const current = stateRef.current;
+    if (!current || current.mode !== 'chess_online' || current.winner) return;
+    setConfirmResign(false);
+    soundEngine.play('uiClick');
+
+    if (onlineRole === 'host') {
+      const { hostTeam, guestTeam } = teamsRef.current;
+      const res = applyResign(current, hostTeam);
+      if (res.valid) {
+        hostCommitAndBroadcast(res.state, res.events, hostTeam, guestTeam);
+      }
+    } else if (onlineRole === 'guest') {
+      armPendingLock();
+      const sent = sessionRef.current?.send({ type: 'resign' });
+      if (!sent) {
+        clearPendingLock();
+        showNotice('Не удалось отправить сдачу: канал P2P закрыт.');
+      }
+    }
+  }, [armPendingLock, clearPendingLock, hostCommitAndBroadcast, onlineRole, showNotice]);
+
+  const handleOfferRematch = useCallback((swapColors: boolean) => {
+    soundEngine.play('uiClick');
+    setRematchStatus('offered_by_me');
+    sessionRef.current?.send({ type: 'rematch_offer', swapColors });
+  }, []);
+
+  const handleAcceptRematch = useCallback(() => {
+    soundEngine.play('uiClick');
+    if (onlineRole === 'host') {
+      sessionRef.current?.send({ type: 'rematch_accept', swapColors: peerOfferSwapColors });
+      startHostRematch(peerOfferSwapColors);
+    } else {
+      setRematchStatus('idle');
+      sessionRef.current?.send({ type: 'rematch_accept', swapColors: peerOfferSwapColors });
+    }
+  }, [onlineRole, peerOfferSwapColors, startHostRematch]);
+
+  const handleDeclineRematch = useCallback(() => {
+    soundEngine.play('uiClick');
+    setRematchStatus('idle');
+    sessionRef.current?.send({ type: 'rematch_decline' });
+  }, []);
+
+  const startChessMatch = useCallback(
+    (vsAi: boolean) => {
+      soundEngine.play('uiClick');
+      hapticFeedback('tap');
+      destroyOnlineSession(true);
+      stripRoomQueryParam();
+      clearTransientVisuals();
+      setMatchConfig({ kind: 'chess', vsAi });
+      setGameState(createChessGame(vsAi ? 'chess_ai' : 'chess_pvp'));
+      setSelectedPieceId(null);
+      setActiveAbilityId(null);
+      setAiThinking(false);
+    },
+    [clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
+  );
+
+  const startBossMatch = useCallback(
+    (bossId: BossId) => {
+      soundEngine.play('uiClick');
+      hapticFeedback('tap');
+      destroyOnlineSession(true);
+      stripRoomQueryParam();
+      clearTransientVisuals();
+      setMatchConfig({ kind: 'boss', bossId });
+      setGameState(createBossGame(bossId));
+      setSelectedPieceId(null);
+      setActiveAbilityId(null);
+      setAiThinking(false);
+    },
+    [clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
+  );
+
+  const handleRematch = useCallback(() => {
+    if (!matchConfig || matchConfig.kind === 'online') return;
+    if (matchConfig.kind === 'chess') {
+      startChessMatch(matchConfig.vsAi);
+    } else {
+      startBossMatch(matchConfig.bossId);
+    }
+  }, [matchConfig, startBossMatch, startChessMatch]);
+
+  const handleBackToMenu = useCallback(() => {
+    soundEngine.play('uiClick');
+    destroyOnlineSession(true);
+    stripRoomQueryParam();
+    clearTransientVisuals();
+    setLobbyOpen(false);
+    setMatchConfig(null);
+    setGameState(null);
+    setSelectedPieceId(null);
+    setActiveAbilityId(null);
+    setAiThinking(false);
+  }, [clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]);
+
+  // Dynamic music mood & boss intensity sync (menu / chess / boss + Phase 2 adrenaline boost)
+  useEffect(() => {
+    if (!gameState) {
+      soundEngine.setMusicMood('menu');
+      soundEngine.setBossIntensity(false);
+      return;
+    }
+    if (gameState.mode === 'boss_raid') {
+      soundEngine.setMusicMood('boss');
+      const boss = gameState.boss;
+      const intense = Boolean(
+        boss &&
+          (boss.phase === 2 ||
+            (boss.id === 'wall_of_flesh' && (boss.hp <= boss.maxHp * 0.5 || boss.pos.row >= 4)) ||
+            (boss.id === 'sans' && boss.dodgeCharges <= 2))
+      );
+      soundEngine.setBossIntensity(intense);
+    } else {
+      soundEngine.setMusicMood('chess');
+      soundEngine.setBossIntensity(false);
+    }
+  }, [gameState]);
+
+  // AI turn driver for Crossover Chess vs AI
+  useEffect(() => {
+    if (!gameState || gameState.winner) {
+      setAiThinking(false);
+      return;
+    }
+    if (gameState.mode === 'chess_ai' && gameState.activeTeam === 'black') {
+      setAiThinking(true);
+      const timer = window.setTimeout(() => {
+        const aiMove = chooseAiAction(gameState);
+        setAiThinking(false);
+        if (aiMove) {
+          dispatchAction(aiMove);
+        }
+      }, 460);
+      return () => window.clearTimeout(timer);
+    }
+    setAiThinking(false);
+  }, [gameState, dispatchAction]);
+
+  const isOnlineMode = gameState?.mode === 'chess_online';
+  const isMyOnlineTurn =
+    !isOnlineMode ||
+    (onlineStatus === 'connected' && gameState?.activeTeam === localOnlineTeam);
+  const inputLocked =
+    aiThinking || (isOnlineMode && (!isMyOnlineTurn || isActionPending));
+  const boardFlipped = Boolean(isOnlineMode && localOnlineTeam === 'black');
+
+  const selectedPiece = useMemo(() => {
+    if (!gameState || !selectedPieceId) return null;
+    return gameState.pieces.find((p) => p.id === selectedPieceId) ?? null;
+  }, [gameState, selectedPieceId]);
+
+  const legalMoves = useMemo(() => {
+    if (!gameState || !selectedPiece || inputLocked) return [];
+    return getLegalMoves(gameState, selectedPiece);
+  }, [gameState, selectedPiece, inputLocked]);
+
+  const activeAbilityInfo = useMemo(() => {
+    if (!gameState || !selectedPiece || !activeAbilityId || inputLocked) {
+      return { canUse: false, targets: [] as Pos[], isSelfCast: false };
+    }
+    return getAbilityAvailability(gameState, selectedPiece, activeAbilityId);
+  }, [gameState, selectedPiece, activeAbilityId, inputLocked]);
+
+  /**
+   * Selects/toggles an active ability by ID:
+   * - Clicking the currently targeted ability cancels targeting.
+   * - Clicking ANOTHER available ability immediately switches targeting without needing Esc!
+   * - Self-cast abilities (David's Sandevistan) trigger immediately.
+   */
+  const handleSelectAbility = useCallback(
+    (abilityId: AbilityId) => {
+      if (!gameState || !selectedPiece || inputLocked) return;
+
+      if (activeAbilityId === abilityId) {
+        soundEngine.play('uiClick');
+        hapticFeedback('tap');
+        setActiveAbilityId(null);
+        return;
+      }
+
+      const check = getAbilityAvailability(gameState, selectedPiece, abilityId);
+      if (!check.canUse) return;
+
+      if (check.isSelfCast) {
+        setInspectedEntity(null);
+        dispatchAction({
+          type: 'USE_ABILITY',
+          pieceId: selectedPiece.id,
+          abilityId,
+        });
+        return;
+      }
+
+      soundEngine.play('uiClick');
+      hapticFeedback('tap');
+      setInspectedEntity(null);
+      setActiveAbilityId(abilityId);
+    },
+    [gameState, selectedPiece, inputLocked, activeAbilityId, dispatchAction]
+  );
+
+  // Unified Back stack registrations (Escape now / Android hardware Back in Capacitor later)
+  const closeConfirmResign = useCallback(() => setConfirmResign(false), []);
+  const closeInspect = useCallback(() => setInspectedEntity(null), []);
+  const cancelAbilityTarget = useCallback(() => setActiveAbilityId(null), []);
+  const clearPieceSelection = useCallback(() => setSelectedPieceId(null), []);
+
+  useBackHandler(confirmResign, closeConfirmResign, 30);
+  useBackHandler(inspectedEntity !== null, closeInspect, 25);
+  useBackHandler(activeAbilityId !== null, cancelAbilityTarget, 20);
+  useBackHandler(
+    Boolean(selectedPieceId && gameState && !gameState.lockedPieceId),
+    clearPieceSelection,
+    10
+  );
+
+  // Keyboard shortcuts: Esc -> unified Back stack; Q -> 1st active ability, E -> 2nd active ability
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (dispatchBackNavigation()) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (!gameState || gameState.winner || inputLocked || !selectedPiece) return;
+      const actives = getActiveAbilities(selectedPiece.type);
+      if (e.key === 'q' || e.key === 'Q' || e.key === 'й' || e.key === 'Й') {
+        if (actives[0]) handleSelectAbility(actives[0].id);
+      } else if (e.key === 'e' || e.key === 'E' || e.key === 'у' || e.key === 'У') {
+        if (actives[1]) handleSelectAbility(actives[1].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [gameState, inputLocked, selectedPiece, handleSelectAbility]);
+
+  const handleCellClick = useCallback(
+    (pos: Pos) => {
+      if (!gameState || gameState.winner) return;
+
+      const isBossMode = gameState.mode === 'boss_raid';
+
+      if (!inputLocked) {
+        // 1. If currently targeting an active ability
+        if (activeAbilityId && selectedPiece) {
+          if (activeAbilityInfo.targets.some((t) => samePos(t, pos))) {
+            setInspectedEntity(null);
+            dispatchAction({
+              type: 'USE_ABILITY',
+              pieceId: selectedPiece.id,
+              abilityId: activeAbilityId,
+              target: pos,
+            });
+            return;
+          }
+          setActiveAbilityId(null);
+        }
+
+        // 2. If a selected piece can legally move/attack `pos`
+        if (selectedPiece) {
+          const move = legalMoves.find((m) => samePos(m.to, pos));
+          if (move) {
+            setInspectedEntity(null);
+            dispatchAction({
+              type: 'MOVE_PIECE',
+              pieceId: selectedPiece.id,
+              to: pos,
+            });
+            return;
+          }
+        }
+
+        // 3. Select a controllable friendly piece on `pos`
+        const clickedOwnPiece = getPieceAt(gameState, pos);
+        if (clickedOwnPiece) {
+          const allowedTeam = isOnlineMode ? localOnlineTeam : gameState.activeTeam;
+          const isOwnControllable =
+            clickedOwnPiece.team === allowedTeam &&
+            clickedOwnPiece.team === gameState.activeTeam &&
+            (!gameState.lockedPieceId || clickedOwnPiece.id === gameState.lockedPieceId);
+
+          if (isOwnControllable) {
+            soundEngine.play('uiClick');
+            hapticFeedback('tap');
+            setSelectedPieceId(clickedOwnPiece.id);
+            setActiveAbilityId(null);
+            setInspectedEntity(null);
+            return;
+          }
+        }
+      }
+
+      // 4. Touch / Mobile Entity Inspection (enemy piece, boss, minion, obsidian, or locked unit)
+      const inspectPiece = getPieceAt(gameState, pos);
+      const inspectMinion = getMinionAt(gameState, pos);
+      const inspectObstacle = getObstacleAt(gameState, pos);
+      const inspectBoss =
+        isBossMode && gameState.boss && isBossAt(gameState.boss, pos) ? gameState.boss : null;
+
+      const entityToInspect: HoveredEntity | null = inspectPiece
+        ? { kind: 'piece', piece: inspectPiece, isBossMode }
+        : inspectMinion
+          ? { kind: 'minion', minion: inspectMinion }
+          : inspectObstacle
+            ? { kind: 'obstacle', obstacle: inspectObstacle }
+            : inspectBoss
+              ? { kind: 'boss', boss: inspectBoss }
+              : null;
+
+      if (entityToInspect) {
+        soundEngine.play('uiClick');
+        hapticFeedback('tap');
+        setInspectedEntity(entityToInspect);
+        setHoveredEntity(entityToInspect);
+        return;
+      }
+
+      setInspectedEntity(null);
+      if (!inputLocked && !gameState.lockedPieceId) {
+        setSelectedPieceId(null);
+        setActiveAbilityId(null);
+      }
+    },
+    [
+      gameState,
+      inputLocked,
+      activeAbilityId,
+      selectedPiece,
+      activeAbilityInfo,
+      legalMoves,
+      isOnlineMode,
+      localOnlineTeam,
+      dispatchAction,
+    ]
+  );
+
+  // Main Menu Screen (+ optional Online P2P Lobby Modal)
+  if (!gameState) {
+    return (
+      <>
+        <MainMenu
+          onStartChess={startChessMatch}
+          onOpenOnlineLobby={handleOpenOnlineLobby}
+          onStartBoss={startBossMatch}
+        />
+        {lobbyOpen && (
+          <OnlineLobbyModal
+            initialTab={lobbyInitialTab}
+            initialCode={lobbyInitialCode}
+            status={onlineStatus}
+            roomCode={onlineRoomCode}
+            errorMessage={onlineError}
+            onCreateRoom={handleCreateOnlineRoom}
+            onJoinRoom={handleJoinOnlineRoom}
+            onCancelPending={handleCancelLobbyPending}
+            onClose={handleCloseLobby}
+          />
+        )}
+      </>
+    );
+  }
+
+  const onlineHudInfo: OnlineHudInfo | null =
+    isOnlineMode && onlineRole
+      ? {
+          role: onlineRole,
+          localTeam: localOnlineTeam,
+          roomCode: onlineRoomCode,
+          status: onlineStatus === 'idle' ? 'disconnected' : onlineStatus,
+          isMyTurn: isMyOnlineTurn,
+          isActionPending,
+        }
+      : null;
+
+  const onlineRematchProps: OnlineRematchProps | null = isOnlineMode
+    ? {
+        localTeam: localOnlineTeam,
+        peerConnected: onlineStatus === 'connected',
+        rematchStatus,
+        peerOfferSwapColors,
+        onOfferRematch: handleOfferRematch,
+        onAcceptRematch: handleAcceptRematch,
+        onDeclineRematch: handleDeclineRematch,
+      }
+    : null;
+
+  return (
+    <div className="safe-app-shell mx-auto flex w-full max-w-[1220px] flex-col">
+      {/* Top Arcade Header (single non-overflowing row on 360px, full title on sm+) */}
+      <header className="mb-2.5 flex items-center justify-between gap-1.5 rounded-2xl border border-slate-800/90 bg-obsidian-900/90 px-2.5 py-2 shadow-lg sm:mb-3 sm:gap-2 sm:px-4 sm:py-2.5">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+          <button
+            type="button"
+            aria-label="В меню"
+            onClick={handleBackToMenu}
+            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200 sm:px-3 cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+            <span className="hidden sm:inline">Меню</span>
+          </button>
+
+          <div className="hidden sm:block">
+            <h1 className="bg-gradient-to-r from-cyan-300 via-white to-fuchsia-400 bg-clip-text text-lg font-black tracking-wider text-transparent sm:text-xl">
+              BOARD BREAKERS
+            </h1>
+          </div>
+
+          {/* Compact Mobile Turn / Action Points Status Pill (< lg) */}
+          <div
+            data-testid="mobile-turn-pill"
+            className="flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/85 px-2.5 py-1.5 text-[11px] font-black lg:hidden"
+          >
+            {gameState.mode === 'boss_raid' ? (
+              <>
+                <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                  Х.{gameState.turnNumber}
+                </span>
+                <span className="truncate rounded-full bg-cyan-500/20 px-2 py-0.5 text-[10.5px] font-black text-cyan-200 ring-1 ring-cyan-400/45">
+                  ОД {gameState.actionPoints}/{gameState.maxActionPoints}
+                </span>
+              </>
+            ) : isOnlineMode && onlineHudInfo ? (
+              <>
+                <span
+                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                    onlineHudInfo.isMyTurn
+                      ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                      : 'bg-amber-400 shadow-[0_0_6px_#fbbf24]'
+                  }`}
+                />
+                <span
+                  className={`truncate ${
+                    onlineHudInfo.isMyTurn ? 'text-emerald-300' : 'text-amber-200'
+                  }`}
+                >
+                  {onlineHudInfo.isActionPending
+                    ? 'Отправка...'
+                    : onlineHudInfo.isMyTurn
+                      ? 'Ваш ход'
+                      : 'Соперник'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span
+                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                    gameState.activeTeam === 'white'
+                      ? 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]'
+                      : 'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
+                  }`}
+                />
+                <span className="truncate text-white">
+                  {aiThinking
+                    ? 'ИИ...'
+                    : gameState.activeTeam === 'white'
+                      ? 'Белые'
+                      : 'Чёрные'}
+                </span>
+                <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                  • Х.{gameState.turnNumber}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* In online mode: hide local "Заново" and provide confirmed "Сдаться" instead */}
+          {isOnlineMode ? (
+            !gameState.winner &&
+            onlineStatus === 'connected' &&
+            (confirmResign ? (
+              <div className="flex items-center gap-1 rounded-xl border border-rose-500/60 bg-rose-950/60 px-2 py-1 text-xs sm:gap-1.5 sm:px-2.5">
+                <span className="hidden font-bold text-rose-200 sm:inline">Сдаться?</span>
+                <button
+                  type="button"
+                  onClick={handleConfirmResign}
+                  className="min-h-[30px] rounded-lg bg-rose-500 px-2 py-0.5 font-black text-white transition hover:bg-rose-400 cursor-pointer"
+                >
+                  Да
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmResign(false)}
+                  className="min-h-[30px] rounded-lg bg-slate-800 px-2 py-0.5 font-bold text-slate-200 transition hover:bg-slate-700 cursor-pointer"
+                >
+                  Нет
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="online-resign-btn"
+                aria-label="Сдаться"
+                onClick={() => setConfirmResign(true)}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-950/35 px-2.5 py-1.5 text-xs font-bold text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/50 sm:px-3 cursor-pointer"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Сдаться</span>
+              </button>
+            ))
+          ) : (
+            <button
+              type="button"
+              aria-label="Начать заново"
+              onClick={handleRematch}
+              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-200 transition hover:border-amber-400/60 hover:text-amber-200 sm:px-3 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Заново</span>
+            </button>
+          )}
+
+          <AudioControl />
+        </div>
+      </header>
+
+      {/* Non-fatal Online Notice Banner (e.g. rejected action or retry prompt) */}
+      {onlineNotice && (
+        <div className="mb-2.5 flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 sm:mb-3 sm:px-3.5">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+          <span>{onlineNotice}</span>
+        </div>
+      )}
+
+      {/* Main Layout: Mobile Vertical Stack (< lg) / Desktop 2-Column (>= lg) */}
+      <main className="flex flex-1 flex-col items-start justify-center gap-3 lg:flex-row lg:gap-4">
+        <div className="flex w-full flex-1 flex-col items-center gap-2.5 sm:gap-3 lg:pt-2">
+          {/* Compact Mobile Boss Strip (< lg, Boss Raid only) */}
+          <MobileBossStrip state={gameState} />
+
+          {/* Extra top/left breathing room for Sans Gaster Blaster edge icons (unclipped at 360px) */}
+          <div
+            className={`w-full max-w-[660px] ${
+              gameState.boss?.id === 'sans' ? 'pt-6 pl-2 sm:pt-7 sm:pl-10' : ''
+            }`}
+          >
+            <ChessBoard
+              state={gameState}
+              selectedPiece={selectedPiece}
+              legalMoves={legalMoves}
+              abilityMode={Boolean(activeAbilityId)}
+              abilityTargets={activeAbilityInfo.targets}
+              lastMove={lastMove}
+              lungeAnim={lungeAnim}
+              bossHitFlash={bossHitFlash}
+              sansDodgeAnim={sansDodgeAnim}
+              boardShake={boardShake}
+              beams={beams}
+              bursts={bursts}
+              afterimages={afterimages}
+              popups={popups}
+              flipped={boardFlipped}
+              onCellClick={handleCellClick}
+              onHoverEntity={setHoveredEntity}
+            />
+          </div>
+
+          {/* Mobile Bottom Slot: swaps InspectCard in-place of ActionDock (< lg, zero board shift!) */}
+          <MobileBottomSlot
+            state={gameState}
+            selectedPiece={selectedPiece}
+            inspectedEntity={inspectedEntity}
+            activeAbilityId={activeAbilityId}
+            aiThinking={aiThinking}
+            isTouch={isTouch}
+            onlineInfo={onlineHudInfo}
+            onSelectAbility={handleSelectAbility}
+            onEndTurn={() => dispatchAction({ type: 'END_TURN' })}
+            onCloseInspect={() => setInspectedEntity(null)}
+          />
+
+          {/* Mobile Collapsible Bottom Sheet Triggers: Combat Log & Quick Guide (< lg) */}
+          <MobileUtilityBar
+            state={gameState}
+            isTouch={isTouch}
+            onlineInfo={onlineHudInfo}
+          />
+
+          {/* Desktop Hover Tooltip Strip (>= lg) */}
+          <div className="hidden w-full max-w-[660px] lg:block">
+            <PieceTooltip entity={hoveredEntity} />
+          </div>
+        </div>
+
+        {/* Desktop Right Tactical HUD (>= lg) */}
+        <Sidebar
+          state={gameState}
+          selectedPiece={selectedPiece}
+          activeAbilityId={activeAbilityId}
+          aiThinking={aiThinking}
+          onlineInfo={onlineHudInfo}
+          onSelectAbility={handleSelectAbility}
+          onEndTurn={() => dispatchAction({ type: 'END_TURN' })}
+        />
+      </main>
+
+      {/* Mid-match Peer Disconnect Overlay */}
+      {isOnlineMode && onlineDisconnectReason && !gameState.winner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-sm sm:p-4">
+          <div className="arcade-scroll max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-rose-500/65 bg-obsidian-900 p-5 text-center shadow-[0_0_50px_rgba(244,63,94,0.3)] sm:p-6">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-400 ring-2 ring-rose-500/50">
+              <WifiOff className="h-8 w-8" />
+            </div>
+            <h2 className="mt-4 text-2xl font-black text-rose-300">Соединение прервано</h2>
+            <p className="mt-2 text-sm text-slate-300">{onlineDisconnectReason}</p>
+            <button
+              type="button"
+              onClick={handleBackToMenu}
+              className="mt-6 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-3 text-xs font-black uppercase tracking-wider text-white shadow-lg transition hover:brightness-110 cursor-pointer"
+            >
+              <Home className="h-4 w-4" />
+              Вернуться в меню
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Victory / Defeat Overlay */}
+      <GameOverModal
+        state={gameState}
+        online={onlineRematchProps}
+        onRematch={handleRematch}
+        onBackToMenu={handleBackToMenu}
+      />
+    </div>
+  );
+};
+
+export default App;

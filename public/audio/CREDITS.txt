@@ -1,0 +1,157 @@
+Board Breakers — Local Audio Asset Credits (Verified Remaster v2)
+=================================================================
+Total public/audio/ size: 39.84 MB (Music: 34.42 MB lazy-loaded per track, SFX: 5.42 MB)
+
+-----------------------------------------------------------------
+1. MUSIC TRACKS (public/audio/music/ — 9 tracks, CC0 / CC-BY)
+-----------------------------------------------------------------
+
+[Menu — Nocturnal Synthwave / Dark Cyberpunk]
+1. menu_1.mp3 — "Space City (115 BPM)" by MintoDog
+   License: CC0 1.0 Public Domain
+   Specs: 4.46 MB | 320.0 kbps | 44.1 kHz Stereo | 116.9s (loop)
+   Source: https://opengameart.org/content/space-city
+
+2. menu_2.mp3 — "Undead Cyborg" by Alexandr Zhelanov
+   License: CC-BY 3.0 (https://soundcloud.com/alexandr-zhelanov)
+   Specs: 2.97 MB | 319.7 kbps | 44.1 kHz Stereo | 78.0s
+   Source: https://opengameart.org/content/undead-cyborg
+
+3. menu_3.mp3 — "Set Fire to Reality" by Justin Dalessandro (ColdOneK)
+   License: CC-BY 4.0
+   Specs: 2.74 MB | 256.0 kbps | 44.1 kHz Stereo | 89.6s
+   Source: https://opengameart.org/content/set-fire-to-reality-darkelectronic
+
+[Chess — Driving Darksynth / Neon Electro]
+4. chess_1.mp3 — "Brute Force (Loop)" by Vitalezzz
+   License: CC0 1.0 Public Domain
+   Specs: 5.66 MB | 320.0 kbps | 44.1 kHz Stereo | 148.4s (loop)
+   Source: https://opengameart.org/content/brute-force
+
+5. chess_2.mp3 — "Cyber Power" by Bogart VGM
+   License: CC-BY 4.0 (https://www.facebook.com/BogartVGM/)
+   Specs: 4.89 MB | 319.7 kbps | 44.1 kHz Stereo | 128.4s
+   Source: https://opengameart.org/content/cyber-power
+
+6. chess_3.mp3 — "Cyberpunk Beauty" by Tarush Singhal
+   License: CC0 1.0 Public Domain
+   Specs: 2.14 MB | 192.0 kbps | 48.0 kHz Stereo | 93.7s (loop)
+   Source: https://opengameart.org/content/cyberpunk-beauty
+
+[Boss Raid — High-Tempo Darksynth / Cyber-Metal / Industrial]
+7. boss_1.mp3 — "Trance Boss Battle (150 BPM)" by MintoDog
+   License: CC0 1.0 Public Domain
+   Specs: 3.91 MB | 320.0 kbps | 44.1 kHz Stereo | 102.5s (loop)
+   Source: https://opengameart.org/content/trance-boss-battle
+
+8. boss_2.mp3 — "Heat Boss Battle (165 BPM)" by MintoDog
+   License: CC0 1.0 Public Domain
+   Specs: 3.78 MB | 320.0 kbps | 44.1 kHz Stereo | 99.0s (loop)
+   Source: https://opengameart.org/content/heat-boss-battle
+
+9. boss_3.mp3 — "Problems, F@ck off!" (displayed as "Industrial Overdrive") by Alexandr Zhelanov
+   License: CC-BY 3.0 (https://soundcloud.com/alexandr-zhelanov)
+   Specs: 3.86 MB | 319.7 kbps | 44.1 kHz Stereo | 101.4s
+   Source: https://opengameart.org/content/problems-fck-off
+
+-----------------------------------------------------------------
+2. CINEMATIC SFX (public/audio/sfx/ — 53 studio files: 17 x 3 + 2 v1 layers)
+-----------------------------------------------------------------
+License: Mixkit Sound Effects Free License (explicitly permits commercial & non-commercial Video Games)
+License URL: https://mixkit.co/license/#sfxFree
+
+[sandevistan — 3 reworked cyberpunk bass-drop / time-shift variants]
+- sandevistan_1.mp3  — Epic futuristic movie accent (#2913)          | 114.5 KB | 245.9 kbps | 44.1 kHz Stereo | 3.81s
+- sandevistan_2.mp3  — Futuristic bass hit (#2303)                   |  71.8 KB | 208.4 kbps | 44.1 kHz Stereo | 2.82s
+- sandevistan_3.mp3  — Quick bass switch (#2301)                     |  58.8 KB | 233.3 kbps | 44.1 kHz Stereo | 2.06s
+
+[move]
+- move_1.mp3         — Light impact on the ground (#2070)            |  33.9 KB | 259.7 kbps | 44.1 kHz Stereo | 1.07s
+- move_2.mp3         — Wood hard hit (#2182)                         |  11.9 KB | 207.8 kbps | 44.1 kHz Stereo | 0.47s
+- move_3.mp3         — Short bass hit (#2299)                        |  35.4 KB | 246.5 kbps | 44.1 kHz Stereo | 1.18s
+
+[capture]
+- capture_1.mp3      — Cinematic whoosh deep impact (#1143)          | 113.2 KB | 216.7 kbps | 44.1 kHz Stereo | 4.13s
+- capture_2.mp3      — Movie trailer epic impact (#2908)             | 150.8 KB | 250.3 kbps | 44.1 kHz Stereo | 4.94s
+- capture_3.mp3      — Drum deep impact (#563)                       | 136.1 KB | 200.4 kbps | 44.1 kHz Stereo | 5.56s
+
+[bossHit]
+- bossHit_1.mp3      — Apocalyptic stomp impact (#3057)              |  89.6 KB | 250.9 kbps | 44.1 kHz Stereo | 2.93s
+- bossHit_2.mp3      — Dramatic metal explosion impact (#1687)       | 123.3 KB | 248.0 kbps | 44.1 kHz Stereo | 4.08s
+- bossHit_3.mp3      — Dense bomb impact (#2801)                     | 114.1 KB | 246.7 kbps | 44.1 kHz Stereo | 3.79s
+
+[laser]
+- laser_1.mp3        — Cinematic laser gun thunder (#1287)           | 141.7 KB | 237.6 kbps | 44.1 kHz Stereo | 4.88s
+- laser_2.mp3        — Laser cannon shot (#1678)                     |  40.0 KB | 261.1 kbps | 44.1 kHz Stereo | 1.25s
+- laser_3.mp3        — Sci-fi battle laser shots (#2783)             |  80.6 KB | 247.9 kbps | 44.1 kHz Stereo | 2.66s
+
+[bossLaser]
+- bossLaser_1.mp3    — Laser gun impact destruction (#782)           | 171.9 KB | 230.3 kbps | 44.1 kHz Stereo | 6.11s
+- bossLaser_2.mp3    — Heavy electric shockwave impact (#2599)       | 210.1 KB | 256.4 kbps | 44.1 kHz Stereo | 6.71s
+- bossLaser_3.mp3    — Underground explosion impact echo (#1686)     | 130.5 KB | 257.4 kbps | 44.1 kHz Stereo | 4.15s
+
+[silentSlash]
+- silentSlash_1.mp3  — Sword gore slash hit (#2796)                  |  68.1 KB | 270.1 kbps | 44.1 kHz Stereo | 2.06s
+- silentSlash_2.mp3  — Sword cutting and killing (#2168)             |  78.0 KB | 237.6 kbps | 44.1 kHz Stereo | 2.69s
+- silentSlash_3.mp3  — Sword cutting flesh (#2788)                   |  65.5 KB | 260.2 kbps | 44.1 kHz Stereo | 2.06s
+
+[shadowStep]
+- shadowStep_1.mp3   — Horror impact (#773)                          |  82.1 KB | 249.9 kbps | 44.1 kHz Stereo | 2.69s
+- shadowStep_2.mp3   — Horror swish (#1495)                          |  87.3 KB | 246.5 kbps | 44.1 kHz Stereo | 2.90s
+- shadowStep_3.mp3   — Deep dark horror drum (#557)                  |  99.9 KB | 232.1 kbps | 44.1 kHz Stereo | 3.53s
+
+[harpoon]
+- harpoon_1.mp3      — Arcane chain spell (#879)                     | 131.0 KB | 193.7 kbps | 44.1 kHz Stereo | 5.54s
+- harpoon_1_layer.mp3— Sword blade lashes chainmail (#2776)          |  37.0 KB | 251.9 kbps | 44.1 kHz Stereo | 1.20s
+- harpoon_2.mp3      — Whoosh resonating metallic hit (#2609)        | 100.6 KB | 242.6 kbps | 44.1 kHz Stereo | 3.40s
+- harpoon_3.mp3      — Heavy sword smashes metal (#2795)             |  49.0 KB | 252.1 kbps | 44.1 kHz Stereo | 1.59s
+
+[obsidian]
+- obsidian_1.mp3     — Stones and rocks falling (#400)               | 107.6 KB | 204.5 kbps | 44.1 kHz Stereo | 4.31s
+- obsidian_2.mp3     — Golem stomp c (#3046)                         | 128.0 KB | 246.2 kbps | 44.1 kHz Stereo | 4.13s
+- obsidian_3.mp3     — Collapsing structure (#2958)                  | 181.2 KB | 245.0 kbps | 44.1 kHz Stereo | 6.06s
+
+[choke]
+- choke_1.mp3        — Bass rumble hum (#2297)                       | 230.5 KB | 267.7 kbps | 44.1 kHz Stereo | 7.05s
+- choke_2.mp3        — Dark synth oscillator (#646)                  | 265.6 KB | 227.6 kbps | 44.1 kHz Stereo | 9.56s
+- choke_3.mp3        — Deep processor mech drone (#3189)             |  88.0 KB | 244.1 kbps | 44.1 kHz Stereo | 2.95s
+
+[bossRoar]
+- bossRoar_1.mp3     — Giant monster roar (#1972)                    | 119.2 KB | 239.6 kbps | 44.1 kHz Stereo | 4.08s
+- bossRoar_1_layer.mp3— Warfare horn (#2289)                         | 152.7 KB | 249.4 kbps | 44.1 kHz Stereo | 5.02s
+- bossRoar_2.mp3     — Aggressive monster beast roar (#14)           |  99.8 KB | 250.4 kbps | 44.1 kHz Stereo | 3.27s
+- bossRoar_3.mp3     — Dinosaur monster roar (#1976)                 | 123.0 KB | 244.0 kbps | 44.1 kHz Stereo | 4.13s
+
+[revive]
+- revive_1.mp3       — Shot light energy flowing (#2589)             | 222.3 KB | 243.8 kbps | 44.1 kHz Stereo | 7.47s
+- revive_2.mp3       — Sci fi plasma gun power up (#1679)            |  76.7 KB | 250.4 kbps | 44.1 kHz Stereo | 2.51s
+- revive_3.mp3       — Electricity static power up (#2600)           |  97.5 KB | 278.0 kbps | 44.1 kHz Stereo | 2.87s
+
+[dodge]
+- dodge_1.mp3        — Cinematic whoosh fast transition (#1492)      |  43.5 KB | 252.8 kbps | 44.1 kHz Stereo | 1.41s
+- dodge_2.mp3        — Fast whoosh transition (#1490)                |  56.3 KB | 252.1 kbps | 44.1 kHz Stereo | 1.83s
+- dodge_3.mp3        — Fast air transition sweep (#2637)             |  28.1 KB | 226.2 kbps | 44.1 kHz Stereo | 1.02s
+
+[victory]
+- victory_1.mp3      — Orchestra triumphant trumpets (#2285)         | 142.7 KB | 243.2 kbps | 44.1 kHz Stereo | 4.81s
+- victory_2.mp3      — Orchestra positive finish (#695)              | 173.3 KB | 241.5 kbps | 44.1 kHz Stereo | 5.88s
+- victory_3.mp3      — Grand brass fanfare (#631)                    | 164.0 KB | 246.1 kbps | 44.1 kHz Stereo | 5.46s
+
+[defeat]
+- defeat_1.mp3       — Game over dark orchestra (#633)               | 153.5 KB | 237.2 kbps | 44.1 kHz Stereo | 5.30s
+- defeat_2.mp3       — Horror lose (#2028)                           | 121.7 KB | 244.7 kbps | 44.1 kHz Stereo | 4.08s
+- defeat_3.mp3       — Threatening orchestra trumpets (#2284)        | 113.2 KB | 239.8 kbps | 44.1 kHz Stereo | 3.87s
+
+[uiClick]
+- uiClick_1.mp3      — Cool interface click tone (#2568)             |   8.3 KB | 258.9 kbps | 44.1 kHz Stereo | 0.26s
+- uiClick_2.mp3      — Tech click (#1140)                            |  12.6 KB | 208.6 kbps | 44.1 kHz Stereo | 0.50s
+- uiClick_3.mp3      — Interface click (#1126)                       |  12.7 KB | 199.8 kbps | 44.1 kHz Stereo | 0.52s
+
+-----------------------------------------------------------------
+3. WEB AUDIO MASTERING BUS & CLASSIC PROFILE
+-----------------------------------------------------------------
+- 'classic' profile: Original synthesized retro SFX preserved intact in src/audio/classicSynth.ts.
+- 'epic' mastering bus: Pure local studio MP3 playback (51 variants + 2 v1 layers) with
+  automatic leading-silence trim, 50ms overlapping voice-steal ducking, Low/High-Shelf EQ,
+  Stereo Hall ConvolverNode, and DynamicsCompressor/Limiter in src/audio/soundEngine.ts.
+- Emergency offline fallback: Procedural EpicSynth / DarksynthSequencer (active only if HTTP fetch fails).

@@ -1,0 +1,246 @@
+@import "tailwindcss";
+
+@theme {
+  --color-obsidian-950: #060812;
+  --color-obsidian-900: #0c1021;
+  --color-obsidian-800: #141a33;
+  --color-obsidian-700: #1e2749;
+  --color-neon-cyan: #22d3ee;
+  --color-neon-magenta: #f43f8e;
+  --color-neon-amber: #fbbf24;
+  --color-neon-violet: #a855f7;
+  --color-neon-crimson: #ef4444;
+  --color-neon-lime: #84cc16;
+}
+
+@layer base {
+  html {
+    background-color: #070913;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #070913;
+    background-image:
+      radial-gradient(circle at 18% 12%, rgba(34, 211, 238, 0.12), transparent 36%),
+      radial-gradient(circle at 82% 18%, rgba(244, 63, 142, 0.11), transparent 38%),
+      radial-gradient(circle at 50% 92%, rgba(168, 85, 247, 0.1), transparent 42%);
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Safe-area & app-ready layout utilities */
+.safe-app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-left: max(0.625rem, env(safe-area-inset-left));
+  padding-right: max(0.625rem, env(safe-area-inset-right));
+}
+
+@media (min-width: 640px) {
+  .safe-app-shell {
+    padding-top: max(1rem, env(safe-area-inset-top));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    padding-left: max(1.25rem, env(safe-area-inset-left));
+    padding-right: max(1.25rem, env(safe-area-inset-right));
+  }
+}
+
+.safe-sheet-pb {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.touch-game-surface {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Touch-friendly range slider thumbs on phones & tablets */
+@media (pointer: coarse) {
+  input[type="range"].arcade-slider {
+    height: 0.5rem;
+  }
+  input[type="range"].arcade-slider::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+  input[type="range"].arcade-slider::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* Neon telegraph pulsing stripes */
+.telegraph-hazard {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(239, 68, 68, 0.34) 0px,
+    rgba(239, 68, 68, 0.34) 8px,
+    rgba(127, 29, 29, 0.52) 8px,
+    rgba(127, 29, 29, 0.52) 16px
+  );
+  animation: telegraph-pulse 1.15s ease-in-out infinite;
+  box-shadow: inset 0 0 14px rgba(239, 68, 68, 0.8), 0 0 8px rgba(239, 68, 68, 0.45);
+}
+
+.telegraph-advance {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(249, 115, 22, 0.36) 0px,
+    rgba(249, 115, 22, 0.36) 6px,
+    rgba(185, 28, 28, 0.54) 6px,
+    rgba(185, 28, 28, 0.54) 12px
+  );
+  animation: telegraph-pulse 0.9s ease-in-out infinite;
+  box-shadow: inset 0 0 16px rgba(249, 115, 22, 0.85);
+}
+
+@keyframes telegraph-pulse {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes float-damage {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.7);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -10px) scale(1.12);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -34px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -52px) scale(0.92);
+  }
+}
+
+.animate-float-damage {
+  animation: float-damage 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes board-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-5px, 3px, 0); }
+  40% { transform: translate3d(5px, -3px, 0); }
+  60% { transform: translate3d(-3px, -2px, 0); }
+  80% { transform: translate3d(3px, 2px, 0); }
+}
+
+.animate-board-shake {
+  animation: board-shake 0.32s ease-in-out;
+}
+
+@keyframes piece-lunge {
+  0% { transform: translate(0, 0) scale(1); }
+  42% { transform: translate(var(--lunge-x, 0px), var(--lunge-y, 0px)) scale(1.18); }
+  65% { transform: translate(var(--lunge-x, 0px), var(--lunge-y, 0px)) scale(1.06); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+.animate-piece-lunge {
+  animation: piece-lunge 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes boss-hit-flash {
+  0%, 100% { filter: brightness(1); }
+  30% { filter: brightness(2.4) saturate(1.8) drop-shadow(0 0 18px #ffffff); }
+}
+
+.animate-boss-hit {
+  animation: boss-hit-flash 0.35s ease-out;
+}
+
+@keyframes sans-dodge-sidestep {
+  0% { transform: translateX(0); opacity: 1; }
+  30% { transform: translateX(26px) skewX(-10deg); opacity: 0.55; }
+  65% { transform: translateX(-14px) skewX(8deg); opacity: 0.8; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+
+.animate-sans-dodge {
+  animation: sans-dodge-sidestep 0.42s ease-out;
+}
+
+@keyframes beam-fade {
+  0% { opacity: 0; stroke-width: 1; }
+  15% { opacity: 1; }
+  70% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+.animate-beam-fade {
+  animation: beam-fade 0.58s ease-out forwards;
+}
+
+@keyframes afterimage-fade {
+  0% { opacity: 0.95; transform: scale(1.04); }
+  100% { opacity: 0; transform: scale(0.86); }
+}
+
+.animate-afterimage {
+  animation: afterimage-fade 0.72s ease-out forwards;
+}
+
+@keyframes sandevistan-aura {
+  0%, 100% {
+    box-shadow: 0 0 10px #22d3ee, 0 0 20px #84cc16, inset 0 0 8px #facc15;
+  }
+  50% {
+    box-shadow: 0 0 16px #f43f8e, 0 0 26px #22d3ee, inset 0 0 12px #84cc16;
+  }
+}
+
+.sandevistan-active-ring {
+  animation: sandevistan-aura 0.85s linear infinite;
+}
+
+@keyframes pulse-ring {
+  0% { transform: scale(0.7); opacity: 0.95; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+
+.animate-pulse-ring {
+  animation: pulse-ring 0.55s ease-out forwards;
+}
+
+/* Custom slim scrollbar for combat log & sheets */
+.arcade-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.arcade-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.6);
+  border-radius: 999px;
+}
+.arcade-scroll::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.35);
+  border-radius: 999px;
+}
+.arcade-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.65);
+}

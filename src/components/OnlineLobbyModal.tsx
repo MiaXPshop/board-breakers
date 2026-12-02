@@ -1,0 +1,352 @@
+import React, { useEffect, useState } from 'react';
+import { P2PConnectionStatus } from '../network/p2p';
+import { buildRoomInviteUrl, normalizeRoomCode } from '../network/protocol';
+import {
+  canNativeShare,
+  hapticFeedback,
+  shareOrCopy,
+  useBackHandler,
+  useIsTouchDevice,
+} from '../platform/device';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  Copy,
+  Link2,
+  Loader2,
+  LogIn,
+  PlusCircle,
+  Share2,
+  Wifi,
+} from 'lucide-react';
+
+interface OnlineLobbyModalProps {
+  initialTab?: 'create' | 'join';
+  initialCode?: string;
+  status: P2PConnectionStatus | 'idle';
+  roomCode: string;
+  errorMessage: string | null;
+  onCreateRoom: () => void;
+  onJoinRoom: (code: string) => void;
+  onCancelPending: () => void;
+  onClose: () => void;
+}
+
+export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
+  initialTab = 'create',
+  initialCode = '',
+  status,
+  roomCode,
+  errorMessage,
+  onCreateRoom,
+  onJoinRoom,
+  onCancelPending,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'create' | 'join'>(initialTab);
+  const [inputCode, setInputCode] = useState(initialCode);
+  const [localValidationError, setLocalValidationError] = useState<string | null>(null);
+  const [copiedMode, setCopiedMode] = useState<'none' | 'code' | 'link' | 'shared'>('none');
+  const isTouch = useIsTouchDevice();
+  const showNativeShare = isTouch && canNativeShare();
+
+  useBackHandler(true, onClose, 30);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (initialCode) {
+      setInputCode(initialCode);
+    }
+  }, [initialCode]);
+
+  const isBusy = status === 'creating' || status === 'waiting_guest' || status === 'connecting';
+
+  const handleSwitchTab = (nextTab: 'create' | 'join') => {
+    if (nextTab === tab) return;
+    hapticFeedback('tap');
+    if (isBusy) {
+      onCancelPending();
+    }
+    setLocalValidationError(null);
+    setTab(nextTab);
+  };
+
+  const handleCopyCode = async () => {
+    if (!roomCode) return;
+    const res = await shareOrCopy({ text: roomCode }, { preferNativeShare: false });
+    if (res === 'copied') {
+      hapticFeedback('tap');
+      setCopiedMode('code');
+      window.setTimeout(() => setCopiedMode('none'), 2000);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (!roomCode || typeof window === 'undefined') return;
+    const url = buildRoomInviteUrl(window.location.origin, window.location.pathname, roomCode);
+    const res = await shareOrCopy(
+      {
+        title: 'Board Breakers — Онлайн P2P',
+        text: `Заходи в партию Board Breakers! Код комнаты: ${roomCode}`,
+        url,
+      },
+      { preferNativeShare: showNativeShare }
+    );
+    if (res === 'shared' || res === 'copied') {
+      hapticFeedback('tap');
+      setCopiedMode(res === 'shared' ? 'shared' : 'link');
+      window.setTimeout(() => setCopiedMode('none'), 2000);
+    }
+  };
+
+  const handleSubmitJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = normalizeRoomCode(inputCode);
+    if (!normalized) {
+      setLocalValidationError('Введите корректный код комнаты (4–5 латинских букв или цифр).');
+      return;
+    }
+    setLocalValidationError(null);
+    onJoinRoom(normalized);
+  };
+
+  const displayedError = localValidationError ?? errorMessage;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-md sm:p-4">
+      <div className="arcade-scroll max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-cyan-500/45 bg-obsidian-900 p-4 shadow-[0_0_60px_rgba(34,211,238,0.2)] sm:p-6">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-400/40">
+              <Wifi className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-black tracking-wide text-white sm:text-lg">
+                Онлайн по коду (P2P)
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Прямое WebRTC-соединение через PeerJS без сервера
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-300 transition hover:border-cyan-400/60 hover:text-cyan-200 cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Меню
+          </button>
+        </div>
+
+        {/* Tab Selector */}
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-slate-800 bg-slate-950/80 p-1.5 sm:mt-5">
+          <button
+            type="button"
+            onClick={() => handleSwitchTab('create')}
+            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-black uppercase tracking-wider transition cursor-pointer sm:gap-2 sm:px-3 ${
+              tab === 'create'
+                ? 'bg-gradient-to-r from-cyan-500/25 to-blue-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <PlusCircle className="h-4 w-4 shrink-0" />
+            <span>Создать</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchTab('join')}
+            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-black uppercase tracking-wider transition cursor-pointer sm:gap-2 sm:px-3 ${
+              tab === 'join'
+                ? 'bg-gradient-to-r from-fuchsia-500/25 to-purple-500/25 text-fuchsia-200 ring-1 ring-fuchsia-400/50'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <LogIn className="h-4 w-4 shrink-0" />
+            <span>Войти</span>
+          </button>
+        </div>
+
+        {/* Error Alert */}
+        {displayedError && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-500/50 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <span>{displayedError}</span>
+          </div>
+        )}
+
+        {/* Tab 1: Host Create Room */}
+        {tab === 'create' && (
+          <div className="mt-5 space-y-4">
+            {status === 'waiting_guest' && roomCode ? (
+              <div className="rounded-2xl border border-cyan-500/40 bg-slate-950/90 p-5 text-center">
+                <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                  Код вашей комнаты (Вы — Хост • Белые)
+                </div>
+                <div
+                  data-testid="room-code-display"
+                  className="mt-2 font-mono text-3xl font-black tracking-[0.2em] text-cyan-300 drop-shadow-[0_0_16px_rgba(34,211,238,0.5)] sm:text-4xl sm:tracking-[0.28em]"
+                >
+                  {roomCode}
+                </div>
+
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3.5 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25 cursor-pointer"
+                  >
+                    {copiedMode === 'code' ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-300" />
+                        Код скопирован!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Скопировать код
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 px-3.5 py-2 text-xs font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/25 cursor-pointer"
+                  >
+                    {copiedMode === 'shared' ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-300" />
+                        Отправлено!
+                      </>
+                    ) : copiedMode === 'link' ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-300" />
+                        Ссылка скопирована!
+                      </>
+                    ) : showNativeShare ? (
+                      <>
+                        <Share2 className="h-3.5 w-3.5" />
+                        Поделиться
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="h-3.5 w-3.5" />
+                        Скопировать ссылку
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="mt-5 flex items-center justify-center gap-2 text-xs font-semibold text-amber-200">
+                  <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+                  Ожидание подключения соперника...
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onCancelPending}
+                  className="mt-4 text-xs font-bold text-slate-400 underline underline-offset-4 hover:text-rose-300 cursor-pointer"
+                >
+                  Закрыть комнату
+                </button>
+              </div>
+            ) : status === 'creating' ? (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-950/80 py-10 text-center">
+                <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />
+                <p className="mt-3 text-sm font-bold text-slate-200">
+                  Регистрация комнаты в PeerJS...
+                </p>
+                <p className="mt-1 text-xs text-slate-400">Подключаемся через публичные STUN-серверы</p>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-slate-800 bg-slate-950/75 p-5 text-center">
+                <p className="text-xs leading-relaxed text-slate-300">
+                  Вы станете <strong className="text-cyan-300">Хостом (Белые)</strong>. После создания комнаты отправьте другу 5-значный код или прямую ссылку с <code className="text-cyan-300">?room=...</code>.
+                </p>
+                <button
+                  type="button"
+                  onClick={onCreateRoom}
+                  className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-3 text-xs font-black uppercase tracking-wider text-white shadow-[0_0_24px_rgba(34,211,238,0.3)] transition hover:brightness-110 active:scale-[0.99] cursor-pointer"
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  Создать комнату
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 2: Guest Join Room */}
+        {tab === 'join' && (
+          <form onSubmit={handleSubmitJoin} className="mt-5 space-y-4">
+            <div className="rounded-2xl border border-slate-800 bg-slate-950/75 p-5">
+              <label
+                htmlFor="p2p-room-code-input"
+                className="block text-[11px] font-bold uppercase tracking-widest text-slate-400"
+              >
+                Код комнаты от Хоста (Вы — Гость • Чёрные)
+              </label>
+              <input
+                id="p2p-room-code-input"
+                data-testid="room-code-input"
+                type="text"
+                maxLength={10}
+                value={inputCode}
+                disabled={status === 'connecting'}
+                onChange={(e) => {
+                  setLocalValidationError(null);
+                  setInputCode(e.target.value.toUpperCase());
+                }}
+                placeholder="Напр. K7M9X"
+                autoComplete="off"
+                spellCheck={false}
+                className="mt-2 w-full rounded-xl border border-slate-700 bg-obsidian-950 px-4 py-3 text-center font-mono text-2xl font-black tracking-[0.22em] text-fuchsia-200 placeholder:text-slate-600 focus:border-fuchsia-400 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/30 disabled:opacity-60"
+              />
+              <p className="mt-2 text-center text-[11px] text-slate-400">
+                Ваша доска и координаты автоматически перевернутся, чтобы чёрные фигуры были снизу.
+              </p>
+
+              <button
+                type="submit"
+                disabled={status === 'connecting'}
+                className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 px-4 py-3 text-xs font-black uppercase tracking-wider text-white shadow-[0_0_24px_rgba(217,70,239,0.3)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+              >
+                {status === 'connecting' ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Подключение к комнате...
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="h-4 w-4" />
+                    Подключиться
+                  </>
+                )}
+              </button>
+
+              {status === 'connecting' && (
+                <button
+                  type="button"
+                  onClick={onCancelPending}
+                  className="mt-3 block w-full text-center text-xs font-bold text-slate-400 underline underline-offset-4 hover:text-rose-300 cursor-pointer"
+                >
+                  Отменить подключение
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

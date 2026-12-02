@@ -1,0 +1,817 @@
+import React, { useState } from 'react';
+import { getAbilityAvailability } from '../engine/abilities';
+import {
+  CHARACTER_CATALOG,
+  getAbilityCooldown,
+  getActiveAbilities,
+} from '../engine/characters';
+import { AbilityId, GameState, Piece } from '../engine/types';
+import {
+  canNativeShare,
+  hapticFeedback,
+  shareOrCopy,
+  useBackHandler,
+} from '../platform/device';
+import { buildRoomInviteUrl } from '../network/protocol';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Crown,
+  HelpCircle,
+  Loader2,
+  ScrollText,
+  Share2,
+  Shield,
+  ShieldAlert,
+  SkipForward,
+  Snowflake,
+  Sparkles,
+  Swords,
+  Wifi,
+  WifiOff,
+  X,
+  Zap,
+} from 'lucide-react';
+import { HoveredEntity } from './PieceTooltip';
+import { OnlineHudInfo } from './Sidebar';
+import { BossSprite } from './svg/BossIcons';
+import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from './svg/CharacterIcons';
+
+const LOG_TONE_CLASSES: Record<GameState['log'][number]['tone'], string> = {
+  info: 'border-slate-700/70 text-slate-300',
+  ability: 'border-fuchsia-500/50 text-fuchsia-200 bg-fuchsia-950/20',
+  damage: 'border-amber-500/50 text-amber-200 bg-amber-950/20',
+  boss: 'border-rose-500/60 text-rose-200 bg-rose-950/25',
+  warning: 'border-orange-500/70 text-orange-200 bg-orange-950/30',
+  victory: 'border-emerald-400/70 text-emerald-200 bg-emerald-950/30 font-semibold',
+  defeat: 'border-red-500/80 text-red-200 bg-red-950/35 font-semibold',
+};
+
+/* -------------------------------------------------------------------------- */
+/* 1. Compact Mobile Boss Strip (above the board on < lg in Boss Raid)        */
+/* -------------------------------------------------------------------------- */
+
+interface MobileBossStripProps {
+  state: GameState;
+}
+
+export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
+  if (state.mode !== 'boss_raid' || !state.boss) return null;
+  const boss = state.boss;
+  const king = state.pieces.find((p) => p.type === 'king');
+
+  return (
+    <div
+      data-testid="mobile-boss-strip"
+      className="w-full max-w-[660px] rounded-2xl border border-rose-500/45 bg-gradient-to-r from-rose-950/45 via-obsidian-900 to-obsidian-950 px-2.5 py-2 shadow-[0_0_20px_rgba(244,63,94,0.14)] lg:hidden"
+    >
+      <div className="flex items-center gap-2.5">
+        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-rose-500/50 bg-slate-950 p-0.5">
+          <BossSprite bossId={boss.id} phase={boss.phase} compact />
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="truncate text-xs font-black text-white">{boss.name}</span>
+            <div className="flex shrink-0 items-center gap-1">
+              {boss.id === 'wall_of_flesh' && (
+                <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-[9.5px] font-black text-orange-300 ring-1 ring-orange-400/40">
+                  Ряд {boss.pos.row + 1}/8 •{' '}
+                  {boss.turnsUntilAdvance <= 1 ? 'СДВИГ!' : `${boss.turnsUntilAdvance}х`}
+                </span>
+              )}
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-black uppercase ${
+                  boss.phase === 2
+                    ? 'bg-rose-600 text-white shadow-[0_0_8px_#ef4444]'
+                    : 'bg-slate-800 text-rose-300 ring-1 ring-rose-500/40'
+                }`}
+              >
+                Ф.{boss.phase}
+              </span>
+            </div>
+          </div>
+
+          {/* HP bar or Sans Dodge Pips */}
+          {boss.id === 'sans' ? (
+            <div className="mt-1 flex items-center gap-2">
+              <div className="flex flex-1 gap-1">
+                {Array.from({ length: boss.maxDodgeCharges }).map((_, i) => (
+                  <div
+                    key={i}
+                    className={`h-2 flex-1 rounded-full ${
+                      i < boss.dodgeCharges
+                        ? 'bg-cyan-400 shadow-[0_0_6px_#22d3ee]'
+                        : 'bg-slate-800 ring-1 ring-slate-700'
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="shrink-0 font-mono text-[10px] font-bold text-cyan-200">
+                {boss.dodgeCharges}/{boss.maxDodgeCharges} • 1 HP
+              </span>
+            </div>
+          ) : (
+            <div className="mt-1 flex items-center gap-2">
+              <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-slate-950 ring-1 ring-rose-500/40">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    boss.phase === 2
+                      ? 'bg-gradient-to-r from-red-600 to-orange-500'
+                      : 'bg-gradient-to-r from-rose-600 to-pink-500'
+                  }`}
+                  style={{ width: `${(boss.hp / boss.maxHp) * 100}%` }}
+                />
+                {boss.id === 'eye_of_cthulhu' && (
+                  <div className="absolute top-0 bottom-0 left-1/2 w-0.5 bg-amber-300/90" />
+                )}
+              </div>
+              <span className="shrink-0 font-mono text-[10px] font-bold text-rose-200">
+                {boss.hp}/{boss.maxHp}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom micro-row: Next Boss Intent + King (Myers) HP & Passive */}
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-rose-500/20 pt-1.5 text-[10px]">
+        <div className="flex min-w-0 flex-1 items-center gap-1 text-rose-200">
+          <AlertTriangle className="h-3 w-3 shrink-0 text-rose-400" />
+          <span className="truncate">{boss.nextIntentText}</span>
+        </div>
+
+        {king && (
+          <div
+            data-testid="mobile-king-mini"
+            className="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-bold text-amber-200 ring-1 ring-amber-400/35"
+          >
+            <Crown className="h-3 w-3 fill-amber-400 text-amber-300" />
+            <span className="font-mono">
+              {king.hp}/{king.maxHp}
+            </span>
+            {!king.passiveUsed && (
+              <ShieldAlert
+                className="h-3 w-3 text-amber-300"
+                aria-label="Неубиваемый активен"
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* 2. Mobile Bottom Slot: Inspect Card OR Selected Hero Action Dock           */
+/*    (Swaps in the exact same slot so the board NEVER shifts vertically!)    */
+/* -------------------------------------------------------------------------- */
+
+interface MobileBottomSlotProps {
+  state: GameState;
+  selectedPiece: Piece | null;
+  inspectedEntity: HoveredEntity | null;
+  activeAbilityId: AbilityId | null;
+  aiThinking: boolean;
+  isTouch: boolean;
+  onlineInfo?: OnlineHudInfo | null;
+  onSelectAbility: (abilityId: AbilityId) => void;
+  onEndTurn: () => void;
+  onCloseInspect: () => void;
+}
+
+export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
+  state,
+  selectedPiece,
+  inspectedEntity,
+  activeAbilityId,
+  aiThinking,
+  isTouch,
+  onlineInfo = null,
+  onSelectAbility,
+  onEndTurn,
+  onCloseInspect,
+}) => {
+  const isBossMode = state.mode === 'boss_raid';
+  const onlineInputLocked = Boolean(
+    onlineInfo &&
+      (!onlineInfo.isMyTurn || onlineInfo.isActionPending || onlineInfo.status !== 'connected')
+  );
+  const canEndTurn =
+    !state.winner &&
+    !aiThinking &&
+    !onlineInputLocked &&
+    (isBossMode || Boolean(state.lockedPieceId));
+
+  // Swapped in-place when user taps enemy/boss/minion/obsidian on touch/mobile
+  if (inspectedEntity) {
+    return (
+      <div
+        data-testid="mobile-inspect-card"
+        className="w-full max-w-[660px] rounded-2xl border border-cyan-500/45 bg-obsidian-900/95 p-3 shadow-[0_0_24px_rgba(34,211,238,0.14)] lg:hidden"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            {inspectedEntity.kind === 'piece' && (() => {
+              const { piece } = inspectedEntity;
+              const def = CHARACTER_CATALOG[piece.type];
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <div className="h-9 w-9 shrink-0">
+                      <CharacterIcon
+                        type={piece.type}
+                        team={piece.team}
+                        showRaidCrown={isBossMode && piece.type === 'king'}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-black text-white">{def.name}</span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
+                          {def.chessRoleRu}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                            piece.team === 'white'
+                              ? 'bg-cyan-500/20 text-cyan-200'
+                              : 'bg-rose-500/20 text-rose-200'
+                          }`}
+                        >
+                          {piece.team === 'white' ? 'Белые' : 'Чёрные'}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
+                        {isBossMode && (
+                          <>
+                            <span className="inline-flex items-center gap-0.5 font-bold text-emerald-300">
+                              <Shield className="h-3 w-3" /> {piece.hp}/{piece.maxHp}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 font-bold text-rose-300">
+                              <Swords className="h-3 w-3" /> {piece.attack}
+                            </span>
+                          </>
+                        )}
+                        {piece.frozenTurns > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-sky-300">
+                            <Snowflake className="h-3 w-3" /> Заморожен
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-1 border-t border-slate-800 pt-1.5">
+                    {def.abilities.map((ab) => {
+                      const cd = getAbilityCooldown(piece, ab.id);
+                      const statusLabel =
+                        ab.type === 'passive'
+                          ? piece.passiveUsed
+                            ? 'Потрачена'
+                            : 'Активна'
+                          : cd > 0
+                            ? `КД ${cd}`
+                            : 'Готова';
+                      return (
+                        <div key={ab.id} className="text-[11px] leading-snug text-slate-300">
+                          <strong className="text-amber-300">{ab.name}</strong>{' '}
+                          <span className="text-slate-400">({statusLabel}):</span>{' '}
+                          {isBossMode ? ab.bossDesc : ab.chessDesc}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {inspectedEntity.kind === 'boss' && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="h-10 w-10 shrink-0 rounded-lg border border-rose-500/40 bg-slate-950 p-0.5">
+                    <BossSprite
+                      bossId={inspectedEntity.boss.id}
+                      phase={inspectedEntity.boss.phase}
+                      compact
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-black text-rose-300">
+                      {inspectedEntity.boss.name}
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-300">
+                      {inspectedEntity.boss.id === 'sans'
+                        ? `1 HP • Увороты: ${inspectedEntity.boss.dodgeCharges}/${inspectedEntity.boss.maxDodgeCharges}`
+                        : `${inspectedEntity.boss.hp}/${inspectedEntity.boss.maxHp} HP • Фаза ${inspectedEntity.boss.phase}`}
+                    </div>
+                  </div>
+                </div>
+                <p className="border-t border-slate-800 pt-1.5 text-[11px] leading-snug text-rose-100">
+                  {inspectedEntity.boss.nextIntentText}
+                </p>
+              </div>
+            )}
+
+            {inspectedEntity.kind === 'minion' && (
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <div className="h-9 w-9 shrink-0">
+                    <ServantIcon className="h-full w-full" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-rose-300">
+                      {inspectedEntity.minion.name}
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] font-bold">
+                      <span className="text-emerald-300">
+                        {inspectedEntity.minion.hp}/{inspectedEntity.minion.maxHp} HP
+                      </span>
+                      <span className="text-rose-400">{inspectedEntity.minion.attack} АТК</span>
+                      {inspectedEntity.minion.frozenTurns > 0 && (
+                        <span className="text-sky-300">Заморожен</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  Двигается на 1 клетку к ближайшему герою и атакует вплотную.
+                </p>
+              </div>
+            )}
+
+            {inspectedEntity.kind === 'obstacle' && (
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <div className="h-9 w-9 shrink-0">
+                    <ObsidianBlockIcon />
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-purple-300">
+                      Блок обсидиана (Стив)
+                    </div>
+                    <div className="text-[11px] font-semibold text-purple-200">
+                      Осталось ходов: {inspectedEntity.obstacle.turnsRemaining}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  Непроходимая преграда: блокирует движение, лучи, миньонов и останавливает рывок
+                  Глаза Ктулху.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            data-testid="mobile-inspect-close"
+            aria-label="Закрыть осмотр"
+            onClick={() => {
+              hapticFeedback('tap');
+              onCloseInspect();
+            }}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300 transition active:scale-95 hover:border-cyan-400 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Normal Mobile Action Dock (Selected Hero + Thumb-Friendly 44px+ Abilities)
+  const selectedDef = selectedPiece ? CHARACTER_CATALOG[selectedPiece.type] : null;
+  const activeAbilities = selectedPiece ? getActiveAbilities(selectedPiece.type) : [];
+  const passiveAbility = selectedDef?.abilities.find((a) => a.type === 'passive') ?? null;
+
+  return (
+    <div
+      data-testid="mobile-action-dock"
+      className="w-full max-w-[660px] rounded-2xl border border-slate-800 bg-obsidian-900/95 p-2.5 shadow-lg lg:hidden"
+    >
+      {/* Active Status Alerts (Check / Sandevistan / P2P pending) */}
+      {state.lockedPieceId && (
+        <div className="mb-2 flex items-center gap-1.5 rounded-xl border border-lime-400/50 bg-lime-500/15 px-2.5 py-1.5 text-[11px] font-bold text-lime-200">
+          <Zap className="h-3.5 w-3.5 shrink-0 text-lime-300" />
+          <span>САНДЕВИСТАН! Выполните ускоренные действия Дэвидом.</span>
+        </div>
+      )}
+      {!isBossMode && state.inCheckTeam && !state.winner && (
+        <div className="mb-2 flex items-center gap-1.5 rounded-xl border border-rose-500/60 bg-rose-500/20 px-2.5 py-1.5 text-[11px] font-black text-rose-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>
+            ШАХ! Король ({state.inCheckTeam === 'white' ? 'Белых' : 'Чёрных'}) под боем!
+          </span>
+        </div>
+      )}
+      {onlineInfo?.isActionPending && (
+        <div className="mb-2 flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-950/40 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-200">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-300" />
+          <span>Ожидаем подтверждение хода от Хоста...</span>
+        </div>
+      )}
+
+      {selectedPiece && selectedDef ? (
+        <div className="space-y-2">
+          {/* Selected Hero compact header + End Turn button */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="relative h-9 w-9 shrink-0">
+                <CharacterIcon
+                  type={selectedPiece.type}
+                  team={selectedPiece.team}
+                  showRaidCrown={isBossMode && selectedPiece.type === 'king'}
+                />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="truncate text-xs font-black text-white">
+                    {selectedDef.name}
+                  </span>
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
+                    {selectedDef.chessRoleRu}
+                  </span>
+                  {passiveAbility && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                        selectedPiece.passiveUsed
+                          ? 'bg-slate-800 text-slate-400'
+                          : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/35'
+                      }`}
+                    >
+                      {selectedPiece.passiveUsed ? 'Неуб. потрач.' : 'Неубиваемый'}
+                    </span>
+                  )}
+                </div>
+                {isBossMode && (
+                  <div className="mt-0.5 flex items-center gap-2.5 text-[11px] font-bold">
+                    <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                      <Shield className="h-3 w-3" /> {selectedPiece.hp}/{selectedPiece.maxHp}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-rose-300">
+                      <Swords className="h-3 w-3" /> {selectedPiece.attack} АТК
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {canEndTurn && (
+              <button
+                type="button"
+                data-testid="mobile-end-turn-btn"
+                onClick={() => {
+                  hapticFeedback('tap');
+                  onEndTurn();
+                }}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-3 py-2 text-[11px] font-black text-cyan-200 transition active:scale-95 cursor-pointer"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                <span>Завершить</span>
+              </button>
+            )}
+          </div>
+
+          {/* Active Abilities — large thumb-friendly >= 44px buttons (2-col grid for Myers!) */}
+          <div
+            className={`grid gap-2 ${activeAbilities.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}
+          >
+            {activeAbilities.map((ab, slotIdx) => {
+              const cd = getAbilityCooldown(selectedPiece, ab.id);
+              const avail = getAbilityAvailability(state, selectedPiece, ab.id);
+              const isTargetingThis = activeAbilityId === ab.id;
+              const hotkey = !isTouch ? (slotIdx === 0 ? ' (Q)' : slotIdx === 1 ? ' (E)' : '') : '';
+
+              const readyGradient =
+                ab.id === 'sandevistan'
+                  ? 'bg-gradient-to-r from-lime-400 via-cyan-400 to-amber-300 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)]'
+                  : ab.id === 'shadow_step'
+                    ? 'bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.35)]'
+                    : ab.id === 'silent_slash'
+                      ? 'bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-[0_0_16px_rgba(239,68,68,0.35)]'
+                      : 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white shadow-[0_0_16px_rgba(217,70,239,0.35)]';
+
+              return (
+                <button
+                  key={ab.id}
+                  type="button"
+                  data-testid={`mobile-ability-btn-${ab.id}`}
+                  disabled={onlineInputLocked || (!avail.canUse && !isTargetingThis)}
+                  onClick={() => onSelectAbility(ab.id)}
+                  className={`flex min-h-[44px] w-full flex-col items-center justify-center rounded-xl px-2.5 py-2 text-center transition active:scale-[0.98] cursor-pointer ${
+                    isTargetingThis && !onlineInputLocked
+                      ? 'border border-amber-400 bg-amber-500/25 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.35)]'
+                      : avail.canUse && !onlineInputLocked
+                        ? readyGradient
+                        : 'cursor-not-allowed border border-slate-700/80 bg-slate-900/90 text-slate-400'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase leading-tight tracking-wide">
+                    {ab.id === 'sandevistan' ? (
+                      <Zap className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {isTargetingThis ? 'Отменить цель' : `${ab.name}${hotkey}`}
+                    </span>
+                  </span>
+                  <span
+                    className={`mt-0.5 text-[9.5px] font-bold leading-none ${
+                      isTargetingThis
+                        ? 'text-amber-200'
+                        : avail.canUse && !onlineInputLocked
+                          ? ab.id === 'sandevistan'
+                            ? 'text-slate-900/80'
+                            : 'text-white/85'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {isTargetingThis
+                      ? 'Тапните по подсвеченной клетке'
+                      : cd > 0
+                        ? `КД: ${cd} ход.`
+                        : !avail.canUse && avail.reason
+                          ? avail.reason
+                          : `Готова • КД ${ab.cooldown}`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Concise 1-line description for currently targeted or primary ability */}
+          {(() => {
+            const focusedAb =
+              activeAbilities.find((a) => a.id === activeAbilityId) ?? activeAbilities[0];
+            if (!focusedAb) return null;
+            return (
+              <p className="text-[11px] leading-snug text-slate-400">
+                <strong className="text-amber-300/90">{focusedAb.name}:</strong>{' '}
+                {isBossMode ? focusedAb.bossDesc : focusedAb.chessDesc}
+              </p>
+            );
+          })()}
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-slate-300">
+            <Sparkles className="h-4 w-4 shrink-0 text-cyan-400/75" />
+            <span className="leading-snug">
+              {isTouch
+                ? 'Нажмите на свою фигуру для хода или на врага/босса для осмотра.'
+                : 'Выберите фигуру на доске для хода или способности.'}
+            </span>
+          </div>
+
+          {canEndTurn && (
+            <button
+              type="button"
+              data-testid="mobile-end-turn-btn"
+              onClick={() => {
+                hapticFeedback('tap');
+                onEndTurn();
+              }}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-3 py-2 text-[11px] font-black text-cyan-200 transition active:scale-95 cursor-pointer"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+              <span>Завершить</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* 3. Collapsible Mobile Bottom Sheet for Combat Log & How-To-Play Guide      */
+/* -------------------------------------------------------------------------- */
+
+interface MobileUtilityBarProps {
+  state: GameState;
+  isTouch: boolean;
+  onlineInfo?: OnlineHudInfo | null;
+}
+
+export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
+  state,
+  isTouch,
+  onlineInfo = null,
+}) => {
+  const [drawerTab, setDrawerTab] = useState<'log' | 'guide' | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const isBossMode = state.mode === 'boss_raid';
+
+  useBackHandler(drawerTab !== null, () => setDrawerTab(null), 40);
+
+  const handleShareRoom = async () => {
+    if (!onlineInfo?.roomCode || typeof window === 'undefined') return;
+    const url = buildRoomInviteUrl(
+      window.location.origin,
+      window.location.pathname,
+      onlineInfo.roomCode
+    );
+    const res = await shareOrCopy(
+      {
+        title: 'Board Breakers — Онлайн P2P',
+        text: `Заходи в партию Board Breakers! Код комнаты: ${onlineInfo.roomCode}`,
+        url,
+      },
+      { preferNativeShare: isTouch && canNativeShare() }
+    );
+    if (res === 'shared' || res === 'copied') {
+      hapticFeedback('tap');
+      setShareFeedback(res === 'shared' ? 'Отправлено!' : 'Скопировано!');
+      window.setTimeout(() => setShareFeedback(null), 1800);
+    }
+  };
+
+  return (
+    <>
+      {/* Compact bottom tab triggers (< lg) */}
+      <div className="flex w-full max-w-[660px] items-center gap-2 lg:hidden">
+        <button
+          type="button"
+          data-testid="mobile-log-btn"
+          onClick={() => {
+            hapticFeedback('tap');
+            setDrawerTab('log');
+          }}
+          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-obsidian-900/90 px-3 py-2 text-xs font-bold text-slate-200 transition active:scale-[0.98] hover:border-cyan-500/50 cursor-pointer"
+        >
+          <ScrollText className="h-4 w-4 text-cyan-400" />
+          <span>Лог боя</span>
+          <span className="rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+            {state.log.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="mobile-guide-btn"
+          onClick={() => {
+            hapticFeedback('tap');
+            setDrawerTab('guide');
+          }}
+          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-obsidian-900/90 px-3 py-2 text-xs font-bold text-slate-200 transition active:scale-[0.98] hover:border-cyan-500/50 cursor-pointer"
+        >
+          <HelpCircle className="h-4 w-4 text-amber-400" />
+          <span>Как играть</span>
+        </button>
+
+        {state.mode === 'chess_online' && onlineInfo && (
+          <button
+            type="button"
+            onClick={handleShareRoom}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/35 px-2.5 py-2 font-mono text-[11px] font-bold text-emerald-200 transition active:scale-95 cursor-pointer"
+            title="Поделиться кодом комнаты"
+          >
+            {onlineInfo.status === 'connected' ? (
+              <Wifi className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5 text-rose-400" />
+            )}
+            <span>{shareFeedback ?? onlineInfo.roomCode}</span>
+            {shareFeedback ? (
+              <Check className="h-3.5 w-3.5 text-emerald-300" />
+            ) : isTouch && canNativeShare() ? (
+              <Share2 className="h-3 w-3" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+          </button>
+        )}
+      </div>
+
+      {/* Bottom Sheet Drawer Overlay */}
+      {drawerTab && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-950/70 backdrop-blur-[2px]"
+            onClick={() => setDrawerTab(null)}
+            aria-hidden="true"
+          />
+          <div
+            data-testid="mobile-bottom-sheet"
+            role="dialog"
+            aria-label={drawerTab === 'log' ? 'Лог боя' : 'Как играть'}
+            className="safe-sheet-pb relative z-10 flex max-h-[68dvh] w-full max-w-lg flex-col rounded-t-3xl border-t border-x border-cyan-500/40 bg-obsidian-900 px-4 pt-3 shadow-[0_-16px_50px_rgba(0,0,0,0.8)]"
+          >
+            {/* Drag handle visual */}
+            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-700" />
+
+            {/* Sheet Tabs + Close Button */}
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+              <div className="grid flex-1 grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950 p-1">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('log')}
+                  className={`min-h-[36px] rounded-lg px-2 py-1 text-xs font-black uppercase transition cursor-pointer ${
+                    drawerTab === 'log'
+                      ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  Лог боя ({state.log.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('guide')}
+                  className={`min-h-[36px] rounded-lg px-2 py-1 text-xs font-black uppercase transition cursor-pointer ${
+                    drawerTab === 'guide'
+                      ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/50'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  Как играть
+                </button>
+              </div>
+
+              <button
+                type="button"
+                data-testid="mobile-sheet-close"
+                aria-label="Закрыть панель"
+                onClick={() => setDrawerTab(null)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Sheet Body */}
+            <div className="arcade-scroll mt-3 flex-1 overflow-y-auto pr-1">
+              {drawerTab === 'log' ? (
+                <div className="flex flex-col gap-1.5 pb-2">
+                  {state.log.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className={`rounded-lg border-l-2 px-2.5 py-1.5 text-xs leading-snug ${LOG_TONE_CLASSES[entry.tone]}`}
+                    >
+                      <span className="mr-1.5 font-mono text-[10px] text-slate-500">
+                        [{entry.turn}]
+                      </span>
+                      {entry.text}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-2.5 pb-2 text-xs leading-relaxed text-slate-300">
+                  <div>
+                    <strong className="text-cyan-300">Подсветка клеток:</strong>{' '}
+                    <span className="text-emerald-300">изумрудные</span> — обычные ходы и атаки;{' '}
+                    <span className="text-amber-300">фиолетово-янтарные</span> — цели способности;{' '}
+                    <span className="text-rose-400">красные полосы</span> — опасная зона удара босса.
+                  </div>
+                  <div>
+                    <strong className="text-cyan-300">Осмотр:</strong> нажмите на вражескую фигуру,
+                    босса, миньона или обсидиан, чтобы открыть карточку со статами и способностями.
+                  </div>
+                  {isBossMode ? (
+                    <ul className="list-disc space-y-1.5 pl-4">
+                      <li>
+                        <strong>2 ОД за раунд</strong> (макс. 1 действие на героя, кроме{' '}
+                        <strong className="text-lime-300">Сандевистана Дэвида</strong> — 2-е
+                        действие бесплатно!).
+                      </li>
+                      <li>
+                        При атаке босса герой бьёт и <strong>отскакивает обратно</strong> на свою
+                        клетку.
+                      </li>
+                      <li>
+                        <strong className="text-amber-300">Защищай Короля (Майерса)!</strong>{' '}
+                        Используйте <strong>Шаг из тени</strong> для выхода из телеграфов и{' '}
+                        <strong>Тихий удар</strong> для 24 урона + 10 хила.
+                      </li>
+                      <li>
+                        <strong>Блок обсидиана Стива</strong> останавливает рывок Глаза Ктулху и
+                        перекрывает лазеры.
+                      </li>
+                    </ul>
+                  ) : (
+                    <ul className="list-disc space-y-1.5 pl-4">
+                      <li>
+                        Классические шахматные ходы + <strong>уникальные способности</strong> с
+                        независимыми КД.
+                      </li>
+                      <li>
+                        Победа наступает при <strong>захвате вражеского Короля</strong>: Майерс 1
+                        раз переживает смертельный удар, уходит <strong>Шагом из тени</strong> и
+                        бьёт рядом <strong>Тихим ударом</strong>.
+                      </li>
+                      <li>
+                        <strong>Дэвид Мартинес</strong> под Сандевистаном совершает 2 действия
+                        подряд за один ход.
+                      </li>
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

@@ -1,0 +1,323 @@
+import React, { useId } from 'react';
+import { BossId } from '../../engine/types';
+
+function useSvgUid(prefix: string): string {
+  const raw = useId().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${prefix}-${raw}`;
+}
+
+interface BossSpriteProps {
+  bossId: BossId;
+  phase?: 1 | 2;
+  className?: string;
+  compact?: boolean;
+}
+
+/**
+ * Custom scalable SVG illustrations for all 3 Boss Raid encounters.
+ * - Eye of Cthulhu (Phase 1 eyeball -> Phase 2 jagged maw!)
+ * - Wall of Flesh (panoramic 8x1 eldritch wall OR compact card preview)
+ * - Sans (Undertale grinning skeleton with glowing cyan left eye)
+ */
+export const BossSprite: React.FC<BossSpriteProps> = ({
+  bossId,
+  phase = 1,
+  className = 'w-full h-full',
+  compact = false,
+}) => {
+  if (bossId === 'eye_of_cthulhu') {
+    return <EyeOfCthulhuSvg phase={phase} className={className} />;
+  }
+  if (bossId === 'wall_of_flesh') {
+    return <WallOfFleshSvg className={className} compact={compact} />;
+  }
+  return <SansSvg className={className} />;
+};
+
+const EyeOfCthulhuSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({
+  phase,
+  className,
+}) => {
+  const uid = useSvgUid('eoc');
+  const glowId = `${uid}-glow`;
+  const scleraId = `${uid}-sclera`;
+
+  return (
+    <svg
+      viewBox="0 0 128 128"
+      className={className}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label="Глаз Ктулху"
+    >
+      <defs>
+        <radialGradient id={glowId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={phase === 2 ? '#ef4444' : '#38bdf8'} stopOpacity="0.45" />
+          <stop offset="100%" stopColor="#ef4444" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={scleraId} cx="42%" cy="38%" r="58%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="72%" stopColor="#e2e8f0" />
+          <stop offset="100%" stopColor="#fca5a5" />
+        </radialGradient>
+      </defs>
+
+      {/* Crimson aura */}
+      <circle cx="64" cy="64" r="62" fill={`url(#${glowId})`} />
+
+      {/* Trailing nerve tendrils */}
+      <path
+        d="M28 24 C12 10 22 4 42 18 M100 24 C116 10 106 4 86 18 M20 52 C6 46 8 34 24 38 M108 52 C122 46 120 34 104 38"
+        stroke="#dc2626"
+        strokeWidth="6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M36 16 C32 4 48 4 52 16 M92 16 C96 4 80 4 76 16"
+        stroke="#f87171"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+
+      {/* Eyeball body */}
+      <circle
+        cx="64"
+        cy="66"
+        r="44"
+        fill={`url(#${scleraId})`}
+        stroke={phase === 2 ? '#ff1e42' : '#dc2626'}
+        strokeWidth="4.5"
+      />
+
+      {/* Bloodshot crimson capillaries */}
+      <path
+        d="M24 54 Q36 56 42 62 M26 78 Q38 74 44 72 M104 54 Q92 56 86 62 M102 78 Q90 74 84 72 M54 24 Q58 34 62 40 M74 24 Q70 34 66 40"
+        stroke="#ef4444"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+
+      {phase === 1 ? (
+        <g>
+          {/* Phase 1: Massive piercing iris */}
+          <circle cx="64" cy="68" r="22" fill="#0ea5e9" stroke="#1e3a8a" strokeWidth="3.5" />
+          <circle cx="64" cy="68" r="15" fill="#2563eb" />
+          <circle cx="64" cy="68" r="9.5" fill="#020617" />
+          {/* Menacing specular glare */}
+          <circle cx="57" cy="61" r="4.5" fill="#ffffff" />
+          <circle cx="71" cy="74" r="2.2" fill="#bae6fd" />
+        </g>
+      ) : (
+        <g>
+          {/* Phase 2: Ripped-open terrifying toothed crimson maw! */}
+          <ellipse cx="64" cy="70" rx="28" ry="26" fill="#450a0a" stroke="#dc2626" strokeWidth="4" />
+          <ellipse cx="64" cy="70" rx="19" ry="18" fill="#1c0404" />
+          {/* Inner demonic red core */}
+          <circle cx="64" cy="70" r="8" fill="#ef4444" fillOpacity="0.85" />
+          <circle cx="64" cy="70" r="3.5" fill="#fef08a" />
+          {/* Upper razor fangs */}
+          <polygon points="42,57 49,69 54,54" fill="#f8fafc" stroke="#991b1b" strokeWidth="1.2" />
+          <polygon points="54,52 60,67 66,51" fill="#f8fafc" stroke="#991b1b" strokeWidth="1.2" />
+          <polygon points="66,51 72,67 78,53" fill="#f8fafc" stroke="#991b1b" strokeWidth="1.2" />
+          <polygon points="78,54 83,68 88,58" fill="#f8fafc" stroke="#991b1b" strokeWidth="1.2" />
+          {/* Lower razor fangs */}
+          <polygon points="44,83 51,72 56,87" fill="#f8fafc" stroke="#991b1b" strokeWidth="1.2" />
+          <polygon points="56,88 63,74 70,88" fill="#f8fafc" stroke="#991b1b" strokeWidth="1.2" />
+          <polygon points="70,87 77,73 84,83" fill="#f8fafc" stroke="#991b1b" strokeWidth="1.2" />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+const WallOfFleshSvg: React.FC<{ className?: string; compact?: boolean }> = ({
+  className,
+  compact = false,
+}) => {
+  const bodyGradId = useSvgUid('wof-body');
+
+  if (compact) {
+    // Square preview for MainMenu card & Sidebar portrait
+    return (
+      <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6" y="18" width="116" height="92" rx="14" fill="#581c2c" stroke="#fb7185" strokeWidth="3.5" />
+        {/* Fleshy ridges */}
+        <path d="M12 40 Q32 32 52 40 T92 40 T116 40" stroke="#9f1239" strokeWidth="5" />
+        <path d="M12 88 Q32 96 52 88 T92 88 T116 88" stroke="#9f1239" strokeWidth="5" />
+        {/* Left & Right glowing eyes */}
+        <circle cx="30" cy="64" r="16" fill="#f8fafc" stroke="#be123c" strokeWidth="3" />
+        <circle cx="30" cy="64" r="7" fill="#f97316" />
+        <circle cx="30" cy="64" r="3.5" fill="#020617" />
+        <circle cx="98" cy="64" r="16" fill="#f8fafc" stroke="#be123c" strokeWidth="3" />
+        <circle cx="98" cy="64" r="7" fill="#f97316" />
+        <circle cx="98" cy="64" r="3.5" fill="#020617" />
+        {/* Central jagged mouth */}
+        <ellipse cx="64" cy="64" rx="18" ry="28" fill="#1e050a" stroke="#f43f5e" strokeWidth="3" />
+        <polygon points="52,46 60,54 52,60" fill="#fef2f2" />
+        <polygon points="76,46 68,54 76,60" fill="#fef2f2" />
+        <polygon points="52,68 60,74 52,82" fill="#fef2f2" />
+        <polygon points="76,68 68,74 76,82" fill="#fef2f2" />
+      </svg>
+    );
+  }
+
+  // Full 8x1 panoramic horizontal Wall of Flesh spanning all 8 columns of the board!
+  return (
+    <svg
+      viewBox="0 0 640 80"
+      preserveAspectRatio="none"
+      className={className}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label="Стена Плоти"
+    >
+      <defs>
+        <linearGradient id={bodyGradId} x1="0" y1="0" x2="0" y2="80">
+          <stop offset="0%" stopColor="#4c0519" />
+          <stop offset="50%" stopColor="#881337" />
+          <stop offset="100%" stopColor="#be123c" />
+        </linearGradient>
+      </defs>
+
+      {/* Massive flesh barrier */}
+      <rect x="2" y="3" width="636" height="72" rx="10" fill={`url(#${bodyGradId})`} stroke="#fb7185" strokeWidth="3" />
+
+      {/* Organic muscle striations & tendrils hanging down */}
+      <path
+        d="M10 22 Q60 10 110 22 T210 22 T310 22 T410 22 T510 22 T630 22"
+        stroke="#4c0519"
+        strokeWidth="5"
+        strokeOpacity="0.7"
+      />
+      <path
+        d="M10 60 Q60 72 110 60 T210 60 T310 60 T410 60 T510 60 T630 60"
+        stroke="#fda4af"
+        strokeWidth="2.5"
+        strokeOpacity="0.4"
+      />
+
+      {/* Left Eye */}
+      <g transform="translate(120, 40)">
+        <circle r="26" fill="#f8fafc" stroke="#9f1239" strokeWidth="4" />
+        <circle r="13" fill="#f97316" />
+        <circle r="6" fill="#020617" />
+        <circle cx="-5" cy="-5" r="3.5" fill="#ffffff" />
+      </g>
+
+      {/* Right Eye */}
+      <g transform="translate(520, 40)">
+        <circle r="26" fill="#f8fafc" stroke="#9f1239" strokeWidth="4" />
+        <circle r="13" fill="#f97316" />
+        <circle r="6" fill="#020617" />
+        <circle cx="-5" cy="-5" r="3.5" fill="#ffffff" />
+      </g>
+
+      {/* Central Roaring Maw */}
+      <g transform="translate(320, 40)">
+        <ellipse rx="74" ry="27" fill="#1a0308" stroke="#f43f5e" strokeWidth="3.5" />
+        {/* Upper fangs */}
+        <polygon points="-58,-18 -46,-2 -34,-21" fill="#fef2f2" />
+        <polygon points="-32,-22 -20,-4 -8,-23" fill="#fef2f2" />
+        <polygon points="-4,-23 8,-4 20,-22" fill="#fef2f2" />
+        <polygon points="24,-21 36,-2 48,-18" fill="#fef2f2" />
+        {/* Lower fangs */}
+        <polygon points="-50,20 -38,5 -26,22" fill="#fef2f2" />
+        <polygon points="-18,23 -6,7 6,23" fill="#fef2f2" />
+        <polygon points="14,22 26,5 38,20" fill="#fef2f2" />
+      </g>
+
+      {/* Minor hungry eyes on edges */}
+      <circle cx="42" cy="40" r="11" fill="#f8fafc" stroke="#be123c" strokeWidth="2.5" />
+      <circle cx="42" cy="40" r="4.5" fill="#ef4444" />
+      <circle cx="598" cy="40" r="11" fill="#f8fafc" stroke="#be123c" strokeWidth="2.5" />
+      <circle cx="598" cy="40" r="4.5" fill="#ef4444" />
+    </svg>
+  );
+};
+
+const SansSvg: React.FC<{ className?: string }> = ({ className }) => {
+  const auraId = useSvgUid('sans-aura');
+
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      className={className}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label="Санс"
+    >
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="#22d3ee" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      <circle cx="32" cy="32" r="31" fill={`url(#${auraId})`} />
+      {/* Blue zip hoodie & fluffy white hood collar */}
+      <path d="M12 56 L17 40 L47 40 L52 56 Q32 62 12 56 Z" fill="#2563eb" stroke="#60a5fa" strokeWidth="1.6" />
+      <path d="M24 41 L32 57 L40 41 Z" fill="#f8fafc" />
+      <ellipse cx="32" cy="41" rx="16" ry="5" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.2" />
+
+      {/* Iconic wide skull */}
+      <path
+        d="M17 26 C17 12 47 12 47 26 C47 32 44 36 42 38 L40 42 H24 L22 38 C20 36 17 32 17 26 Z"
+        fill="#f8fafc"
+        stroke="#0f172a"
+        strokeWidth="2.2"
+      />
+
+      {/* Dark eye sockets */}
+      <ellipse cx="25.5" cy="25.5" rx="4.2" ry="4.5" fill="#020617" />
+      <ellipse cx="38.5" cy="25.5" rx="4.2" ry="4.5" fill="#020617" />
+
+      {/* Iconic glowing cyan plasma left eye! */}
+      <circle cx="38.5" cy="25.5" r="2.7" fill="#22d3ee" />
+      <circle cx="38.5" cy="25.5" r="1.2" fill="#ffffff" />
+      <path
+        d="M38.5 23 C45 20 50 16 53 12 C49 20 45 24 40 27 Z"
+        fill="#22d3ee"
+        fillOpacity="0.85"
+      />
+
+      {/* Tiny dark triangular nose */}
+      <polygon points="32,29.5 34,33 30,33" fill="#020617" />
+
+      {/* Classic wide skeletal grin */}
+      <path d="M22 35 Q32 40 42 35" stroke="#020617" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M26 36.2 V39.5 M30 37.2 V40.5 M34 37.2 V40.5 M38 36.2 V39.5" stroke="#020617" strokeWidth="1.4" />
+    </svg>
+  );
+};
+
+/** Гастер-бластер Санса для краёв доски при телеграфе лучей */
+export const GasterBlasterIcon: React.FC<{
+  rotationDeg?: number;
+  className?: string;
+}> = ({ rotationDeg = 0, className = 'w-8 h-8' }) => (
+  <svg
+    viewBox="0 0 48 48"
+    className={className}
+    style={{ transform: `rotate(${rotationDeg}deg)` }}
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    {/* Dragon-skull silhouette pointing DOWN (0 deg) */}
+    <path
+      d="M12 6 L18 14 L24 8 L30 14 L36 6 L40 22 L34 38 L29 42 L29 30 L19 30 L19 42 L14 38 L8 22 Z"
+      fill="#f8fafc"
+      stroke="#22d3ee"
+      strokeWidth="2"
+      strokeLinejoin="round"
+    />
+    {/* Cyan glowing eye sockets */}
+    <polygon points="15,19 21,23 16,26" fill="#020617" />
+    <polygon points="33,19 27,23 32,26" fill="#020617" />
+    <circle cx="17.5" cy="22.5" r="1.6" fill="#22d3ee" />
+    <circle cx="30.5" cy="22.5" r="1.6" fill="#22d3ee" />
+    {/* Charging beam core in jaw */}
+    <ellipse cx="24" cy="37" rx="4.5" ry="6" fill="#22d3ee" fillOpacity="0.85" />
+    <ellipse cx="24" cy="37" rx="2" ry="3.5" fill="#ffffff" />
+  </svg>
+);

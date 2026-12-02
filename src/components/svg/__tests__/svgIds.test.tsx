@@ -1,0 +1,119 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { BossId, PieceType } from '../../../engine/types';
+import { VfxOverlay } from '../../VfxOverlay';
+import { BossSprite, GasterBlasterIcon } from '../BossIcons';
+import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../CharacterIcons';
+
+function collectSvgIdsAndRefs(markup: string): {
+  ids: string[];
+  duplicates: string[];
+  refs: string[];
+  unresolvedRefs: string[];
+} {
+  const ids: string[] = [];
+  const idRegex = /\bid="([^"]+)"/g;
+  let m: RegExpExecArray | null;
+  while ((m = idRegex.exec(markup)) !== null) {
+    ids.push(m[1]);
+  }
+
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) duplicates.push(id);
+    seen.add(id);
+  }
+
+  const refs: string[] = [];
+  const refRegex = /url\(#([^)]+)\)/g;
+  while ((m = refRegex.exec(markup)) !== null) {
+    refs.push(m[1]);
+  }
+
+  const unresolvedRefs = refs.filter((ref) => !seen.has(ref));
+  return { ids, duplicates, refs, unresolvedRefs };
+}
+
+describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)', () => {
+  it('generates globally unique <defs> IDs across multiple BossSprite instances (MobileBossStrip + Board + Sidebar)', () => {
+    const bosses: BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'];
+    const markup = renderToStaticMarkup(
+      <div>
+        {bosses.map((bossId) => (
+          <React.Fragment key={bossId}>
+            {/* Simulates MobileBossStrip (hidden on desktop) + Board + Sidebar */}
+            <BossSprite bossId={bossId} phase={1} compact />
+            <BossSprite bossId={bossId} phase={1} />
+            <BossSprite bossId={bossId} phase={2} compact />
+            <BossSprite bossId={bossId} phase={2} />
+          </React.Fragment>
+        ))}
+        <GasterBlasterIcon />
+        <GasterBlasterIcon rotationDeg={-90} />
+      </div>
+    );
+
+    const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
+    expect(ids.length).toBeGreaterThanOrEqual(14);
+    expect(refs.length).toBeGreaterThanOrEqual(14);
+    expect(duplicates).toEqual([]);
+    expect(unresolvedRefs).toEqual([]);
+
+    // Ensure no legacy static colliding IDs remain
+    expect(ids).not.toContain('eye-sclera');
+    expect(ids).not.toContain('eye-glow');
+    expect(ids).not.toContain('wof-body');
+    expect(ids).not.toContain('sans-aura');
+  });
+
+  it('generates unique <defs> IDs across duplicate CharacterIcon instances of the same piece & team', () => {
+    const types: PieceType[] = ['queen', 'king', 'knight', 'rook', 'bishop', 'pawn'];
+    const markup = renderToStaticMarkup(
+      <div>
+        {types.map((type) => (
+          <React.Fragment key={type}>
+            {/* Multiple identical pieces on board + MobileBottomSlot + Sidebar */}
+            <CharacterIcon type={type} team="white" />
+            <CharacterIcon type={type} team="white" showRaidCrown={type === 'king'} />
+            <CharacterIcon type={type} team="black" />
+            <CharacterIcon type={type} team="black" />
+          </React.Fragment>
+        ))}
+        <ObsidianBlockIcon />
+        <ServantIcon />
+      </div>
+    );
+
+    const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
+    expect(ids.length).toBe(types.length * 4 * 2);
+    expect(refs.length).toBe(types.length * 4 * 2);
+    expect(duplicates).toEqual([]);
+    expect(unresolvedRefs).toEqual([]);
+  });
+
+  it('generates unique filter IDs in VfxOverlay across simultaneous instances', () => {
+    const markup = renderToStaticMarkup(
+      <div>
+        <VfxOverlay
+          beams={[{ id: 'b1', kind: 'laser', from: { row: 7, col: 3 }, to: { row: 4, col: 3 } }]}
+          bursts={[{ id: 'u1', kind: 'phase2', pos: { row: 1, col: 3 } }]}
+          afterimages={[{ id: 'a1', from: { row: 6, col: 2 }, to: { row: 4, col: 2 } }]}
+        />
+        <VfxOverlay
+          beams={[{ id: 'b2', kind: 'gaster', from: { row: 0, col: 2 }, to: { row: 7, col: 2 } }]}
+          bursts={[{ id: 'u2', kind: 'silent_slash', pos: { row: 2, col: 4 } }]}
+          afterimages={[]}
+        />
+      </div>
+    );
+
+    const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
+    expect(ids).toHaveLength(2);
+    expect(refs.length).toBeGreaterThanOrEqual(5);
+    expect(duplicates).toEqual([]);
+    expect(unresolvedRefs).toEqual([]);
+    expect(ids).not.toContain('vfx-glow');
+  });
+});
