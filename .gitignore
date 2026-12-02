@@ -39,5 +39,13 @@ desktop.ini
 *.sln
 *.sw?
 
+# Android / Capacitor build artifacts (keep android/ project files & icons tracked!)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/app/src/main/assets/public/
+
 # Note: public/audio/, public/icons/, public/manifest.webmanifest, and package-lock.json
 # are intentionally tracked in Git for GitHub Pages and reproducible `npm ci` builds.

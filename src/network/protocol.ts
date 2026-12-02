@@ -4,6 +4,7 @@ import { AbilityId, GameAction, GameEvent, GameState, Pos, Team } from '../engin
 
 export const ROOM_PREFIX = 'bb-';
 export const PROTOCOL_VERSION = 1 as const;
+export const PUBLIC_GAME_URL = 'https://miaxpshop.github.io/board-breakers/';
 const ROOM_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export type PeerRole = 'host' | 'guest';
@@ -77,12 +78,28 @@ export function toPeerId(roomCode: string): string {
 }
 
 /**
- * Builds a shareable invite URL containing `?room=CODE` while preserving subpath deployments
- * (e.g. GitHub Pages `https://user.github.io/board-breakers/?room=K7M9X`).
+ * Builds a shareable invite URL containing `?room=CODE`:
+ * - In native Capacitor APK (or capacitor:// / ionic:// origin), uses the public GitHub Pages URL
+ *   (`https://miaxpshop.github.io/board-breakers/?room=K7M9X`) so friends can open it from messengers.
+ * - In web browsers, preserves subpath deployments (`https://user.github.io/board-breakers/?room=K7M9X`).
  */
-export function buildRoomInviteUrl(origin: string, pathname: string, roomCode: string): string {
+export function buildRoomInviteUrl(
+  origin: string,
+  pathname: string,
+  roomCode: string,
+  options?: { isNative?: boolean }
+): string {
   const normalized = normalizeRoomCode(roomCode) ?? roomCode.trim().toUpperCase();
-  const cleanOrigin = origin.replace(/\/+$/, '');
+  const trimmedOrigin = origin.trim();
+  const isCapacitorOrigin =
+    /^capacitor:\/\//i.test(trimmedOrigin) || /^ionic:\/\//i.test(trimmedOrigin);
+
+  if (options?.isNative || isCapacitorOrigin) {
+    const publicBase = PUBLIC_GAME_URL.endsWith('/') ? PUBLIC_GAME_URL : `${PUBLIC_GAME_URL}/`;
+    return `${publicBase}?room=${encodeURIComponent(normalized)}`;
+  }
+
+  const cleanOrigin = trimmedOrigin.replace(/\/+$/, '');
   let basePath = (pathname || '/').replace(/\/index\.html$/i, '/');
   if (!basePath.startsWith('/')) {
     basePath = `/${basePath}`;

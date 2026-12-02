@@ -1,3 +1,8 @@
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { Share as CapShare } from '@capacitor/share';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { useEffect, useState } from 'react';
 import { StorageLike } from '../audio/audioSettings';
 
@@ -26,6 +31,12 @@ export interface NavigatorLike {
   vibrate?: (pattern: number | number[]) => boolean;
 }
 
+export interface NativePlatformAdapters {
+  isNative?: boolean;
+  hapticsImpact?: (style: 'light' | 'medium' | 'heavy') => Promise<void> | void;
+  nativeShare?: (payload: SharePayload) => Promise<void>;
+}
+
 export interface LifecycleEnv {
   doc?: {
     hidden?: boolean;
@@ -40,6 +51,7 @@ export interface LifecycleEnv {
 }
 
 const hapticsListeners = new Set<(enabled: boolean) => void>();
+let nativeShellInitialized = false;
 
 function safeLocalStorage(): StorageLike | null {
   try {
@@ -54,11 +66,29 @@ function defaultNavigator(): NavigatorLike | undefined {
 }
 
 /**
- * Returns true ONLY when the runtime actually exposes navigator.vibrate
- * (false on iOS Safari and unsupported desktop browsers).
+ * Returns true when running inside the native Capacitor Android/iOS shell, false in web browsers.
  */
-export function isHapticsSupported(nav: NavigatorLike | undefined = defaultNavigator()): boolean {
-  return Boolean(nav && typeof nav.vibrate === 'function');
+export function isNativeApp(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true when tactile feedback is supported:
+ * - Always true inside native Capacitor APK (via @capacitor/haptics)
+ * - In web browsers, true ONLY when navigator.vibrate is exposed (false on iOS Safari / desktop).
+ */
+export function isHapticsSupported(
+  nav?: NavigatorLike,
+  isNative?: boolean
+): boolean {
+  const native = isNative ?? (nav === undefined && isNativeApp());
+  if (native) return true;
+  const resolvedNav = nav ?? defaultNavigator();
+  return Boolean(resolvedNav && typeof resolvedNav.vibrate === 'function');
 }
 
 export function isHapticsEnabled(storage?: StorageLike | null): boolean {
@@ -94,17 +124,46 @@ export function subscribeHapticsPreference(listener: (enabled: boolean) => void)
   };
 }
 
+function mapHapticToImpact(kind: HapticKind): { label: 'light' | 'medium' | 'heavy'; style: ImpactStyle } {
+  switch (kind) {
+    case 'tap':
+      return { label: 'light', style: ImpactStyle.Light };
+    case 'heavy':
+      return { label: 'heavy', style: ImpactStyle.Heavy };
+    case 'hit':
+    case 'ability':
+    default:
+      return { label: 'medium', style: ImpactStyle.Medium };
+  }
+}
+
 /**
- * Triggers short tactile vibration via Web Vibration API (or future Capacitor Haptics plugin).
+ * Triggers tactile vibration via @capacitor/haptics in native APK, or Web Vibration API in browsers.
  * Safe no-op whenever disabled or unsupported.
  */
 export function hapticFeedback(
   kind: HapticKind,
-  deps?: { nav?: NavigatorLike; storage?: StorageLike | null }
+  deps?: { nav?: NavigatorLike; storage?: StorageLike | null; native?: NativePlatformAdapters }
 ): boolean {
-  const nav = deps?.nav ?? defaultNavigator();
-  if (!isHapticsSupported(nav)) return false;
   if (!isHapticsEnabled(deps?.storage)) return false;
+
+  const useNative = deps?.native?.isNative ?? (deps?.nav === undefined && isNativeApp());
+  if (useNative) {
+    const { label, style } = mapHapticToImpact(kind);
+    try {
+      if (deps?.native?.hapticsImpact) {
+        void Promise.resolve(deps.native.hapticsImpact(label)).catch(() => {});
+      } else {
+        void Haptics.impact({ style }).catch(() => {});
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const nav = deps?.nav ?? defaultNavigator();
+  if (!isHapticsSupported(nav, false)) return false;
   try {
     nav!.vibrate!(HAPTIC_PATTERNS[kind]);
     return true;
@@ -113,27 +172,64 @@ export function hapticFeedback(
   }
 }
 
-export function canNativeShare(nav: NavigatorLike | undefined = defaultNavigator()): boolean {
-  return Boolean(nav && typeof nav.share === 'function');
+export function canNativeShare(nav?: NavigatorLike, isNative?: boolean): boolean {
+  const native = isNative ?? (nav === undefined && isNativeApp());
+  if (native) return true;
+  const resolvedNav = nav ?? defaultNavigator();
+  return Boolean(resolvedNav && typeof resolvedNav.share === 'function');
+}
+
+function isShareCancelledError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = String((err as { name?: unknown }).name ?? '');
+  if (name === 'AbortError') return true;
+  const msg = String((err as { message?: unknown }).message ?? '');
+  return /cancel/i.test(msg);
 }
 
 /**
- * Uses native navigator.share (great for sharing P2P invite links on phones)
- * with graceful fallback to clipboard copy. Ready to swap for @capacitor/share.
+ * Shares an invite link via @capacitor/share (native APK) or Web navigator.share,
+ * with graceful fallback to clipboard copy.
  */
 export async function shareOrCopy(
   payload: SharePayload,
-  deps?: { nav?: NavigatorLike; preferNativeShare?: boolean }
+  deps?: {
+    nav?: NavigatorLike;
+    preferNativeShare?: boolean;
+    native?: NativePlatformAdapters;
+  }
 ): Promise<ShareResult> {
-  const nav = deps?.nav ?? defaultNavigator();
   const preferNative = deps?.preferNativeShare ?? true;
+  const useNative = deps?.native?.isNative ?? (deps?.nav === undefined && isNativeApp());
 
-  if (preferNative && nav && typeof nav.share === 'function') {
+  if (preferNative && useNative) {
+    try {
+      if (deps?.native?.nativeShare) {
+        await deps.native.nativeShare(payload);
+      } else {
+        await CapShare.share({
+          title: payload.title,
+          text: payload.text,
+          url: payload.url,
+          dialogTitle: payload.title,
+        });
+      }
+      return 'shared';
+    } catch (err) {
+      if (isShareCancelledError(err)) {
+        return 'cancelled';
+      }
+      // Fall through to clipboard fallback if native share failed unexpectedly
+    }
+  }
+
+  const nav = deps?.nav ?? defaultNavigator();
+  if (preferNative && !useNative && nav && typeof nav.share === 'function') {
     try {
       await nav.share(payload);
       return 'shared';
     } catch (err) {
-      if (err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError') {
+      if (isShareCancelledError(err)) {
         return 'cancelled';
       }
       // Fall through to clipboard copy if share failed for non-cancel reason
@@ -172,8 +268,10 @@ export async function shareOrCopy(
 }
 
 /**
- * Subscribes to app background/foreground transitions (visibilitychange, pagehide, pageshow, focus)
- * with state deduplication. Ready to swap for @capacitor/app appStateChange listener.
+ * Subscribes to app background/foreground transitions:
+ * - Browser events: visibilitychange, pagehide, pageshow, focus
+ * - Native Android/iOS APK: @capacitor/app `appStateChange`
+ * Deduplicated so rapid combined events only fire once per transition.
  */
 export function subscribeAppLifecycle(
   onBackground: () => void,
@@ -182,18 +280,21 @@ export function subscribeAppLifecycle(
 ): () => void {
   const doc = env?.doc ?? (typeof document !== 'undefined' ? document : undefined);
   const win = env?.win ?? (typeof window !== 'undefined' ? window : undefined);
-  if (!doc && !win) return () => {};
+  const attachNative = !env && isNativeApp();
+
+  if (!doc && !win && !attachNative) return () => {};
 
   let isInBackground = Boolean(doc && (doc.hidden || doc.visibilityState === 'hidden'));
+  let disposed = false;
 
   const enterBackground = () => {
-    if (isInBackground) return;
+    if (disposed || isInBackground) return;
     isInBackground = true;
     onBackground();
   };
 
   const enterForeground = () => {
-    if (!isInBackground) return;
+    if (disposed || !isInBackground) return;
     isInBackground = false;
     onForeground();
   };
@@ -221,18 +322,63 @@ export function subscribeAppLifecycle(
   win?.addEventListener('pageshow', handleForegroundHint);
   win?.addEventListener('focus', handleForegroundHint);
 
+  let nativeHandle: { remove: () => Promise<void> } | null = null;
+  if (attachNative) {
+    CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        enterForeground();
+      } else {
+        enterBackground();
+      }
+    })
+      .then((handle) => {
+        if (disposed) {
+          void handle.remove().catch(() => {});
+        } else {
+          nativeHandle = handle;
+        }
+      })
+      .catch(() => {});
+  }
+
   return () => {
+    disposed = true;
     doc?.removeEventListener('visibilitychange', handleVisibilityChange);
     win?.removeEventListener('pagehide', handlePageHide);
     win?.removeEventListener('pageshow', handleForegroundHint);
     win?.removeEventListener('focus', handleForegroundHint);
+    if (nativeHandle) {
+      void nativeHandle.remove().catch(() => {});
+      nativeHandle = null;
+    }
   };
+}
+
+/**
+ * Initializes native Android shell integrations once at startup (strict no-op on web):
+ * - Dark obsidian status bar (#070913) with light icons (Style.Dark)
+ * - Android hardware Back button routed through the unified LIFO Back stack, minimizing
+ *   the app when no modal/sheet/targeting/selection is open.
+ */
+export function initNativeAppShell(): void {
+  if (nativeShellInitialized || !isNativeApp()) return;
+  nativeShellInitialized = true;
+
+  void StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
+  void StatusBar.setBackgroundColor({ color: '#070913' }).catch(() => {});
+
+  void CapApp.addListener('backButton', () => {
+    if (!dispatchBackNavigation()) {
+      void CapApp.minimizeApp().catch(() => {});
+    }
+  }).catch(() => {});
 }
 
 /**
  * Detects coarse pointer / touch-primary screens (smartphones & tablets without mouse hover).
  */
 export function isTouchDevice(): boolean {
+  if (isNativeApp()) return true;
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
   }
@@ -243,6 +389,10 @@ export function useIsTouchDevice(): boolean {
   const [touch, setTouch] = useState<boolean>(() => isTouchDevice());
 
   useEffect(() => {
+    if (isNativeApp()) {
+      setTouch(true);
+      return;
+    }
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(pointer: coarse), (hover: none)');
     const update = () => setTouch(mq.matches);
@@ -258,7 +408,7 @@ export function useIsTouchDevice(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Unified LIFO Back-Button Stack (Escape now, Capacitor hardware Back later)
+// Unified LIFO Back-Button Stack (Escape on Web + Android hardware Back in APK)
 // ---------------------------------------------------------------------------
 
 interface BackHandlerEntry {
@@ -306,7 +456,7 @@ export function clearBackHandlers(): void {
 
 /**
  * React hook for registering a modal/drawer/targeting state on the unified Back stack.
- * Priority guide: AudioControl (50) > BottomSheet (40) > Modals/Confirm (30) > Targeting (20) > Selection (10).
+ * Priority guide: AudioControl (50) > BottomSheet (40) > Modals/Confirm (30) > Inspect (25) > Targeting (20) > Selection (10).
  */
 export function useBackHandler(
   active: boolean,

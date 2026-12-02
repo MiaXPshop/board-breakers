@@ -3,6 +3,7 @@ import { applyGameAction, applyResign, createChessGame } from '../../engine/game
 import {
   P2PMessage,
   PROTOCOL_VERSION,
+  PUBLIC_GAME_URL,
   buildRoomInviteUrl,
   extractRoomCodeFromSearch,
   formatPeerErrorMessage,
@@ -51,6 +52,21 @@ describe('P2P Network Protocol — Room Codes & Invite URLs', () => {
     expect(
       buildRoomInviteUrl('https://user.github.io/', '/board-breakers/index.html', 'k7m9x')
     ).toBe('https://user.github.io/board-breakers/?room=K7M9X');
+
+    // Native Capacitor APK MUST emit public GitHub Pages URL so friends can open it from messengers
+    expect(
+      buildRoomInviteUrl('https://localhost', '/', 'k7m9x', { isNative: true })
+    ).toBe(`${PUBLIC_GAME_URL}?room=K7M9X`);
+    expect(buildRoomInviteUrl('capacitor://localhost', '/', 'bb-ab34')).toBe(
+      `${PUBLIC_GAME_URL}?room=AB34`
+    );
+    expect(buildRoomInviteUrl('ionic://localhost', '/', 'k7m9x')).toBe(
+      `${PUBLIC_GAME_URL}?room=K7M9X`
+    );
+    // Regular local web dev (non-native) still preserves local origin
+    expect(
+      buildRoomInviteUrl('http://localhost:5174', '/', 'k7m9x', { isNative: false })
+    ).toBe('http://localhost:5174/?room=K7M9X');
 
     expect(extractRoomCodeFromSearch('?room=k7m9x')).toBe('K7M9X');
     expect(extractRoomCodeFromSearch('?utm=share&room=bb-ab34')).toBe('AB34');

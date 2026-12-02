@@ -9,6 +9,7 @@ import { AbilityId, GameState, Piece } from '../engine/types';
 import {
   canNativeShare,
   hapticFeedback,
+  isNativeApp,
   shareOrCopy,
   useBackHandler,
 } from '../platform/device';
@@ -611,7 +612,8 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
     const url = buildRoomInviteUrl(
       window.location.origin,
       window.location.pathname,
-      onlineInfo.roomCode
+      onlineInfo.roomCode,
+      { isNative: isNativeApp() }
     );
     const res = await shareOrCopy(
       {
@@ -619,7 +621,7 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
         text: `Заходи в партию Board Breakers! Код комнаты: ${onlineInfo.roomCode}`,
         url,
       },
-      { preferNativeShare: isTouch && canNativeShare() }
+      { preferNativeShare: (isTouch || isNativeApp()) && canNativeShare() }
     );
     if (res === 'shared' || res === 'copied') {
       hapticFeedback('tap');

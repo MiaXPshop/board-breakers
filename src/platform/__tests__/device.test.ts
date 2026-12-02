@@ -140,9 +140,54 @@ describe('Platform Layer — shareOrCopy', () => {
     const result = await shareOrCopy({ text: 'ABCDE' }, { nav: {} });
     expect(result).toBe('failed');
   });
+
+  it('uses native Capacitor Share adapter in native APK mode and handles cancel without clipboard write', async () => {
+    const nativeShare = vi.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
+
+    expect(canNativeShare(undefined, true)).toBe(true);
+    const ok = await shareOrCopy(
+      { title: 'Board Breakers', url: 'https://miaxpshop.github.io/board-breakers/?room=K7M9X' },
+      { nav: { clipboard: { writeText } }, native: { isNative: true, nativeShare } }
+    );
+    expect(ok).toBe('shared');
+    expect(nativeShare).toHaveBeenCalledTimes(1);
+    expect(writeText).not.toHaveBeenCalled();
+
+    const cancelledShare = vi.fn(async () => {
+      throw new Error('Share canceled');
+    });
+    const cancelled = await shareOrCopy(
+      { url: 'https://miaxpshop.github.io/board-breakers/?room=K7M9X' },
+      { nav: { clipboard: { writeText } }, native: { isNative: true, nativeShare: cancelledShare } }
+    );
+    expect(cancelled).toBe('cancelled');
+    expect(writeText).not.toHaveBeenCalled();
+  });
 });
 
-describe('Platform Layer — Haptics (Web Vibration API)', () => {
+describe('Platform Layer — Haptics (Web Vibration API & Native Capacitor)', () => {
+  it('maps HapticKind to Capacitor ImpactStyle (light/medium/heavy) in native mode and respects preference toggle', () => {
+    const storage = createMemoryStorage();
+    const hapticsImpact = vi.fn();
+
+    expect(isHapticsSupported(undefined, true)).toBe(true);
+    expect(hapticFeedback('tap', { storage, native: { isNative: true, hapticsImpact } })).toBe(true);
+    expect(hapticsImpact).toHaveBeenLastCalledWith('light');
+
+    expect(hapticFeedback('hit', { storage, native: { isNative: true, hapticsImpact } })).toBe(true);
+    expect(hapticsImpact).toHaveBeenLastCalledWith('medium');
+
+    expect(hapticFeedback('ability', { storage, native: { isNative: true, hapticsImpact } })).toBe(true);
+    expect(hapticsImpact).toHaveBeenLastCalledWith('medium');
+
+    expect(hapticFeedback('heavy', { storage, native: { isNative: true, hapticsImpact } })).toBe(true);
+    expect(hapticsImpact).toHaveBeenLastCalledWith('heavy');
+
+    setHapticsEnabled(false, storage);
+    expect(hapticFeedback('heavy', { storage, native: { isNative: true, hapticsImpact } })).toBe(false);
+    expect(hapticsImpact).toHaveBeenCalledTimes(4);
+  });
   it('detects support strictly from navigator.vibrate and triggers exact patterns', () => {
     const vibrate = vi.fn(() => true);
     const storage = createMemoryStorage();

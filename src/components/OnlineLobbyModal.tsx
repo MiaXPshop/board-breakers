@@ -4,6 +4,7 @@ import { buildRoomInviteUrl, normalizeRoomCode } from '../network/protocol';
 import {
   canNativeShare,
   hapticFeedback,
+  isNativeApp,
   shareOrCopy,
   useBackHandler,
   useIsTouchDevice,
@@ -49,7 +50,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   const [localValidationError, setLocalValidationError] = useState<string | null>(null);
   const [copiedMode, setCopiedMode] = useState<'none' | 'code' | 'link' | 'shared'>('none');
   const isTouch = useIsTouchDevice();
-  const showNativeShare = isTouch && canNativeShare();
+  const showNativeShare = (isTouch || isNativeApp()) && canNativeShare();
 
   useBackHandler(true, onClose, 30);
 
@@ -87,7 +88,9 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
 
   const handleCopyLink = async () => {
     if (!roomCode || typeof window === 'undefined') return;
-    const url = buildRoomInviteUrl(window.location.origin, window.location.pathname, roomCode);
+    const url = buildRoomInviteUrl(window.location.origin, window.location.pathname, roomCode, {
+      isNative: isNativeApp(),
+    });
     const res = await shareOrCopy(
       {
         title: 'Board Breakers — Онлайн P2P',
