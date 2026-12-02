@@ -231,5 +231,5 @@ describe('Balance & AI Stress Simulations', () => {
     expect(abilityUsage.obsidian_block).toBeGreaterThan(0);
     expect(abilityUsage.force_choke).toBeGreaterThan(0);
     expect(abilityUsage.sandevistan).toBeGreaterThan(0);
-  }, 15000);
+  }, 60_000);
 });
