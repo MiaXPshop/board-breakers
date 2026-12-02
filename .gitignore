@@ -47,5 +47,10 @@ android/local.properties
 android/captures/
 android/app/src/main/assets/public/
 
+# Android signing keystores (NEVER commit keys to Git!)
+*.jks
+*.keystore
+android/release-keystore.jks
+
 # Note: public/audio/, public/icons/, public/manifest.webmanifest, and package-lock.json
 # are intentionally tracked in Git for GitHub Pages and reproducible `npm ci` builds.

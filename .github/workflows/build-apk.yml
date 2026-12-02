@@ -2,6 +2,15 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Тип сборки APK (release требует 4 секрета подписи)'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
   push:
     tags:
       - 'v*'
@@ -29,6 +38,49 @@ jobs:
             android/**/*.gradle*
             android/**/gradle-wrapper.properties
 
+      - name: Resolve build type and app version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          APP_VERSION="$(node -p "require('./package.json').version")"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            BUILD_TYPE="release"
+          else
+            BUILD_TYPE="${INPUT_BUILD_TYPE:-release}"
+          fi
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "BUILD_TYPE=${BUILD_TYPE}" >> "$GITHUB_ENV"
+          echo "APK_FILENAME=Board-Breakers-v${APP_VERSION}-${BUILD_TYPE}.apk" >> "$GITHUB_ENV"
+          echo "Building Board Breakers v${APP_VERSION} (${BUILD_TYPE})"
+
+      - name: Validate release signing secrets
+        if: env.BUILD_TYPE == 'release'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          MISSING=()
+          [[ -z "$ANDROID_KEYSTORE_BASE64" ]] && MISSING+=("ANDROID_KEYSTORE_BASE64")
+          [[ -z "$ANDROID_KEYSTORE_PASSWORD" ]] && MISSING+=("ANDROID_KEYSTORE_PASSWORD")
+          [[ -z "$ANDROID_KEY_ALIAS" ]] && MISSING+=("ANDROID_KEY_ALIAS")
+          [[ -z "$ANDROID_KEY_PASSWORD" ]] && MISSING+=("ANDROID_KEY_PASSWORD")
+
+          if [[ ${#MISSING[@]} -gt 0 ]]; then
+            echo "::error::Невозможно собрать подписанный release APK: отсутствуют обязательные GitHub Secrets: ${MISSING[*]}"
+            echo "Добавьте все 4 секрета в Settings -> Secrets and variables -> Actions:"
+            echo "  1. ANDROID_KEYSTORE_BASE64   (base64-содержимое вашего .jks файла)"
+            echo "  2. ANDROID_KEYSTORE_PASSWORD (пароль хранилища keystore)"
+            echo "  3. ANDROID_KEY_ALIAS         (алиас ключа внутри keystore)"
+            echo "  4. ANDROID_KEY_PASSWORD      (пароль ключа)"
+            echo "Либо выберите build_type=debug при ручном запуске workflow."
+            exit 1
+          fi
+
       - name: Install dependencies
         run: npm ci
 
@@ -44,16 +96,45 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
+      - name: Decode Android release keystore
+        if: env.BUILD_TYPE == 'release'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/release-keystore.jks
+
+      - name: Assemble Release APK
+        if: env.BUILD_TYPE == 'release'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/release-keystore.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "../${APK_FILENAME}"
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f android/release-keystore.jks
+
       - name: Assemble Debug APK
+        if: env.BUILD_TYPE == 'debug'
+        shell: bash
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../Board-Breakers-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "../${APK_FILENAME}"
 
-      - name: Upload Debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Board-Breakers-debug-apk
-          path: Board-Breakers-debug.apk
+          name: Board-Breakers-v${{ env.APP_VERSION }}-${{ env.BUILD_TYPE }}-apk
+          path: ${{ env.APK_FILENAME }}
           retention-days: 30

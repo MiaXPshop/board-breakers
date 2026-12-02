@@ -1,7 +1,20 @@
 import React from 'react';
 import { BOSS_CATALOG, CHARACTER_CATALOG } from '../engine/characters';
 import { BossId, PieceType } from '../engine/types';
-import { Bot, Cpu, Flame, ShieldAlert, Skull, Sparkles, Swords, Users, Wifi } from 'lucide-react';
+import { hapticFeedback } from '../platform/device';
+import { APP_VERSION } from '../stats/playerStats';
+import {
+  BarChart3,
+  Bot,
+  Cpu,
+  Flame,
+  ShieldAlert,
+  Skull,
+  Sparkles,
+  Swords,
+  Users,
+  Wifi,
+} from 'lucide-react';
 import { AudioControl } from './AudioControl';
 import { BossSprite } from './svg/BossIcons';
 import { CharacterIcon } from './svg/CharacterIcons';
@@ -10,6 +23,7 @@ interface MainMenuProps {
   onStartChess: (vsAi: boolean) => void;
   onOpenOnlineLobby: () => void;
   onStartBoss: (bossId: BossId) => void;
+  onOpenStats: () => void;
 }
 
 const ROSTER_ORDER: PieceType[] = ['queen', 'king', 'knight', 'rook', 'bishop', 'pawn'];
@@ -19,18 +33,38 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onStartChess,
   onOpenOnlineLobby,
   onStartBoss,
+  onOpenStats,
 }) => {
   return (
     <div className="safe-app-shell mx-auto flex w-full max-w-6xl flex-col sm:px-6 lg:px-8">
       {/* Top Bar */}
       <header className="flex items-center justify-between gap-2">
-        <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold tracking-wider text-cyan-300 sm:gap-2 sm:px-3 sm:text-xs">
+        <div
+          data-testid="menu-version-badge"
+          className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold tracking-wider text-cyan-300 sm:gap-2 sm:px-3 sm:text-xs"
+        >
           <Cpu className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate sm:hidden">MULTIVERSE ARCADE</span>
           <span className="hidden sm:inline">MULTIVERSE TACTICAL ARCADE</span>
+          <span className="hidden text-cyan-500/60 sm:inline">•</span>
+          <span className="font-mono text-cyan-200">v{APP_VERSION}</span>
         </div>
 
-        <AudioControl />
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            data-testid="open-stats-btn"
+            onClick={() => {
+              hapticFeedback('tap');
+              onOpenStats();
+            }}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-700 bg-obsidian-900/90 px-2.5 py-1.5 text-xs font-bold text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200 sm:px-3 cursor-pointer"
+          >
+            <BarChart3 className="h-4 w-4 shrink-0 text-fuchsia-400" />
+            <span>Статистика</span>
+          </button>
+
+          <AudioControl />
+        </div>
       </header>
 
       {/* Hero Title */}

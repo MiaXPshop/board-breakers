@@ -13,6 +13,7 @@ import {
 import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { HoveredEntity, PieceTooltip } from './components/PieceTooltip';
 import { OnlineHudInfo, Sidebar } from './components/Sidebar';
+import { StatsModal } from './components/StatsModal';
 import {
   ActiveAfterimageVfx,
   ActiveBeamVfx,
@@ -55,6 +56,7 @@ import {
   useBackHandler,
   useIsTouchDevice,
 } from './platform/device';
+import { playerStats } from './stats/playerStats';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -79,6 +81,7 @@ export const App: React.FC = () => {
   const [hoveredEntity, setHoveredEntity] = useState<HoveredEntity | null>(null);
   const [inspectedEntity, setInspectedEntity] = useState<HoveredEntity | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const isTouch = useIsTouchDevice();
 
   // P2P Online State
@@ -124,14 +127,106 @@ export const App: React.FC = () => {
     guestTeam: 'black',
   });
   const seqRef = useRef<number>(0);
+  const matchIdRef = useRef<number>(0);
+  const recordedMatchIdRef = useRef<number>(0);
+  const lastGuestActionRef = useRef<GameAction | null>(null);
   const pendingTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const vfxIdRef = useRef(1);
   const nextVfxId = () => `vfx-${vfxIdRef.current++}`;
 
+  // Initialize player playtime/session tracker once per page load (idempotent under StrictMode)
+  useEffect(() => {
+    playerStats.initSession();
+  }, []);
+
   useEffect(() => {
     stateRef.current = gameState;
   }, [gameState]);
+
+  const beginNewMatchTracking = useCallback(() => {
+    matchIdRef.current += 1;
+    lastGuestActionRef.current = null;
+  }, []);
+
+  const recordCompletedMatchOnce = useCallback((state: GameState, localTeam: Team) => {
+    if (!state.winner) return;
+    if (matchIdRef.current === 0 || recordedMatchIdRef.current === matchIdRef.current) return;
+    recordedMatchIdRef.current = matchIdRef.current;
+
+    playerStats.recordMatchResult({
+      mode: state.mode,
+      winner: state.winner,
+      localTeam,
+      bossId: state.boss?.id,
+      turns: state.stats.turns,
+    });
+  }, []);
+
+  const recordActionStats = useCallback(
+    (
+      prevState: GameState | null,
+      nextState: GameState,
+      events: GameEvent[],
+      action: GameAction | null,
+      localTeam: Team
+    ) => {
+      if (prevState) {
+        // 1. Myers Undying saves via exact 'revive' SFX (filtered to local player's king)
+        const reviveSounds = events.filter(
+          (ev) => ev.type === 'sound' && ev.sfx === 'revive'
+        ).length;
+        if (reviveSounds > 0) {
+          if (nextState.mode === 'boss_raid' || nextState.mode === 'chess_pvp') {
+            playerStats.recordUndyingSave(reviveSounds);
+          } else {
+            const myTeam: Team = nextState.mode === 'chess_online' ? localTeam : 'white';
+            const prevKing = prevState.pieces.find(
+              (p) => p.type === 'king' && p.team === myTeam
+            );
+            const nextKing = nextState.pieces.find(
+              (p) => p.type === 'king' && p.team === myTeam
+            );
+            if (prevKing && !prevKing.passiveUsed && nextKing?.passiveUsed) {
+              playerStats.recordUndyingSave(1);
+            }
+          }
+        }
+
+        // 2. Local player's active abilities and captures/defeats
+        const isLocalHumanAction =
+          prevState.mode === 'boss_raid' ||
+          prevState.mode === 'chess_pvp' ||
+          (prevState.mode === 'chess_ai' && prevState.activeTeam === 'white') ||
+          (prevState.mode === 'chess_online' && prevState.activeTeam === localTeam);
+
+        if (isLocalHumanAction) {
+          if (action?.type === 'USE_ABILITY') {
+            playerStats.recordAbilityUse(action.abilityId);
+          }
+
+          if (prevState.mode === 'boss_raid') {
+            const defeatedDelta = Math.max(
+              0,
+              nextState.stats.enemiesDefeated - prevState.stats.enemiesDefeated
+            );
+            if (defeatedDelta > 0) {
+              playerStats.recordPiecesCaptured(defeatedDelta);
+            }
+          } else {
+            const captureCount = events.filter((ev) => ev.type === 'capture').length;
+            if (captureCount > 0) {
+              playerStats.recordPiecesCaptured(captureCount);
+            }
+          }
+        }
+      }
+
+      // 3. Deduplicated match completion recording
+      recordCompletedMatchOnce(nextState, localTeam);
+    },
+    [recordCompletedMatchOnce]
+  );
 
   const showNotice = useCallback((msg: string) => {
     setOnlineNotice(msg);
@@ -149,6 +244,7 @@ export const App: React.FC = () => {
       window.clearTimeout(pendingTimerRef.current);
       pendingTimerRef.current = null;
     }
+    lastGuestActionRef.current = null;
     setIsActionPending(false);
   }, []);
 
@@ -368,7 +464,14 @@ export const App: React.FC = () => {
    * Host helper: commits authoritative state locally and broadcasts sync_state + events to Guest.
    */
   const hostCommitAndBroadcast = useCallback(
-    (nextState: GameState, events: GameEvent[], hostTeam: Team, guestTeam: Team) => {
+    (
+      nextState: GameState,
+      events: GameEvent[],
+      hostTeam: Team,
+      guestTeam: Team,
+      action: GameAction | null = null
+    ) => {
+      const prevState = stateRef.current;
       stateRef.current = nextState;
       teamsRef.current = { hostTeam, guestTeam };
       seqRef.current += 1;
@@ -389,6 +492,10 @@ export const App: React.FC = () => {
         triggerEvents(events);
       }
 
+      if (action || events.length > 0 || nextState.winner) {
+        recordActionStats(prevState, nextState, events, action, hostTeam);
+      }
+
       sessionRef.current?.send({
         type: 'sync_state',
         state: nextState,
@@ -398,7 +505,7 @@ export const App: React.FC = () => {
         seq: seqRef.current,
       });
     },
-    [triggerEvents]
+    [recordActionStats, triggerEvents]
   );
 
   /**
@@ -413,11 +520,12 @@ export const App: React.FC = () => {
       clearTransientVisuals();
       setRematchStatus('idle');
       soundEngine.play('uiClick');
+      beginNewMatchTracking();
 
       const fresh = createChessGame('chess_online');
       hostCommitAndBroadcast(fresh, [], nextHostTeam, nextGuestTeam);
     },
-    [clearTransientVisuals, hostCommitAndBroadcast]
+    [beginNewMatchTracking, clearTransientVisuals, hostCommitAndBroadcast]
   );
 
   const handleHostIncomingMessage = useCallback(
@@ -489,12 +597,15 @@ export const App: React.FC = () => {
         case 'sync_state': {
           if (msg.seq <= seqRef.current) return; // drop stale/duplicate packets
           seqRef.current = msg.seq;
+          const prevState = stateRef.current;
+          const pendingGuestAction = lastGuestActionRef.current;
           clearPendingLock();
 
-          const wasGameOver = Boolean(stateRef.current?.winner);
-          const isFreshMatch = !msg.state.winner && (wasGameOver || !stateRef.current);
+          const wasGameOver = Boolean(prevState?.winner);
+          const isFreshMatch = !msg.state.winner && (wasGameOver || !prevState);
 
           if (isFreshMatch) {
+            beginNewMatchTracking();
             clearTransientVisuals();
             setRematchStatus('idle');
           }
@@ -505,6 +616,7 @@ export const App: React.FC = () => {
           setMatchConfig({ kind: 'online' });
           setGameState(msg.state);
           setLobbyOpen(false);
+          setStatsOpen(false);
           setActiveAbilityId(null);
           setInspectedEntity(null);
           setConfirmResign(false);
@@ -517,6 +629,12 @@ export const App: React.FC = () => {
 
           if (msg.events.length > 0) {
             triggerEvents(msg.events);
+          }
+
+          if (!isFreshMatch && (pendingGuestAction || msg.events.length > 0 || msg.state.winner)) {
+            const guestAction =
+              prevState && prevState.activeTeam === msg.guestTeam ? pendingGuestAction : null;
+            recordActionStats(prevState, msg.state, msg.events, guestAction, msg.guestTeam);
           }
           break;
         }
@@ -544,7 +662,14 @@ export const App: React.FC = () => {
           break;
       }
     },
-    [clearPendingLock, clearTransientVisuals, showNotice, triggerEvents]
+    [
+      beginNewMatchTracking,
+      clearPendingLock,
+      clearTransientVisuals,
+      recordActionStats,
+      showNotice,
+      triggerEvents,
+    ]
   );
 
   const handleCreateOnlineRoom = useCallback(() => {
@@ -567,8 +692,10 @@ export const App: React.FC = () => {
         setOnlineError(null);
         setOnlineDisconnectReason(null);
         setLobbyOpen(false);
+        setStatsOpen(false);
         setMatchConfig({ kind: 'online' });
         setRematchStatus('idle');
+        beginNewMatchTracking();
 
         const fresh = createChessGame('chess_online');
         hostCommitAndBroadcast(fresh, [], 'white', 'black');
@@ -585,6 +712,7 @@ export const App: React.FC = () => {
 
     sessionRef.current = session;
   }, [
+    beginNewMatchTracking,
     clearPendingLock,
     clearTransientVisuals,
     destroyOnlineSession,
@@ -640,10 +768,21 @@ export const App: React.FC = () => {
   const handleOpenOnlineLobby = useCallback(() => {
     soundEngine.play('uiClick');
     destroyOnlineSession(false);
+    setStatsOpen(false);
     setLobbyInitialTab('create');
     setLobbyInitialCode('');
     setLobbyOpen(true);
   }, [destroyOnlineSession]);
+
+  const handleOpenStats = useCallback(() => {
+    soundEngine.play('uiClick');
+    setStatsOpen(true);
+  }, []);
+
+  const handleCloseStats = useCallback(() => {
+    soundEngine.play('uiClick');
+    setStatsOpen(false);
+  }, []);
 
   const dispatchAction = useCallback(
     (action: GameAction) => {
@@ -660,9 +799,10 @@ export const App: React.FC = () => {
           const result = applyGameAction(current, action);
           if (!result.valid) return;
           const { hostTeam, guestTeam } = teamsRef.current;
-          hostCommitAndBroadcast(result.state, result.events, hostTeam, guestTeam);
+          hostCommitAndBroadcast(result.state, result.events, hostTeam, guestTeam, action);
         } else if (onlineRole === 'guest') {
           armPendingLock();
+          lastGuestActionRef.current = action;
           setActiveAbilityId(null);
           setInspectedEntity(null);
           const sent = sessionRef.current.send({ type: 'action', action });
@@ -674,31 +814,31 @@ export const App: React.FC = () => {
         return;
       }
 
-      // Offline / Local modes
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const result = applyGameAction(prev, action);
-        if (!result.valid) return prev;
+      // Offline / Local modes (computed outside setGameState so React StrictMode never double-counts)
+      const result = applyGameAction(current, action);
+      if (!result.valid) return;
 
-        triggerEvents(result.events);
+      stateRef.current = result.state;
+      setGameState(result.state);
+      triggerEvents(result.events);
+      recordActionStats(current, result.state, result.events, action, 'white');
 
-        if (result.state.lockedPieceId) {
-          setSelectedPieceId(result.state.lockedPieceId);
-        } else if (action.type === 'END_TURN' || result.state.activeTeam !== prev.activeTeam) {
+      if (result.state.lockedPieceId) {
+        setSelectedPieceId(result.state.lockedPieceId);
+      } else if (action.type === 'END_TURN' || result.state.activeTeam !== current.activeTeam) {
+        setSelectedPieceId(null);
+      } else if (action.type === 'MOVE_PIECE' || action.type === 'USE_ABILITY') {
+        if (result.state.mode === 'boss_raid') {
+          const updatedPiece = result.state.pieces.find((p) => p.id === action.pieceId);
+          setSelectedPieceId(
+            updatedPiece && !updatedPiece.hasActedThisTurn ? action.pieceId : null
+          );
+        } else {
           setSelectedPieceId(null);
-        } else if (action.type === 'MOVE_PIECE' || action.type === 'USE_ABILITY') {
-          if (result.state.mode === 'boss_raid') {
-            const updatedPiece = result.state.pieces.find((p) => p.id === action.pieceId);
-            setSelectedPieceId(updatedPiece && !updatedPiece.hasActedThisTurn ? action.pieceId : null);
-          } else {
-            setSelectedPieceId(null);
-          }
         }
-        setActiveAbilityId(null);
-        setInspectedEntity(null);
-
-        return result.state;
-      });
+      }
+      setActiveAbilityId(null);
+      setInspectedEntity(null);
     },
     [
       armPendingLock,
@@ -708,6 +848,7 @@ export const App: React.FC = () => {
       localOnlineTeam,
       onlineRole,
       onlineStatus,
+      recordActionStats,
       showNotice,
       triggerEvents,
     ]
@@ -765,13 +906,17 @@ export const App: React.FC = () => {
       destroyOnlineSession(true);
       stripRoomQueryParam();
       clearTransientVisuals();
+      setStatsOpen(false);
+      beginNewMatchTracking();
+      const fresh = createChessGame(vsAi ? 'chess_ai' : 'chess_pvp');
+      stateRef.current = fresh;
       setMatchConfig({ kind: 'chess', vsAi });
-      setGameState(createChessGame(vsAi ? 'chess_ai' : 'chess_pvp'));
+      setGameState(fresh);
       setSelectedPieceId(null);
       setActiveAbilityId(null);
       setAiThinking(false);
     },
-    [clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
+    [beginNewMatchTracking, clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
   );
 
   const startBossMatch = useCallback(
@@ -781,13 +926,17 @@ export const App: React.FC = () => {
       destroyOnlineSession(true);
       stripRoomQueryParam();
       clearTransientVisuals();
+      setStatsOpen(false);
+      beginNewMatchTracking();
+      const fresh = createBossGame(bossId);
+      stateRef.current = fresh;
       setMatchConfig({ kind: 'boss', bossId });
-      setGameState(createBossGame(bossId));
+      setGameState(fresh);
       setSelectedPieceId(null);
       setActiveAbilityId(null);
       setAiThinking(false);
     },
-    [clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
+    [beginNewMatchTracking, clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
   );
 
   const handleRematch = useCallback(() => {
@@ -804,6 +953,8 @@ export const App: React.FC = () => {
     destroyOnlineSession(true);
     stripRoomQueryParam();
     clearTransientVisuals();
+    lastGuestActionRef.current = null;
+    stateRef.current = null;
     setLobbyOpen(false);
     setMatchConfig(null);
     setGameState(null);
@@ -1054,7 +1205,7 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Main Menu Screen (+ optional Online P2P Lobby Modal)
+  // Main Menu Screen (+ optional Online P2P Lobby & Stats Modals)
   if (!gameState) {
     return (
       <>
@@ -1062,6 +1213,7 @@ export const App: React.FC = () => {
           onStartChess={startChessMatch}
           onOpenOnlineLobby={handleOpenOnlineLobby}
           onStartBoss={startBossMatch}
+          onOpenStats={handleOpenStats}
         />
         {lobbyOpen && (
           <OnlineLobbyModal
@@ -1076,6 +1228,7 @@ export const App: React.FC = () => {
             onClose={handleCloseLobby}
           />
         )}
+        <StatsModal open={statsOpen} onClose={handleCloseStats} />
       </>
     );
   }
