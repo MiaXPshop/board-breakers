@@ -101,6 +101,8 @@ export const AudioControl: React.FC = () => {
   const bossIntense = soundEngine.isBossIntense();
   const trackCatalog = soundEngine.getTrackCatalog(mood);
   const activeTrack = soundEngine.getActiveTrackMeta(mood);
+  const musicPlaybackMode = soundEngine.getMusicPlaybackMode();
+  const isSequencerFallback = musicPlaybackMode === 'sequencer';
   const trackChoice: TrackChoice = settings.trackSelection[mood];
   const sfxVariantMode: SfxVariantMode = settings.sfxVariantMode;
   const lastPreview = soundEngine.getLastPreviewedSfx();
@@ -119,7 +121,8 @@ export const AudioControl: React.FC = () => {
   };
 
   const handleSelectTrack = (choice: TrackChoice) => {
-    soundEngine.unlockAudio();
+    // Call setTrackChoice directly so deck.play() runs synchronously once for the exact chosen MP3
+    // inside this click gesture (without first starting & aborting the previous random track!)
     hapticFeedback('tap');
     soundEngine.setTrackChoice(mood, choice);
   };
@@ -245,7 +248,6 @@ export const AudioControl: React.FC = () => {
                     type="button"
                     data-testid="music-mute-btn"
                     onClick={() => {
-                      soundEngine.unlockAudio();
                       hapticFeedback('tap');
                       soundEngine.toggleMusicMuted();
                     }}
@@ -283,24 +285,54 @@ export const AudioControl: React.FC = () => {
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <span
                     data-testid="active-track-title"
-                    title={`${activeTrack.title} — ${activeTrack.artist}`}
-                    className="inline-flex min-w-0 items-center gap-1.5 truncate text-[11px] font-semibold text-fuchsia-200"
+                    title={
+                      isSequencerFallback
+                        ? 'Резервный синтезатор (MP3 не загрузился)'
+                        : `${activeTrack.title} — ${activeTrack.artist}`
+                    }
+                    className={`inline-flex min-w-0 items-center gap-1.5 truncate text-[11px] font-semibold ${
+                      isSequencerFallback ? 'text-amber-300' : 'text-fuchsia-200'
+                    }`}
                   >
                     <Disc3
-                      className={`h-3.5 w-3.5 shrink-0 text-fuchsia-400 ${
-                        !settings.musicMuted && settings.musicVolume > 0 ? 'animate-spin' : ''
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isSequencerFallback ? 'text-amber-400' : 'text-fuchsia-400'
+                      } ${
+                        !settings.musicMuted &&
+                        settings.musicVolume > 0 &&
+                        musicPlaybackMode !== 'stopped'
+                          ? 'animate-spin'
+                          : ''
                       }`}
                       style={{ animationDuration: '6s' }}
                     />
                     <span className="truncate">
-                      {activeTrack.title}
-                      <span className="text-slate-400"> · {activeTrack.artist}</span>
+                      {isSequencerFallback ? (
+                        <>
+                          Синтезатор
+                          <span className="text-amber-200/75"> · резерв</span>
+                        </>
+                      ) : (
+                        <>
+                          {activeTrack.title}
+                          <span className="text-slate-400"> · {activeTrack.artist}</span>
+                        </>
+                      )}
                     </span>
                   </span>
-                  {activeTrack.bpm && (
-                    <span className="shrink-0 rounded bg-fuchsia-950/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-fuchsia-300 ring-1 ring-fuchsia-500/25">
-                      {activeTrack.bpm} BPM
+                  {isSequencerFallback ? (
+                    <span
+                      data-testid="music-fallback-badge"
+                      className="shrink-0 rounded bg-amber-950/75 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300 ring-1 ring-amber-500/35"
+                    >
+                      SYNTH
                     </span>
+                  ) : (
+                    activeTrack.bpm && (
+                      <span className="shrink-0 rounded bg-fuchsia-950/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-fuchsia-300 ring-1 ring-fuchsia-500/25">
+                        {activeTrack.bpm} BPM
+                      </span>
+                    )
                   )}
                 </div>
 

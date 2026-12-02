@@ -13,6 +13,7 @@ import {
   ALL_MUSIC_TRACK_PATHS,
   ALL_SFX_ASSET_PATHS,
   ArcadeSoundEngine,
+  AudioElementLike,
   MUSIC_TRACK_CATALOG,
   MUSIC_TRACK_PATHS,
   PREVIEW_SHOWCASE_SFX,
@@ -339,5 +340,222 @@ describe('Audio System — 3x SFX Variants, Non-Repeating Random, Trim & Fallbac
 
     engine.disposeLifecycle();
     expect(disposed).toBe(true);
+  });
+});
+
+interface MockAudioDeck extends AudioElementLike {
+  playCalls: string[];
+  pauseCount: number;
+  loadCount: number;
+  setNextPlayOutcome: (outcome: 'resolve' | 'NotAllowedError' | 'AbortError' | 'NotSupportedError') => void;
+  emitMediaError: (code: number) => void;
+}
+
+function createMockAudioDeck(): MockAudioDeck {
+  let paused = true;
+  let mediaError: { code: number } | null = null;
+  let nextOutcome: 'resolve' | 'NotAllowedError' | 'AbortError' | 'NotSupportedError' = 'resolve';
+  const listeners = new Map<string, Set<() => void>>();
+
+  const deck: MockAudioDeck = {
+    src: '',
+    loop: false,
+    preload: 'none',
+    volume: 1,
+    playbackRate: 1,
+    currentTime: 0,
+    playsInline: false,
+    get paused() {
+      return paused;
+    },
+    get error() {
+      return mediaError;
+    },
+    playCalls: [],
+    pauseCount: 0,
+    loadCount: 0,
+    setNextPlayOutcome(outcome) {
+      nextOutcome = outcome;
+    },
+    emitMediaError(code) {
+      mediaError = { code };
+      paused = true;
+      for (const fn of listeners.get('error') ?? []) fn();
+    },
+    play() {
+      deck.playCalls.push(deck.src);
+      const outcome = nextOutcome;
+      nextOutcome = 'resolve';
+      if (outcome === 'resolve') {
+        mediaError = null;
+        paused = false;
+        return Promise.resolve();
+      }
+      paused = true;
+      const err = new Error(outcome);
+      err.name = outcome;
+      return Promise.reject(err);
+    },
+    pause() {
+      paused = true;
+      deck.pauseCount += 1;
+    },
+    load() {
+      deck.loadCount += 1;
+    },
+    addEventListener(type: string, listener: () => void) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(listener);
+    },
+    removeEventListener(type: string, listener: () => void) {
+      listeners.get(type)?.delete(listener);
+    },
+  };
+
+  return deck;
+}
+
+const flushMicrotasks = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe('Audio System — Mobile Autoplay Recovery & Persistent Music Deck', () => {
+  it('NEVER falls back to sequencer on NotAllowedError or AbortError and plays real menu_1.mp3 on next gesture', async () => {
+    const decks: MockAudioDeck[] = [];
+    const fallbacks: Array<{ kind: string; key: string }> = [];
+    const store = createMemoryStorage({
+      [AUDIO_STORAGE_KEY]: JSON.stringify({
+        version: AUDIO_SETTINGS_VERSION,
+        musicMuted: false,
+        sfxMuted: false,
+        musicVolume: 0.42,
+        sfxVolume: 0.82,
+        soundPack: 'epic',
+        trackSelection: { menu: 0, chess: 'random', boss: 'random' },
+        sfxVariantMode: 'random',
+      }),
+    });
+
+    const engine = new ArcadeSoundEngine({
+      storage: store,
+      baseUrl: '/board-breakers/',
+      createAudioElement: () => {
+        const d = createMockAudioDeck();
+        decks.push(d);
+        return d;
+      },
+      onFallback: (kind, key) => fallbacks.push({ kind, key }),
+    });
+
+    expect(decks).toHaveLength(1);
+    const deck = decks[0];
+
+    // 1. Mobile browser rejects pointerdown gesture with NotAllowedError
+    deck.setNextPlayOutcome('NotAllowedError');
+    engine.unlockAudio();
+    await flushMicrotasks();
+
+    expect(fallbacks).toEqual([]);
+    expect(engine.isMusicFallbackActive('menu')).toBe(false);
+    expect(engine.getMusicPlaybackMode()).toBe('stopped');
+    expect(engine.isPendingMusicUnlock()).toBe(true);
+
+    // 2. Transient AbortError also must NOT blacklist menu_1.mp3 or launch sequencer
+    deck.setNextPlayOutcome('AbortError');
+    engine.unlockAudio();
+    await flushMicrotasks();
+
+    expect(fallbacks).toEqual([]);
+    expect(engine.isMusicFallbackActive('menu')).toBe(false);
+    expect(engine.getMusicPlaybackMode()).toBe('stopped');
+
+    // 3. Subsequent valid mobile touchend/click gesture resolves -> plays real menu_1.mp3!
+    deck.setNextPlayOutcome('resolve');
+    engine.unlockAudio();
+    await flushMicrotasks();
+
+    const diag = engine.getDiagnostics();
+    expect(diag.musicPlaybackMode).toBe('audio');
+    expect(diag.pendingMusicUnlock).toBe(false);
+    expect(diag.activeTrackPath).toBe('audio/music/menu_1.mp3');
+    expect(diag.activeTrackTitle).toBe('Space City');
+    expect(diag.activeTrackArtist).toBe('MintoDog');
+    expect(diag.activeAudioSrc).toBe('/board-breakers/audio/music/menu_1.mp3');
+    expect(decks).toHaveLength(1); // single persistent deck reused across all retries
+    expect(fallbacks).toEqual([]);
+  });
+
+  it('switching from random (menu_2) to Track 1 immediately pauses/resets deck and plays menu_1.mp3 (Space City)', async () => {
+    const decks: MockAudioDeck[] = [];
+    const engine = new ArcadeSoundEngine({
+      storage: createMemoryStorage(),
+      baseUrl: '/board-breakers/',
+      randomFn: () => 0.5, // selects index 1 (menu_2.mp3 = Undead Cyborg) initially
+      createAudioElement: () => {
+        const d = createMockAudioDeck();
+        decks.push(d);
+        return d;
+      },
+    });
+
+    const deck = decks[0];
+    engine.unlockAudio();
+    await flushMicrotasks();
+
+    expect(engine.getActiveTrackMeta('menu').path).toBe('audio/music/menu_2.mp3');
+    expect(deck.src).toBe('/board-breakers/audio/music/menu_2.mp3');
+    expect(engine.getMusicPlaybackMode()).toBe('audio');
+
+    // Simulate track partway through playback, then user clicks "Трек 1"
+    deck.currentTime = 37.5;
+    const prevPauses = deck.pauseCount;
+
+    const chosen = engine.setTrackChoice('menu', 0);
+    await flushMicrotasks();
+
+    expect(chosen.path).toBe('audio/music/menu_1.mp3');
+    expect(chosen.title).toBe('Space City');
+    expect(chosen.artist).toBe('MintoDog');
+    expect(deck.pauseCount).toBeGreaterThan(prevPauses);
+    expect(deck.currentTime).toBe(0);
+    expect(deck.src).toBe('/board-breakers/audio/music/menu_1.mp3');
+    expect(engine.getDiagnostics().activeAudioSrc).toBe('/board-breakers/audio/music/menu_1.mp3');
+    expect(engine.getDiagnostics().activeTrackPath).toBe('audio/music/menu_1.mp3');
+    expect(engine.getMusicPlaybackMode()).toBe('audio');
+    expect(decks).toHaveLength(1); // strictly 1 deck -> zero overlap on iOS Safari
+  });
+
+  it('ignores MEDIA_ERR_ABORTED (code 1) and only activates fallback on genuine media load errors (code 4)', async () => {
+    const decks: MockAudioDeck[] = [];
+    const fallbacks: Array<{ kind: string; key: string }> = [];
+    const engine = new ArcadeSoundEngine({
+      storage: createMemoryStorage(),
+      baseUrl: '/board-breakers/',
+      randomFn: () => 0.0, // index 0 = menu_1.mp3
+      createAudioElement: () => {
+        const d = createMockAudioDeck();
+        decks.push(d);
+        return d;
+      },
+      onFallback: (kind, key) => fallbacks.push({ kind, key }),
+    });
+
+    const deck = decks[0];
+    engine.unlockAudio();
+    await flushMicrotasks();
+
+    // Code 1 (MEDIA_ERR_ABORTED) -> ignored!
+    deck.emitMediaError(1);
+    expect(fallbacks).toEqual([]);
+    expect(engine.isMusicFallbackActive('menu')).toBe(false);
+
+    // Code 4 (MEDIA_ERR_SRC_NOT_SUPPORTED / 404) -> genuine fallback recorded!
+    deck.emitMediaError(4);
+    expect(fallbacks).toEqual([{ kind: 'music', key: 'audio/music/menu_1.mp3' }]);
+    expect(engine.isMusicFallbackActive('menu')).toBe(true);
+
+    // Explicit user click on Track 1 clears blacklist so user can retry real MP3
+    engine.setTrackChoice('menu', 0);
+    await flushMicrotasks();
+    expect(engine.isMusicFallbackActive('menu')).toBe(false);
+    expect(engine.getMusicPlaybackMode()).toBe('audio');
   });
 });
