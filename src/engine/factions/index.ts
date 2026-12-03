@@ -1,0 +1,365 @@
+import {
+  AbilityId,
+  BoardSize,
+  CustomBoardSetup,
+  FactionId,
+  Piece,
+  PieceType,
+  Pos,
+  Team,
+  UnitId,
+} from '../types';
+import { AbilityDefinition, CROSSOVER_BY_PIECE_TYPE, CROSSOVER_UNITS, UnitDefinition } from './crossover';
+import { MADNESS_UNITS } from './madness';
+import { TF2_UNITS } from './tf2';
+
+export type { AbilityDefinition, UnitDefinition };
+export { CROSSOVER_BY_PIECE_TYPE, CROSSOVER_UNITS, MADNESS_UNITS, TF2_UNITS };
+
+export const UNIT_CATALOG: Record<UnitId, UnitDefinition> = {
+  ...CROSSOVER_UNITS,
+  ...TF2_UNITS,
+  ...MADNESS_UNITS,
+};
+
+export interface FactionMeta {
+  id: FactionId;
+  name: string;
+  shortName: string;
+  accentHex: string;
+  description: string;
+  baseUnits: Record<PieceType, UnitId>;
+  rosterOrder: UnitId[];
+  specialUnits: UnitId[];
+}
+
+export const FACTION_CATALOG: Record<FactionId, FactionMeta> = {
+  crossover: {
+    id: 'crossover',
+    name: 'Кроссовер',
+    shortName: 'Кроссовер',
+    accentHex: '#3b82f6',
+    description: '6 легендарных героев мультивселенной — у каждого пассивка и 2 активные способности.',
+    baseUnits: {
+      king: 'myers',
+      queen: 'superman',
+      rook: 'steve',
+      bishop: 'vader',
+      knight: 'scorpion',
+      pawn: 'david',
+    },
+    rosterOrder: ['superman', 'myers', 'scorpion', 'steve', 'vader', 'david'],
+    specialUnits: [],
+  },
+  tf2: {
+    id: 'tf2',
+    name: 'Наёмники TF2',
+    shortName: 'TF2',
+    accentHex: '#f59e0b',
+    description: 'Скаут → Шпион, Инженер с турелями, Подрывник, Снайпер, Медик и Пулемётчик.',
+    baseUnits: {
+      king: 'tf2_heavy',
+      queen: 'tf2_medic',
+      rook: 'tf2_engineer',
+      bishop: 'tf2_sniper',
+      knight: 'tf2_demoman',
+      pawn: 'tf2_scout',
+    },
+    rosterOrder: [
+      'tf2_heavy',
+      'tf2_medic',
+      'tf2_engineer',
+      'tf2_sniper',
+      'tf2_demoman',
+      'tf2_scout',
+      'tf2_spy',
+    ],
+    specialUnits: ['tf2_spy'],
+  },
+  madness: {
+    id: 'madness',
+    name: 'Madness Combat',
+    shortName: 'Madness',
+    accentHex: '#ef4444',
+    description: 'Хэнк, Джебус, Деймос, Сэнфорд, Танк MAG Agent, Грайндхеды и 9 спецбойцов для Конструктора.',
+    baseUnits: {
+      king: 'mc_jebus',
+      queen: 'mc_deimos',
+      rook: 'mc_tank',
+      bishop: 'mc_sanford',
+      knight: 'mc_hank',
+      pawn: 'mc_grunt',
+    },
+    rosterOrder: [
+      'mc_jebus',
+      'mc_deimos',
+      'mc_tank',
+      'mc_sanford',
+      'mc_hank',
+      'mc_grunt',
+      'mc_grunt_bat',
+    ],
+    specialUnits: [
+      'mc_tricky',
+      'mc_auditor',
+      'mc_spider',
+      'mc_spark',
+      'mc_phobos',
+      'mc_gol3m',
+      'mc_atp_sniper',
+      'mc_bomber',
+      'mc_clown',
+    ],
+  },
+};
+
+export const FACTION_ORDER: readonly FactionId[] = ['crossover', 'tf2', 'madness'];
+
+export const ALL_UNIT_IDS: readonly UnitId[] = Object.keys(UNIT_CATALOG) as UnitId[];
+
+export const ALL_ABILITY_IDS: readonly AbilityId[] = Array.from(
+  new Set(
+    Object.values(UNIT_CATALOG).flatMap((u) => u.abilities.map((a) => a.id))
+  )
+) as AbilityId[];
+
+export function defaultUnitIdForPieceType(pieceType: PieceType, faction: FactionId = 'crossover'): UnitId {
+  return FACTION_CATALOG[faction].baseUnits[pieceType];
+}
+
+export function resolvePieceUnitId(piece: Pick<Piece, 'type' | 'unitId' | 'faction'>): UnitId {
+  if (piece.unitId && UNIT_CATALOG[piece.unitId]) {
+    return piece.unitId;
+  }
+  return defaultUnitIdForPieceType(piece.type, piece.faction ?? 'crossover');
+}
+
+export function getUnitDef(pieceOrId: Pick<Piece, 'type' | 'unitId' | 'faction'> | UnitId): UnitDefinition {
+  if (typeof pieceOrId === 'string') {
+    return UNIT_CATALOG[pieceOrId];
+  }
+  return UNIT_CATALOG[resolvePieceUnitId(pieceOrId)];
+}
+
+export function getUnitActiveAbilities(
+  pieceOrId: Pick<Piece, 'type' | 'unitId' | 'faction'> | UnitId
+): AbilityDefinition[] {
+  return getUnitDef(pieceOrId).abilities.filter((a) => a.type === 'active');
+}
+
+export function getUnitPassiveAbilities(
+  pieceOrId: Pick<Piece, 'type' | 'unitId' | 'faction'> | UnitId
+): AbilityDefinition[] {
+  return getUnitDef(pieceOrId).abilities.filter((a) => a.type === 'passive');
+}
+
+export function getUnitAbilityDef(
+  pieceOrId: Pick<Piece, 'type' | 'unitId' | 'faction'> | UnitId,
+  abilityId: AbilityId
+): AbilityDefinition | undefined {
+  return getUnitDef(pieceOrId).abilities.find((a) => a.id === abilityId);
+}
+
+export function isKingUnit(piece: Pick<Piece, 'type' | 'unitId' | 'faction'>): boolean {
+  const def = getUnitDef(piece);
+  return Boolean(def.isKingRole || piece.type === 'king');
+}
+
+export function createUnitPiece(params: {
+  id: string;
+  team: Team;
+  unitId: UnitId;
+  pos: Pos;
+  twoLives?: boolean;
+}): Piece {
+  const def = UNIT_CATALOG[params.unitId];
+  const baseFacing: Pos = { row: params.team === 'white' ? -1 : 1, col: 0 };
+  const piece: Piece = {
+    id: params.id,
+    type: def.pieceType,
+    unitId: def.unitId,
+    faction: def.faction,
+    team: params.team,
+    pos: { ...params.pos },
+    hp: def.raidHp,
+    maxHp: def.raidHp,
+    attack: def.raidAttack,
+    cooldowns: {},
+    frozenTurns: 0,
+    passiveUsed: false,
+    hasMoved: false,
+    hasActedThisTurn: false,
+    sandevistanActive: false,
+    sandevistanMovesLeft: 0,
+    facing: baseFacing,
+  };
+
+  if (params.twoLives) {
+    piece.lives = 2;
+    piece.maxLives = 2;
+  }
+  if (def.unitId === 'mc_tricky') {
+    piece.trickyPhase = 'clown';
+    piece.trickyReviveUsed = false;
+  }
+  if (def.unitId === 'mc_spark') {
+    piece.sparkCharges = 2;
+  }
+  if (def.unitId === 'mc_gol3m') {
+    piece.armorStacks = 0;
+  }
+
+  return piece;
+}
+
+function getBackRankTemplate(boardSize: BoardSize): PieceType[] {
+  switch (boardSize) {
+    case 6:
+      return ['rook', 'knight', 'queen', 'king', 'bishop', 'rook'];
+    case 10:
+      return ['rook', 'knight', 'bishop', 'queen', 'king', 'queen', 'bishop', 'knight', 'rook', 'bishop'];
+    case 12:
+      return [
+        'rook',
+        'knight',
+        'bishop',
+        'rook',
+        'queen',
+        'king',
+        'queen',
+        'bishop',
+        'knight',
+        'rook',
+        'bishop',
+        'knight',
+      ];
+    case 8:
+    default:
+      return ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight', 'rook'];
+  }
+}
+
+export function createStandardFactionPieces(
+  boardSize: BoardSize,
+  whiteFaction: FactionId,
+  blackFaction: FactionId,
+  twoLives = false
+): Piece[] {
+  const backRank = getBackRankTemplate(boardSize);
+  const pieces: Piece[] = [];
+
+  for (let c = 0; c < boardSize; c++) {
+    const pieceRole = backRank[c];
+    const blackUnit = FACTION_CATALOG[blackFaction].baseUnits[pieceRole];
+    const blackPawn = FACTION_CATALOG[blackFaction].baseUnits.pawn;
+    const whiteUnit = FACTION_CATALOG[whiteFaction].baseUnits[pieceRole];
+    const whitePawn = FACTION_CATALOG[whiteFaction].baseUnits.pawn;
+
+    pieces.push(
+      createUnitPiece({
+        id: `black-${pieceRole}-${c}`,
+        team: 'black',
+        unitId: blackUnit,
+        pos: { row: 0, col: c },
+        twoLives,
+      }),
+      createUnitPiece({
+        id: `black-pawn-${c}`,
+        team: 'black',
+        unitId: blackPawn,
+        pos: { row: 1, col: c },
+        twoLives,
+      }),
+      createUnitPiece({
+        id: `white-pawn-${c}`,
+        team: 'white',
+        unitId: whitePawn,
+        pos: { row: boardSize - 2, col: c },
+        twoLives,
+      }),
+      createUnitPiece({
+        id: `white-${pieceRole}-${c}`,
+        team: 'white',
+        unitId: whiteUnit,
+        pos: { row: boardSize - 1, col: c },
+        twoLives,
+      })
+    );
+  }
+
+  return pieces;
+}
+
+export function createConstructorPresets(): Record<
+  'classic' | 'tf2_vs_madness' | 'total_chaos',
+  { label: string; description: string; setup: CustomBoardSetup }
+> {
+  const classicPieces = createStandardFactionPieces(8, 'crossover', 'crossover').map((p) => ({
+    team: p.team,
+    unitId: resolvePieceUnitId(p),
+    pos: p.pos,
+  }));
+
+  const tf2MadnessPieces = createStandardFactionPieces(8, 'tf2', 'madness').map((p) => ({
+    team: p.team,
+    unitId: resolvePieceUnitId(p),
+    pos: p.pos,
+  }));
+
+  const chaosPieces: CustomBoardSetup['pieces'] = [
+    // Black (Madness Specials + Base on 10x10)
+    { team: 'black', unitId: 'mc_gol3m', pos: { row: 0, col: 0 } },
+    { team: 'black', unitId: 'mc_bomber', pos: { row: 0, col: 1 } },
+    { team: 'black', unitId: 'mc_spark', pos: { row: 0, col: 2 } },
+    { team: 'black', unitId: 'mc_tricky', pos: { row: 0, col: 3 } },
+    { team: 'black', unitId: 'mc_jebus', pos: { row: 0, col: 4 } },
+    { team: 'black', unitId: 'mc_auditor', pos: { row: 0, col: 5 } },
+    { team: 'black', unitId: 'mc_phobos', pos: { row: 0, col: 6 } },
+    { team: 'black', unitId: 'mc_atp_sniper', pos: { row: 0, col: 7 } },
+    { team: 'black', unitId: 'mc_clown', pos: { row: 0, col: 8 } },
+    { team: 'black', unitId: 'mc_spider', pos: { row: 0, col: 9 } },
+    ...Array.from({ length: 10 }, (_, c) => ({
+      team: 'black' as Team,
+      unitId: (c === 4 || c === 5 ? 'mc_hank' : 'mc_grunt') as UnitId,
+      pos: { row: 1, col: c },
+    })),
+    // White (Crossover + TF2 All-Stars on 10x10)
+    { team: 'white', unitId: 'steve', pos: { row: 9, col: 0 } },
+    { team: 'white', unitId: 'tf2_demoman', pos: { row: 9, col: 1 } },
+    { team: 'white', unitId: 'vader', pos: { row: 9, col: 2 } },
+    { team: 'white', unitId: 'superman', pos: { row: 9, col: 3 } },
+    { team: 'white', unitId: 'myers', pos: { row: 9, col: 4 } },
+    { team: 'white', unitId: 'tf2_medic', pos: { row: 9, col: 5 } },
+    { team: 'white', unitId: 'tf2_sniper', pos: { row: 9, col: 6 } },
+    { team: 'white', unitId: 'scorpion', pos: { row: 9, col: 7 } },
+    { team: 'white', unitId: 'tf2_engineer', pos: { row: 9, col: 8 } },
+    { team: 'white', unitId: 'tf2_spy', pos: { row: 9, col: 9 } },
+    ...Array.from({ length: 10 }, (_, c) => ({
+      team: 'white' as Team,
+      unitId: (c % 2 === 0 ? 'david' : 'tf2_scout') as UnitId,
+      pos: { row: 8, col: c },
+    })),
+  ];
+
+  return {
+    classic: {
+      label: 'Классика (8×8)',
+      description: 'Стандартная расстановка Кроссовер vs Кроссовер',
+      setup: { boardSize: 8, pieces: classicPieces },
+    },
+    tf2_vs_madness: {
+      label: 'TF2 vs Madness',
+      description: 'Наёмники TF2 (Белые) против Madness Combat (Чёрные)',
+      setup: { boardSize: 8, pieces: tf2MadnessPieces },
+    },
+    total_chaos: {
+      label: 'Полный хаос (10×10)',
+      description: 'Все спецбойцы Madness против звёзд Кроссовера и TF2 + Нейтральный Труп',
+      setup: {
+        boardSize: 10,
+        pieces: chaosPieces,
+        neutrals: [{ kind: 'corpse', pos: { row: 4, col: 4 } }],
+      },
+    },
+  };
+}

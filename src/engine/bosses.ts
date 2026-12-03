@@ -19,7 +19,7 @@ import {
   samePos,
 } from './board';
 import { CHARACTER_CATALOG } from './characters';
-import { damageHeroInRaid, findSansTeleportCell } from './combat';
+import { damageHeroInRaid, findSansTeleportCell, isImmuneToKnockback } from './combat';
 import { BossId, BossState, GameEvent, GameState, Piece, PieceType, Pos, TelegraphZone } from './types';
 
 /**
@@ -431,10 +431,20 @@ export function advanceWallOfFlesh(state: GameState, events: GameEvent[]): void 
     const currentHero = state.pieces.find((p) => p.id === hero.id);
     if (!currentHero || currentHero.pos.row !== newRow) continue;
 
-    // 20 crush damage
-    const died = damageHeroInRaid(state, currentHero, 20, 'Надвижение Стены Плоти', events);
-    if (state.winner) return;
-    if (died) continue;
+    // 20 crush damage (Steve's Diamond Armor blocks knockback crush damage!)
+    if (isImmuneToKnockback(currentHero)) {
+      events.push({
+        type: 'floating_text',
+        pos: { ...currentHero.pos },
+        text: 'АЛМАЗНАЯ БРОНЯ!',
+        color: 'cyan',
+      });
+      addLog(state, 'Алмазная броня Стива поглотила урон от надвижения Стены Плоти!', 'ability');
+    } else {
+      const died = damageHeroInRaid(state, currentHero, 20, 'Надвижение Стены Плоти', events);
+      if (state.winner) return;
+      if (died) continue;
+    }
 
     // If Michael Myers survived via Undying passive, he already teleported off `newRow`
     if (currentHero.pos.row !== newRow) continue;

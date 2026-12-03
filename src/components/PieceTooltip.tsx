@@ -1,5 +1,5 @@
 import React from 'react';
-import { CHARACTER_CATALOG, getAbilityCooldown } from '../engine/characters';
+import { getAbilityCooldown, getPieceDef } from '../engine/characters';
 import { BossState, Minion, Obstacle, Piece } from '../engine/types';
 import { useIsTouchDevice } from '../platform/device';
 import { Crown, Shield, Snowflake, Sparkles, Swords, Zap } from 'lucide-react';
@@ -40,7 +40,7 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
 
   if (entity.kind === 'piece') {
     const { piece, isBossMode } = entity;
-    const def = CHARACTER_CATALOG[piece.type];
+    const def = getPieceDef(piece);
     const isMulti = def.abilities.length > 1;
     return (
       <div className="flex min-h-[62px] flex-col justify-center gap-1.5 rounded-xl border border-cyan-500/35 bg-slate-900/95 px-3.5 py-2 shadow-[0_0_20px_rgba(34,211,238,0.12)]">

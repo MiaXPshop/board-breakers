@@ -3,6 +3,7 @@ import {
   DIAG_DIRS,
   KNIGHT_DELTAS,
   ORTHO_DIRS,
+  getBoardSize,
   getMinionAt,
   getObstacleAt,
   getPieceAt,
@@ -10,17 +11,22 @@ import {
   isBossAt,
   samePos,
 } from './board';
+import { isKingUnit } from './factions';
+import { applyStatusMoveConstraints, computeMadnessRawMoves } from './factions/madnessLogic';
+import { computeTf2RawMoves } from './factions/tf2Logic';
 import { GameState, MoveOption, Piece, Pos, Team } from './types';
 
 /**
- * Computes legal movement/attack squares for a piece in both Crossover Chess and Boss Raid.
+ * Computes legal movement/attack squares for a piece across Crossover, TF2, Madness, and Boss Raid.
  */
 export function getLegalMoves(state: GameState, piece: Piece): MoveOption[] {
   if (state.winner) return [];
-  if (piece.frozenTurns > 0) return [];
+  if (piece.frozenTurns > 0 || (piece.stunnedTurns ?? 0) > 0) return [];
+  if ((piece.reloadTurns ?? 0) > 0) return [];
+  if (piece.webbedStage === 1) return [];
   if (piece.team !== state.activeTeam) return [];
 
-  // If David's Sandevistan is currently locked in progress, only David can act
+  // If Sandevistan / Fury / Holiday multi-move is locked in progress, only that piece can act
   if (state.lockedPieceId && state.lockedPieceId !== piece.id) {
     return [];
   }
@@ -32,21 +38,51 @@ export function getLegalMoves(state: GameState, piece: Piece): MoveOption[] {
     if (state.actionPoints <= 0 && !hasFreeSandevistan) return [];
   }
 
-  return computeRawMoves(state, piece);
+  const raw = computeRawMoves(state, piece);
+  if (state.mode === 'boss_raid') {
+    return raw;
+  }
+  return applyStatusMoveConstraints(state, piece, raw);
 }
 
 /**
  * Pure geometric move computation without turn/AP checks (used for threat/check detection too).
  */
 export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
-  const moves: MoveOption[] = [];
   const isBossMode = state.mode === 'boss_raid';
 
-  const tryAddTarget = (target: Pos, allowMoveEmpty = true, allowAttack = true): 'continue' | 'stop' => {
-    if (!inBounds(target)) return 'stop';
+  if (!isBossMode) {
+    const tf2Moves = computeTf2RawMoves(state, piece);
+    if (tf2Moves !== null) return tf2Moves;
 
-    // Obsidian blocks stop movement completely
-    if (getObstacleAt(state, target)) return 'stop';
+    const madnessMoves = computeMadnessRawMoves(state, piece);
+    if (madnessMoves !== null) return madnessMoves;
+  }
+
+  const moves: MoveOption[] = [];
+  const boardSize = getBoardSize(state);
+
+  const tryAddTarget = (
+    target: Pos,
+    allowMoveEmpty = true,
+    allowAttack = true
+  ): 'continue' | 'stop' => {
+    if (!inBounds(target, boardSize)) return 'stop';
+
+    // Obsidian / Turret blocks stop movement completely (enemy turrets are destructible!)
+    const obs = getObstacleAt(state, target);
+    if (obs) {
+      if (!isBossMode && allowAttack && obs.kind === 'turret' && obs.owner !== piece.team) {
+        moves.push({ to: target, isAttack: true, targetKind: 'obstacle' });
+      }
+      return 'stop';
+    }
+
+    // Enemy Scorpion Hellfire zone blocks enemy entry
+    const enemyHellfire = (state.zones ?? []).some(
+      (z) => z.kind === 'hellfire' && z.owner !== piece.team && samePos(z.pos, target)
+    );
+    if (enemyHellfire) return 'stop';
 
     // Boss hitbox cell (Boss Raid)
     if (isBossMode && isBossAt(state.boss, target)) {
@@ -60,6 +96,14 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
     if (isBossMode && getMinionAt(state, target)) {
       if (allowAttack) {
         moves.push({ to: target, isAttack: true, targetKind: 'minion' });
+      }
+      return 'stop';
+    }
+
+    // Neutral entities (Chickens / Corpses can be captured/cleared!)
+    if (!isBossMode && (state.neutrals ?? []).some((n) => samePos(n.pos, target))) {
+      if (allowAttack) {
+        moves.push({ to: target, isAttack: true, targetKind: 'neutral' });
       }
       return 'stop';
     }
@@ -82,55 +126,69 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
   switch (piece.type) {
     case 'pawn': {
       if (isBossMode) {
-        // In Boss Raid, David Martinez can step 1 square orthogonally (to dodge telegraphs anywhere)
-        // and attack adjacent Boss/Minion orthogonally or diagonally forward.
         for (const d of ORTHO_DIRS) {
           const next = { row: piece.pos.row + d.row, col: piece.pos.col + d.col };
           tryAddTarget(next, true, true);
         }
-        // Plus diagonal-forward melee strikes against Boss or Minions
         const diagFwd: Pos[] = [
           { row: piece.pos.row - 1, col: piece.pos.col - 1 },
           { row: piece.pos.row - 1, col: piece.pos.col + 1 },
         ];
         for (const df of diagFwd) {
-          if (inBounds(df) && (isBossAt(state.boss, df) || getMinionAt(state, df))) {
+          if (inBounds(df, boardSize) && (isBossAt(state.boss, df) || getMinionAt(state, df))) {
             if (!moves.some((m) => samePos(m.to, df))) {
               tryAddTarget(df, false, true);
             }
           }
         }
       } else {
-        // Classic Chess pawn movement
         const dir = piece.team === 'white' ? -1 : 1;
-        const startRow = piece.team === 'white' ? 6 : 1;
+        const startRow = piece.team === 'white' ? boardSize - 2 : 1;
 
         const oneStep = { row: piece.pos.row + dir, col: piece.pos.col };
+        const enemyHellfire1 = (state.zones ?? []).some(
+          (z) => z.kind === 'hellfire' && z.owner !== piece.team && samePos(z.pos, oneStep)
+        );
         if (
-          inBounds(oneStep) &&
+          inBounds(oneStep, boardSize) &&
+          !enemyHellfire1 &&
           !getObstacleAt(state, oneStep) &&
-          !getPieceAt(state, oneStep)
+          !getPieceAt(state, oneStep) &&
+          !(state.neutrals ?? []).some((n) => samePos(n.pos, oneStep))
         ) {
           moves.push({ to: oneStep, isAttack: false });
 
           const twoStep = { row: piece.pos.row + dir * 2, col: piece.pos.col };
+          const enemyHellfire2 = (state.zones ?? []).some(
+            (z) => z.kind === 'hellfire' && z.owner !== piece.team && samePos(z.pos, twoStep)
+          );
           if (
             piece.pos.row === startRow &&
-            inBounds(twoStep) &&
+            inBounds(twoStep, boardSize) &&
+            !enemyHellfire2 &&
             !getObstacleAt(state, twoStep) &&
-            !getPieceAt(state, twoStep)
+            !getPieceAt(state, twoStep) &&
+            !(state.neutrals ?? []).some((n) => samePos(n.pos, twoStep))
           ) {
             moves.push({ to: twoStep, isAttack: false });
           }
         }
 
-        // Diagonal captures
         for (const dc of [-1, 1]) {
           const cap = { row: piece.pos.row + dir, col: piece.pos.col + dc };
-          if (inBounds(cap) && !getObstacleAt(state, cap)) {
+          if (inBounds(cap, boardSize)) {
+            const obs = getObstacleAt(state, cap);
+            if (obs) {
+              if (obs.kind === 'turret' && obs.owner !== piece.team) {
+                moves.push({ to: cap, isAttack: true, targetKind: 'obstacle' });
+              }
+              continue;
+            }
             const occ = getPieceAt(state, cap);
             if (occ && occ.team !== piece.team) {
               moves.push({ to: cap, isAttack: true, targetKind: 'piece' });
+            } else if ((state.neutrals ?? []).some((n) => samePos(n.pos, cap))) {
+              moves.push({ to: cap, isAttack: true, targetKind: 'neutral' });
             }
           }
         }
@@ -154,7 +212,7 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
 
     case 'rook': {
       for (const d of ORTHO_DIRS) {
-        for (let step = 1; step < 8; step++) {
+        for (let step = 1; step < boardSize; step++) {
           const res = tryAddTarget({
             row: piece.pos.row + d.row * step,
             col: piece.pos.col + d.col * step,
@@ -167,7 +225,7 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
 
     case 'bishop': {
       for (const d of DIAG_DIRS) {
-        for (let step = 1; step < 8; step++) {
+        for (let step = 1; step < boardSize; step++) {
           const res = tryAddTarget({
             row: piece.pos.row + d.row * step,
             col: piece.pos.col + d.col * step,
@@ -180,7 +238,7 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
 
     case 'queen': {
       for (const d of ALL_EIGHT_DIRS) {
-        for (let step = 1; step < 8; step++) {
+        for (let step = 1; step < boardSize; step++) {
           const res = tryAddTarget({
             row: piece.pos.row + d.row * step,
             col: piece.pos.col + d.col * step,
@@ -197,16 +255,15 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
 
 /**
  * Checks whether the given team's King is currently threatened by any opposing unfrozen piece.
- * Used for the arcade "ШАХ!" warning indicator in Crossover Chess.
  */
 export function isKingThreatened(state: GameState, kingTeam: Team): boolean {
   if (state.mode === 'boss_raid') return false;
-  const king = state.pieces.find((p) => p.team === kingTeam && p.type === 'king');
+  const king = state.pieces.find((p) => p.team === kingTeam && isKingUnit(p));
   if (!king) return false;
 
   const enemyTeam: Team = kingTeam === 'white' ? 'black' : 'white';
   for (const enemy of state.pieces) {
-    if (enemy.team !== enemyTeam || enemy.frozenTurns > 0) continue;
+    if (enemy.team !== enemyTeam || enemy.frozenTurns > 0 || (enemy.stunnedTurns ?? 0) > 0) continue;
     const enemyMoves = computeRawMoves(state, enemy);
     if (enemyMoves.some((m) => m.isAttack && samePos(m.to, king.pos))) {
       return true;

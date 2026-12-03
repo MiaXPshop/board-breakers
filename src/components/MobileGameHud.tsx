@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { getAbilityAvailability } from '../engine/abilities';
 import {
-  CHARACTER_CATALOG,
   getAbilityCooldown,
   getActiveAbilities,
+  getPieceDef,
 } from '../engine/characters';
+import { hasAnyLegalAction } from '../engine/gameReducer';
 import { AbilityId, GameState, Piece } from '../engine/types';
 import {
   canNativeShare,
@@ -200,11 +201,13 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
     onlineInfo &&
       (!onlineInfo.isMyTurn || onlineInfo.isActionPending || onlineInfo.status !== 'connected')
   );
+  const noLegalActions = !isBossMode && !state.winner && !hasAnyLegalAction(state, state.activeTeam);
+
   const canEndTurn =
     !state.winner &&
     !aiThinking &&
     !onlineInputLocked &&
-    (isBossMode || Boolean(state.lockedPieceId));
+    (isBossMode || Boolean(state.lockedPieceId) || noLegalActions);
 
   // Swapped in-place when user taps enemy/boss/minion/obsidian on touch/mobile
   if (inspectedEntity) {
@@ -217,13 +220,15 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
           <div className="min-w-0 flex-1">
             {inspectedEntity.kind === 'piece' && (() => {
               const { piece } = inspectedEntity;
-              const def = CHARACTER_CATALOG[piece.type];
+              const def = getPieceDef(piece);
               return (
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2">
                     <div className="h-9 w-9 shrink-0">
                       <CharacterIcon
                         type={piece.type}
+                        unitId={piece.unitId}
+                        trickyPhase={piece.trickyPhase}
                         team={piece.team}
                         showRaidCrown={isBossMode && piece.type === 'king'}
                       />
@@ -382,8 +387,8 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
   }
 
   // Normal Mobile Action Dock (Selected Hero + Thumb-Friendly 44px+ Abilities)
-  const selectedDef = selectedPiece ? CHARACTER_CATALOG[selectedPiece.type] : null;
-  const activeAbilities = selectedPiece ? getActiveAbilities(selectedPiece.type) : [];
+  const selectedDef = selectedPiece ? getPieceDef(selectedPiece) : null;
+  const activeAbilities = selectedPiece ? getActiveAbilities(selectedPiece) : [];
   const passiveAbility = selectedDef?.abilities.find((a) => a.type === 'passive') ?? null;
 
   return (
@@ -391,6 +396,42 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
       data-testid="mobile-action-dock"
       className="w-full max-w-[660px] rounded-2xl border border-slate-800 bg-obsidian-900/95 p-2.5 shadow-lg lg:hidden"
     >
+      {/* Active v1.2.0 Modifiers & Event Countdown */}
+      {!isBossMode &&
+        (state.modifiers.twoLives ||
+          state.modifiers.madnessRules ||
+          state.modifiers.randomEvents !== 'off' ||
+          state.fogTurns > 0 ||
+          state.boardSize !== 8) && (
+          <div className="mb-2 flex flex-wrap items-center gap-1 text-[9.5px] font-bold">
+            {state.boardSize !== 8 && (
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-200">
+                {state.boardSize}×{state.boardSize}
+              </span>
+            )}
+            {state.modifiers.twoLives && (
+              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-200 ring-1 ring-rose-400/30">
+                ♥ 2 жизни
+              </span>
+            )}
+            {state.modifiers.madnessRules && (
+              <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-200 ring-1 ring-red-400/30">
+                🩸 Маднесс
+              </span>
+            )}
+            {state.modifiers.randomEvents !== 'off' && (
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-200 ring-1 ring-amber-400/30">
+                ⚡ {Math.max(1, state.turnsUntilNextEvent)}х
+              </span>
+            )}
+            {state.fogTurns > 0 && (
+              <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-indigo-200 ring-1 ring-indigo-400/35">
+                🌫 {state.fogTurns}х
+              </span>
+            )}
+          </div>
+        )}
+
       {/* Active Status Alerts (Check / Sandevistan / P2P pending) */}
       {state.lockedPieceId && (
         <div className="mb-2 flex items-center gap-1.5 rounded-xl border border-lime-400/50 bg-lime-500/15 px-2.5 py-1.5 text-[11px] font-bold text-lime-200">
@@ -421,6 +462,8 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
               <div className="relative h-9 w-9 shrink-0">
                 <CharacterIcon
                   type={selectedPiece.type}
+                  unitId={selectedPiece.unitId}
+                  trickyPhase={selectedPiece.trickyPhase}
                   team={selectedPiece.team}
                   showRaidCrown={isBossMode && selectedPiece.type === 'king'}
                 />
@@ -441,7 +484,7 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                           : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/35'
                       }`}
                     >
-                      {selectedPiece.passiveUsed ? 'Неуб. потрач.' : 'Неубиваемый'}
+                      {selectedPiece.passiveUsed ? `${passiveAbility.name} (потр.)` : passiveAbility.name}
                     </span>
                   )}
                 </div>
@@ -469,7 +512,7 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                 className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-3 py-2 text-[11px] font-black text-cyan-200 transition active:scale-95 cursor-pointer"
               >
                 <SkipForward className="h-3.5 w-3.5" />
-                <span>Завершить</span>
+                <span>{noLegalActions ? 'Пропустить' : 'Завершить'}</span>
               </button>
             )}
           </div>
@@ -577,7 +620,7 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
               className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-3 py-2 text-[11px] font-black text-cyan-200 transition active:scale-95 cursor-pointer"
             >
               <SkipForward className="h-3.5 w-3.5" />
-              <span>Завершить</span>
+              <span>{noLegalActions ? 'Пропустить' : 'Завершить'}</span>
             </button>
           )}
         </div>

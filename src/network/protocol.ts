@@ -1,18 +1,30 @@
+import { getBoardSize, inBounds } from '../engine/board';
 import { ALL_ABILITY_IDS, getAbilityDef } from '../engine/characters';
-import { applyGameAction } from '../engine/gameReducer';
-import { AbilityId, GameAction, GameEvent, GameState, Pos, Team } from '../engine/types';
+import { ALL_UNIT_IDS } from '../engine/factions';
+import { applyGameAction, hasAnyLegalAction } from '../engine/gameReducer';
+import { AbilityId, GameAction, GameEvent, GameState, Pos, Team, UnitId } from '../engine/types';
 
 export const ROOM_PREFIX = 'bb-';
-export const PROTOCOL_VERSION = 1 as const;
+export const PROTOCOL_VERSION = 2 as const;
 export const PUBLIC_GAME_URL = 'https://miaxpshop.github.io/board-breakers/';
 const ROOM_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export type PeerRole = 'host' | 'guest';
 
 export type P2PMessage =
-  | { type: 'hello'; version: typeof PROTOCOL_VERSION }
+  | { type: 'hello'; version: number | null; appVersion?: string }
+  | {
+      type: 'version_mismatch';
+      protocolVersion: number;
+      appVersion: string;
+      peerProtocolVersion: number | null;
+      peerAppVersion?: string;
+      reason: string;
+    }
   | {
       type: 'sync_state';
+      protocolVersion?: number;
+      rngSeed?: number;
       state: GameState;
       events: GameEvent[];
       hostTeam: Team;
@@ -34,6 +46,47 @@ export interface GuestActionValidationResult {
   state: GameState;
   events: GameEvent[];
   reason?: string;
+}
+
+export interface VersionCompatibilityResult {
+  compatible: boolean;
+  reason?: string;
+}
+
+/**
+ * Generates a deterministic-safe 32-bit PRNG seed for a P2P match.
+ */
+export function generateMatchSeed(rng: () => number = Math.random): number {
+  return (Math.floor(rng() * 0xffffffff) >>> 0) || 0x9e3779b9;
+}
+
+/**
+ * Checks P2P protocol version compatibility during handshake.
+ * Rejects missing or mismatched protocol versions with a clear Russian message naming BOTH sides' versions.
+ */
+export function checkProtocolCompatibility(
+  localProtocol: number,
+  localAppVersion: string,
+  peerProtocol: number | null | undefined,
+  peerAppVersion?: string
+): VersionCompatibilityResult {
+  if (peerProtocol === localProtocol) {
+    return { compatible: true };
+  }
+
+  const peerAppLabel =
+    peerAppVersion && peerAppVersion.trim().length > 0
+      ? `v${peerAppVersion.trim()}`
+      : 'v1.1.0 или старее';
+  const peerProtoLabel =
+    typeof peerProtocol === 'number' && Number.isFinite(peerProtocol)
+      ? `протокол v${peerProtocol}`
+      : 'без версии протокола';
+
+  return {
+    compatible: false,
+    reason: `Несовместимые версии игры: у вас v${localAppVersion} (протокол v${localProtocol}), у соперника ${peerAppLabel} (${peerProtoLabel}). Обновите игру до одной версии.`,
+  };
 }
 
 /**
@@ -78,10 +131,7 @@ export function toPeerId(roomCode: string): string {
 }
 
 /**
- * Builds a shareable invite URL containing `?room=CODE`:
- * - In native Capacitor APK (or capacitor:// / ionic:// origin), uses the public GitHub Pages URL
- *   (`https://miaxpshop.github.io/board-breakers/?room=K7M9X`) so friends can open it from messengers.
- * - In web browsers, preserves subpath deployments (`https://user.github.io/board-breakers/?room=K7M9X`).
+ * Builds a shareable invite URL containing `?room=CODE`.
  */
 export function buildRoomInviteUrl(
   origin: string,
@@ -110,9 +160,6 @@ export function buildRoomInviteUrl(
   return `${cleanOrigin}${basePath}?room=${encodeURIComponent(normalized)}`;
 }
 
-/**
- * Extracts and validates `?room=...` from a URL query string (e.g. `window.location.search`).
- */
 export function extractRoomCodeFromSearch(search: string): string | null {
   if (!search) return null;
   try {
@@ -137,7 +184,7 @@ function isValidTeam(val: unknown): val is Team {
   return val === 'white' || val === 'black';
 }
 
-function isValidPos(val: unknown): val is Pos {
+function isValidPos(val: unknown, maxSize = 12): val is Pos {
   if (!isRecord(val)) return false;
   const { row, col } = val;
   return (
@@ -146,14 +193,18 @@ function isValidPos(val: unknown): val is Pos {
     Number.isInteger(row) &&
     Number.isInteger(col) &&
     row >= 0 &&
-    row < 8 &&
+    row < maxSize &&
     col >= 0 &&
-    col < 8
+    col < maxSize
   );
 }
 
 function isValidAbilityId(val: unknown): val is AbilityId {
   return typeof val === 'string' && (ALL_ABILITY_IDS as readonly string[]).includes(val);
+}
+
+function isValidUnitId(val: unknown): val is UnitId {
+  return typeof val === 'string' && (ALL_UNIT_IDS as readonly string[]).includes(val);
 }
 
 export function isValidGameAction(val: unknown): val is GameAction {
@@ -163,11 +214,17 @@ export function isValidGameAction(val: unknown): val is GameAction {
     return true;
   }
   if (val.type === 'MOVE_PIECE') {
-    return (
-      typeof val.pieceId === 'string' &&
-      val.pieceId.trim().length > 0 &&
-      isValidPos(val.to)
-    );
+    if (
+      typeof val.pieceId !== 'string' ||
+      val.pieceId.trim().length === 0 ||
+      !isValidPos(val.to)
+    ) {
+      return false;
+    }
+    if (val.promotionUnitId !== undefined && !isValidUnitId(val.promotionUnitId)) {
+      return false;
+    }
+    return true;
   }
   if (val.type === 'USE_ABILITY') {
     if (typeof val.pieceId !== 'string' || val.pieceId.trim().length === 0) {
@@ -179,7 +236,17 @@ export function isValidGameAction(val: unknown): val is GameAction {
     if (val.target !== undefined && !isValidPos(val.target)) {
       return false;
     }
+    if (val.secondaryTarget !== undefined && !isValidPos(val.secondaryTarget)) {
+      return false;
+    }
     return true;
+  }
+  if (val.type === 'LURE_CORPSE') {
+    return (
+      typeof val.neutralId === 'string' &&
+      val.neutralId.trim().length > 0 &&
+      isValidPos(val.to)
+    );
   }
   return false;
 }
@@ -203,8 +270,9 @@ function isValidGameStateShape(val: unknown): val is GameState {
 }
 
 /**
- * Safely parses and strictly validates incoming P2P DataChannel messages (JSON string or parsed object).
- * Returns `null` for any malformed, unknown, or tampered payload without throwing.
+ * Safely parses and validates incoming P2P DataChannel messages.
+ * Note: `hello` intentionally preserves any missing or mismatched `version` so the session
+ * layer can emit a clear version-mismatch error to both sides instead of silently dropping it!
  */
 export function parseP2PMessage(raw: unknown): P2PMessage | null {
   let obj: unknown = raw;
@@ -221,9 +289,25 @@ export function parseP2PMessage(raw: unknown): P2PMessage | null {
   }
 
   switch (obj.type) {
-    case 'hello':
-      if (obj.version !== PROTOCOL_VERSION) return null;
-      return { type: 'hello', version: PROTOCOL_VERSION };
+    case 'hello': {
+      const version =
+        typeof obj.version === 'number' && Number.isInteger(obj.version) ? obj.version : null;
+      const appVersion = typeof obj.appVersion === 'string' ? obj.appVersion : undefined;
+      return { type: 'hello', version, appVersion };
+    }
+
+    case 'version_mismatch':
+      if (typeof obj.reason !== 'string' || obj.reason.length === 0) return null;
+      return {
+        type: 'version_mismatch',
+        protocolVersion:
+          typeof obj.protocolVersion === 'number' ? obj.protocolVersion : PROTOCOL_VERSION,
+        appVersion: typeof obj.appVersion === 'string' ? obj.appVersion : 'unknown',
+        peerProtocolVersion:
+          typeof obj.peerProtocolVersion === 'number' ? obj.peerProtocolVersion : null,
+        peerAppVersion: typeof obj.peerAppVersion === 'string' ? obj.peerAppVersion : undefined,
+        reason: obj.reason,
+      };
 
     case 'sync_state':
       if (
@@ -240,6 +324,9 @@ export function parseP2PMessage(raw: unknown): P2PMessage | null {
       }
       return {
         type: 'sync_state',
+        protocolVersion:
+          typeof obj.protocolVersion === 'number' ? obj.protocolVersion : undefined,
+        rngSeed: typeof obj.rngSeed === 'number' ? obj.rngSeed : undefined,
         state: obj.state,
         events: obj.events as GameEvent[],
         hostTeam: obj.hostTeam,
@@ -287,10 +374,7 @@ export function parseP2PMessage(raw: unknown): P2PMessage | null {
 }
 
 /**
- * Host-Authoritative validator for incoming Guest actions:
- * - Verifies match is active and it is strictly `guestTeam`'s turn (supporting multi-step Sandevistan!).
- * - Verifies Guest only commands their own pieces and respects `lockedPieceId` during Sandevistan.
- * - Executes through pure `applyGameAction` and returns updated `state` + `events` to broadcast.
+ * Host-Authoritative validator for incoming Guest actions (supports NxN, all factions, Corpse Lure & softlock END_TURN).
  */
 export function validateAndApplyGuestAction(
   state: GameState,
@@ -305,6 +389,8 @@ export function validateAndApplyGuestAction(
     return { ok: false, state, events: [], reason: 'Сейчас не ваш ход.' };
   }
 
+  const boardSize = getBoardSize(state);
+
   if (action.type === 'MOVE_PIECE' || action.type === 'USE_ABILITY') {
     const piece = state.pieces.find((p) => p.id === action.pieceId);
     if (!piece) {
@@ -318,11 +404,20 @@ export function validateAndApplyGuestAction(
         ok: false,
         state,
         events: [],
-        reason: 'Завершите серию ускорения Сандевистана Дэвида.',
+        reason: 'Завершите серию ускоренных действий.',
       };
     }
+    if (action.type === 'MOVE_PIECE' && !inBounds(action.to, boardSize)) {
+      return { ok: false, state, events: [], reason: 'Клетка за пределами доски.' };
+    }
     if (action.type === 'USE_ABILITY') {
-      const abDef = getAbilityDef(piece.type, action.abilityId);
+      if (action.target && !inBounds(action.target, boardSize)) {
+        return { ok: false, state, events: [], reason: 'Цель за пределами доски.' };
+      }
+      if (action.secondaryTarget && !inBounds(action.secondaryTarget, boardSize)) {
+        return { ok: false, state, events: [], reason: 'Вторая цель за пределами доски.' };
+      }
+      const abDef = getAbilityDef(piece, action.abilityId);
       if (!abDef || abDef.type !== 'active') {
         return {
           ok: false,
@@ -332,13 +427,17 @@ export function validateAndApplyGuestAction(
         };
       }
     }
+  } else if (action.type === 'LURE_CORPSE') {
+    if (!inBounds(action.to, boardSize)) {
+      return { ok: false, state, events: [], reason: 'Цель приманки за пределами доски.' };
+    }
   } else if (action.type === 'END_TURN') {
-    if (!state.lockedPieceId) {
+    if (!state.lockedPieceId && hasAnyLegalAction(state, guestTeam)) {
       return {
         ok: false,
         state,
         events: [],
-        reason: 'В шахматах нельзя пропустить ход без активного Сандевистана.',
+        reason: 'Нельзя пропустить ход, пока есть доступные действия.',
       };
     }
   }
@@ -349,7 +448,7 @@ export function validateAndApplyGuestAction(
       ok: false,
       state,
       events: [],
-      reason: 'Недопустимый ход или способность.',
+      reason: 'Ход отклонён правилами игры.',
     };
   }
 
@@ -360,32 +459,31 @@ export function validateAndApplyGuestAction(
   };
 }
 
-/**
- * Translates PeerJS / connection error codes into clear Russian messages for the player.
- */
-export function formatPeerErrorMessage(errType?: string, fallback?: string): string {
-  switch (errType) {
+export function formatPeerErrorMessage(errorType?: string, fallbackMessage?: string): string {
+  switch (errorType) {
+    case 'version-mismatch':
+      return fallbackMessage || 'Несовместимые версии игры. Обновите клиент до одной версии.';
     case 'peer-unavailable':
-      return 'Комната с таким кодом не найдена. Проверьте код у Хоста.';
+      return 'Комната с таким кодом не найдена или Хост уже закрыл её.';
     case 'unavailable-id':
-      return 'Код комнаты уже занят. Попробуйте создать комнату ещё раз.';
-    case 'invalid-id':
-      return 'Некорректный код комнаты. Используйте 4–5 латинских букв или цифр.';
+      return 'Этот код комнаты уже занят. Попробуйте создать комнату снова.';
     case 'network':
-      return 'Нет связи с сигнальным сервером PeerJS. Проверьте интернет-подключение.';
+    case 'disconnected':
     case 'server-error':
     case 'socket-error':
     case 'socket-closed':
-      return 'Сигнальный сервер PeerJS временно недоступен. Попробуйте чуть позже.';
-    case 'disconnected':
-      return 'Соединение с сервером потеряно.';
+      return 'Нет связи с сигнальным сервером PeerJS. Проверьте интернет и попробуйте снова.';
     case 'browser-incompatible':
-      return 'Ваш браузер не поддерживает WebRTC для P2P-игры.';
+      return 'Ваш браузер не поддерживает WebRTC для P2P-игры. Используйте современный Chrome, Firefox, Edge или Safari.';
     case 'webrtc':
-      return 'Ошибка WebRTC P2P-канала (возможно, строгий NAT или брандмауэр).';
+      return 'Не удалось установить прямое WebRTC-соединение (возможен строгий NAT/файрвол).';
+    case 'invalid-id':
+      return 'Некорректный формат кода комнаты.';
     case 'timeout':
-      return 'Превышено время ожидания подключения (12 сек). Проверьте код или сеть.';
+      return 'Превышено время ожидания подключения к комнате (12 сек). Проверьте код и попробуйте снова.';
     default:
-      return fallback || 'Не удалось установить P2P-соединение.';
+      return fallbackMessage && fallbackMessage.trim().length > 0
+        ? fallbackMessage
+        : 'Не удалось подключиться по P2P. Попробуйте создать новую комнату.';
   }
 }

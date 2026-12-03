@@ -1,20 +1,19 @@
 import { getAbilityAvailability } from './abilities';
-import { chebyshevDist, getPieceAt, manhattanDist } from './board';
+import { chebyshevDist, getBoardSize, getPieceAt, manhattanDist } from './board';
 import {
-  CHARACTER_CATALOG,
   getAbilityCooldown,
   getActiveAbilities,
+  getPieceDef,
 } from './characters';
+import { isKingUnit } from './factions';
 import { applyGameAction } from './gameReducer';
 import { computeRawMoves, getLegalMoves, isKingThreatened } from './moves';
 import { GameAction, GameState, Piece, Team } from './types';
 
 /**
- * Lightweight tactical AI for Crossover Chess (defaults to Black in chess_ai,
- * supports optional `teamOverride` for AI-vs-AI testing):
- * Evaluates standard chess moves AND all active crossover abilities
- * (Superman Laser, Michael Myers Shadow Step & Silent Slash, Scorpion Harpoon,
- * Steve Obsidian Block, Darth Vader Force Choke, David Martinez Sandevistan).
+ * Tactical AI for Board Breakers v1.2.0:
+ * Supports dynamic NxN boards (6x6..12x12), all 3 factions (Crossover upgraded, TF2, Madness Combat),
+ * active abilities, and softlock-safe END_TURN fallback.
  */
 export function chooseAiAction(state: GameState, teamOverride?: Team): GameAction | null {
   if (state.winner) return null;
@@ -27,10 +26,8 @@ export function chooseAiAction(state: GameState, teamOverride?: Team): GameActio
 
   const candidates = generateCandidateActions(state, aiTeam);
   if (candidates.length === 0) {
-    if (state.lockedPieceId) {
-      return { type: 'END_TURN' };
-    }
-    return null;
+    // Softlock guard: always safely skip turn when no move or ability is available!
+    return { type: 'END_TURN' };
   }
 
   let bestScore = -Infinity;
@@ -48,6 +45,9 @@ export function chooseAiAction(state: GameState, teamOverride?: Team): GameActio
     let score: number;
     if (res.state.activeTeam === aiTeam && res.state.lockedPieceId) {
       score = evaluateSandevistanContinuation(res.state, aiTeam, 2);
+    } else if (res.state.activeTeam === aiTeam) {
+      // Free toggle (e.g. Tricky phase switch) or double turn
+      score = evaluateBoard(res.state, aiTeam) + 12;
     } else {
       score = evaluateAfterOpponentReply(res.state, aiTeam);
     }
@@ -68,39 +68,79 @@ export function chooseAiAction(state: GameState, teamOverride?: Team): GameActio
 
 function generateCandidateActions(state: GameState, team: Team): GameAction[] {
   const actions: GameAction[] = [];
-  const teamPieces = state.pieces.filter((p) => p.team === team && p.frozenTurns === 0);
+  const boardSize = getBoardSize(state);
+  const teamPieces = state.pieces.filter(
+    (p) =>
+      p.team === team &&
+      p.frozenTurns === 0 &&
+      (p.stunnedTurns ?? 0) === 0 &&
+      (p.reloadTurns ?? 0) === 0 &&
+      p.webbedStage !== 1
+  );
   const enemies = state.pieces.filter((p) => p.team !== team);
   const kingInDanger = isKingThreatened(state, team);
+  const isDense = boardSize >= 10;
 
   for (const piece of teamPieces) {
     if (state.lockedPieceId && state.lockedPieceId !== piece.id) continue;
 
-    // Normal moves
     const moves = getLegalMoves(state, piece);
     for (const m of moves) {
-      actions.push({ type: 'MOVE_PIECE', pieceId: piece.id, to: m.to });
+      actions.push({
+        type: 'MOVE_PIECE',
+        pieceId: piece.id,
+        to: m.to,
+        promotionUnitId: m.requiresPromotionChoice ? 'mc_tricky' : undefined,
+      });
     }
 
-    // Iterate over ALL active abilities of this piece (e.g. Myers has Shadow Step + Silent Slash!)
-    const activeAbilities = getActiveAbilities(piece.type);
+    const activeAbilities = getActiveAbilities(piece);
     for (const abDef of activeAbilities) {
       const ab = getAbilityAvailability(state, piece, abDef.id);
       if (!ab.canUse) continue;
 
       if (ab.isSelfCast) {
-        // David Sandevistan
-        const advance = team === 'black' ? piece.pos.row : 7 - piece.pos.row;
-        const canCaptureNow = moves.some((m) => m.isAttack);
-        const isLeadPawn =
-          advance >= 3 || (advance >= 1 && (piece.pos.col === 3 || piece.pos.col === 4));
-        if (canCaptureNow || isLeadPawn) {
+        if (abDef.id === 'sandevistan') {
+          const advance = team === 'black' ? piece.pos.row : boardSize - 1 - piece.pos.row;
+          const canCaptureNow = moves.some((m) => m.isAttack);
+          const centerCol = Math.floor(boardSize / 2);
+          const isLeadPawn =
+            advance >= 3 || (advance >= 1 && Math.abs(piece.pos.col - centerCol) <= 1);
+          if (canCaptureNow || isLeadPawn) {
+            actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id });
+          }
+        } else if (abDef.id === 'tf2_detonate' || abDef.id === 'mc_collapse_web') {
+          // Only consider self-sacrifice if >= 2 enemies would be hit
+          const adjEnemies = enemies.filter((e) => chebyshevDist(e.pos, piece.pos) <= 1).length;
+          if (adjEnemies >= 2) {
+            actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id });
+          }
+        } else {
           actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id });
+        }
+      } else if (abDef.twoStepTarget) {
+        // Two-step abilities (Medic Swap / Phobos Hypnosis): pick top 2 smart pairings
+        if (abDef.id === 'tf2_swap') {
+          const allies = state.pieces.filter((p) => p.team === team);
+          if (allies.length >= 2) {
+            actions.push({
+              type: 'USE_ABILITY',
+              pieceId: piece.id,
+              abilityId: abDef.id,
+              target: allies[0].pos,
+              secondaryTarget: allies[1].pos,
+            });
+          }
+        } else if (abDef.id === 'mc_hypnosis') {
+          for (const t of ab.targets.slice(0, 2)) {
+            actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t });
+          }
         }
       } else if (abDef.id === 'obsidian_block') {
         const existingOwn = state.obstacles.filter((o) => o.owner === team).length;
         if (existingOwn >= 1) continue;
 
-        const ownKing = state.pieces.find((p) => p.team === team && p.type === 'king');
+        const ownKing = state.pieces.find((p) => p.team === team && isKingUnit(p));
         const kingThreatenedNearby =
           ownKing && enemies.some((e) => chebyshevDist(e.pos, ownKing.pos) <= 4);
 
@@ -108,7 +148,7 @@ function generateCandidateActions(state: GameState, team: Team): GameAction[] {
           .map((t) => {
             let prio = 0;
             if (ownKing && kingThreatenedNearby && chebyshevDist(t, ownKing.pos) === 1) prio += 32;
-            if (t.row >= 2 && t.row <= 5 && t.col >= 2 && t.col <= 5) prio += 16;
+            if (t.row >= 2 && t.row <= boardSize - 3 && t.col >= 2 && t.col <= boardSize - 3) prio += 16;
             for (const e of enemies) {
               if (
                 (e.type === 'queen' || e.type === 'rook' || e.type === 'bishop') &&
@@ -121,54 +161,51 @@ function generateCandidateActions(state: GameState, team: Team): GameAction[] {
           })
           .filter((x) => x.prio >= 16)
           .sort((a, b) => b.prio - a.prio)
-          .slice(0, 3);
+          .slice(0, 2);
 
         for (const { t } of scored) {
           actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t });
         }
-      } else if (abDef.id === 'shadow_step') {
-        // Michael Myers Shadow Step: evaluate top 5 smartest escape / repositioning squares
+      } else if (abDef.id === 'shadow_step' || abDef.id === 'fire_teleport') {
         const nearestEnemyDist = (pos: { row: number; col: number }) =>
           enemies.length === 0
-            ? 8
+            ? boardSize
             : Math.min(...enemies.map((e) => manhattanDist(pos, e.pos)));
 
-        const ownBackRow = team === 'black' ? 0 : 7;
-        const enemiesNearKing = enemies.some((e) => chebyshevDist(e.pos, piece.pos) <= 3);
+        const ownBackRow = team === 'black' ? 0 : boardSize - 1;
+        const enemiesNear = enemies.some((e) => chebyshevDist(e.pos, piece.pos) <= 3);
 
-        // Only consider Shadow Step when threatened, enemies are close, or escaping/repositioning meaningfully
-        if (!kingInDanger && !enemiesNearKing && state.turnNumber < 5) {
+        if (abDef.id === 'shadow_step' && !kingInDanger && !enemiesNear && state.turnNumber < 5) {
           continue;
         }
 
         const scored = ab.targets
           .map((t) => {
-            let prio = nearestEnemyDist(t) * 8;
-            // Prefer moving away from edge threats or retreating to safer back-rank shelter when under check
-            if (kingInDanger) {
+            let prio =
+              abDef.id === 'shadow_step' ? nearestEnemyDist(t) * 8 : (boardSize - nearestEnemyDist(t)) * 6;
+            if (abDef.id === 'shadow_step' && kingInDanger) {
               prio += Math.max(0, 4 - Math.abs(t.row - ownBackRow)) * 5;
             }
-            if (chebyshevDist(piece.pos, t) === 2) {
-              prio += 6; // prefer true 2-tile blink over normal 1-tile step
-            }
+            if (chebyshevDist(piece.pos, t) >= 2) prio += 6;
             return { t, prio };
           })
           .sort((a, b) => b.prio - a.prio)
-          .slice(0, 5);
+          .slice(0, isDense ? 2 : 3);
 
         for (const { t } of scored) {
           actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t });
         }
       } else {
-        // heat_vision, silent_slash, get_over_here, force_choke
-        for (const t of ab.targets) {
+        // Targeted offensive / utility abilities (bounded to keep AI snappy on large boards!)
+        const cap = isDense ? 3 : 5;
+        for (const t of ab.targets.slice(0, cap)) {
           actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t });
         }
       }
     }
   }
 
-  return actions;
+  return isDense && actions.length > 70 ? actions.slice(0, 70) : actions;
 }
 
 function evaluateSandevistanContinuation(
@@ -218,13 +255,11 @@ function evaluateAbilityActionBonus(
   const piece = prevState.pieces.find((p) => p.id === action.pieceId);
   if (!piece) return 0;
 
-  // Michael Myers "Shadow Step": huge reward for escaping check safely, slight caution if completely safe
   if (action.abilityId === 'shadow_step') {
     const wasThreatened = isKingThreatened(prevState, aiTeam);
     const stillThreatened = isKingThreatened(nextState, aiTeam);
     if (wasThreatened && !stillThreatened) return 135;
     if (!wasThreatened && !stillThreatened) {
-      // Useful tactical blink when enemy pieces are closing in on Myers
       const enemiesNearby = prevState.pieces.some(
         (e) => e.team !== aiTeam && chebyshevDist(e.pos, piece.pos) <= 2
       );
@@ -233,16 +268,12 @@ function evaluateAbilityActionBonus(
     return -35;
   }
 
-  // Michael Myers "Silent Slash": prefer slashing safely without moving King onto dangerous tile
-  if (action.abilityId === 'silent_slash') {
-    return 28;
-  }
+  if (action.abilityId === 'silent_slash') return 28;
 
-  // Scorpion "Get Over Here"
   if (action.abilityId === 'get_over_here' && action.target) {
     const victim = getPieceAt(prevState, action.target);
     if (!victim) return 0;
-    const victimDef = CHARACTER_CATALOG[victim.type];
+    const victimDef = getPieceDef(victim);
     const pulled = nextState.pieces.find((p) => p.id === victim.id);
     if (!pulled) return 0;
 
@@ -260,9 +291,9 @@ function evaluateAbilityActionBonus(
     return bonus;
   }
 
-  // Steve "Obsidian Block"
   if (action.abilityId === 'obsidian_block' && action.target) {
-    const ownKing = prevState.pieces.find((p) => p.team === aiTeam && p.type === 'king');
+    const boardSize = getBoardSize(prevState);
+    const ownKing = prevState.pieces.find((p) => p.team === aiTeam && isKingUnit(p));
     const enemies = prevState.pieces.filter((p) => p.team !== aiTeam);
     const kingUnderPressure =
       ownKing && enemies.some((e) => chebyshevDist(e.pos, ownKing.pos) <= 4);
@@ -273,9 +304,9 @@ function evaluateAbilityActionBonus(
     }
     if (
       action.target.row >= 2 &&
-      action.target.row <= 5 &&
+      action.target.row <= boardSize - 3 &&
       action.target.col >= 2 &&
-      action.target.col <= 5
+      action.target.col <= boardSize - 3
     ) {
       bonus += 12;
     }
@@ -288,9 +319,8 @@ function evaluateAbilityActionBonus(
     return bonus;
   }
 
-  if (action.abilityId === 'sandevistan') {
-    return 4;
-  }
+  if (action.abilityId === 'sandevistan') return 4;
+  if (action.abilityId === 'tf2_build_turret' || action.abilityId === 'mc_resurrect') return 35;
 
   return 0;
 }
@@ -300,9 +330,12 @@ function evaluateAfterOpponentReply(state: GameState, aiTeam: Team): number {
   if (state.winner && state.winner !== aiTeam) return -100000;
 
   const oppTeam: Team = aiTeam === 'white' ? 'black' : 'white';
-  const oppPieces = state.pieces.filter((p) => p.team === oppTeam && p.frozenTurns === 0);
+  const oppPieces = state.pieces.filter(
+    (p) => p.team === oppTeam && p.frozenTurns === 0 && (p.stunnedTurns ?? 0) === 0
+  );
 
   let worstForAi = evaluateBoard(state, aiTeam);
+  const boardSize = getBoardSize(state);
 
   for (const p of oppPieces) {
     const moves = getLegalMoves(state, p);
@@ -315,32 +348,28 @@ function evaluateAfterOpponentReply(state: GameState, aiTeam: Team): number {
       if (val < worstForAi) worstForAi = val;
     }
 
-    // Account for opponent's Superman Laser, Vader Force Choke, and Myers Silent Slash
-    const threatAbilities =
-      p.type === 'queen'
-        ? (['heat_vision'] as const)
-        : p.type === 'bishop'
-          ? (['force_choke'] as const)
-          : p.type === 'king'
-            ? (['silent_slash'] as const)
-            : ([] as const);
+    if (boardSize <= 8) {
+      const threatAbilities = getActiveAbilities(p)
+        .filter((a) => !a.selfCast && !a.twoStepTarget && a.id !== 'obsidian_block' && a.id !== 'shadow_step')
+        .slice(0, 1);
 
-    for (const abId of threatAbilities) {
-      const ab = getAbilityAvailability(state, p, abId);
-      if (!ab.canUse) continue;
-      for (const t of ab.targets) {
-        const targetPiece = getPieceAt(state, t);
-        if (!targetPiece || targetPiece.team !== aiTeam) continue;
-        const res = applyGameAction(state, {
-          type: 'USE_ABILITY',
-          pieceId: p.id,
-          abilityId: abId,
-          target: t,
-        });
-        if (!res.valid) continue;
-        if (res.state.winner === oppTeam) return -90000;
-        const val = evaluateBoard(res.state, aiTeam);
-        if (val < worstForAi) worstForAi = val;
+      for (const abDef of threatAbilities) {
+        const ab = getAbilityAvailability(state, p, abDef.id);
+        if (!ab.canUse) continue;
+        for (const t of ab.targets.slice(0, 3)) {
+          const targetPiece = getPieceAt(state, t);
+          if (!targetPiece || targetPiece.team !== aiTeam) continue;
+          const res = applyGameAction(state, {
+            type: 'USE_ABILITY',
+            pieceId: p.id,
+            abilityId: abDef.id,
+            target: t,
+          });
+          if (!res.valid) continue;
+          if (res.state.winner === oppTeam) return -90000;
+          const val = evaluateBoard(res.state, aiTeam);
+          if (val < worstForAi) worstForAi = val;
+        }
       }
     }
   }
@@ -352,43 +381,47 @@ function evaluateBoard(state: GameState, perspective: Team): number {
   if (state.winner === perspective) return 100000;
   if (state.winner && state.winner !== perspective) return -100000;
 
-  const enemyKing = state.pieces.find((p) => p.team !== perspective && p.type === 'king');
-  const ownKing = state.pieces.find((p) => p.team === perspective && p.type === 'king');
+  const boardSize = getBoardSize(state);
+  const center = (boardSize - 1) / 2;
+  const enemyKing = state.pieces.find((p) => p.team !== perspective && isKingUnit(p));
+  const ownKing = state.pieces.find((p) => p.team === perspective && isKingUnit(p));
 
   let score = 0;
   for (const p of state.pieces) {
-    const def = CHARACTER_CATALOG[p.type];
+    const def = getPieceDef(p);
     const sign = p.team === perspective ? 1 : -1;
 
     let val = def.aiValue;
 
-    if (p.type === 'king' && !p.passiveUsed) {
+    if (isKingUnit(p) && !p.passiveUsed) {
       val += 360;
     }
+    if (p.lives && p.lives > 1) {
+      val += 120;
+    }
 
-    if (p.frozenTurns > 0) {
+    if (p.frozenTurns > 0 || (p.stunnedTurns ?? 0) > 0 || p.webbedStage === 1) {
       val -= def.aiValue * 0.35;
     }
 
     const centerBonus =
-      (3.5 - Math.abs(p.pos.col - 3.5)) * 7 + (3.5 - Math.abs(p.pos.row - 3.5)) * 6;
+      (center - Math.abs(p.pos.col - center)) * 7 + (center - Math.abs(p.pos.row - center)) * 6;
     val += centerBonus;
 
     if (p.type === 'pawn') {
-      const advance = p.team === 'black' ? p.pos.row : 7 - p.pos.row;
+      const advance = p.team === 'black' ? p.pos.row : boardSize - 1 - p.pos.row;
       val += advance * 16;
     }
 
     const targetKing: Piece | undefined = p.team === perspective ? enemyKing : ownKing;
-    if (targetKing && p.type !== 'king') {
+    if (targetKing && !isKingUnit(p)) {
       const dist = manhattanDist(p.pos, targetKing.pos);
       if (dist <= 4) {
         val += (5 - dist) * 7;
       }
     }
 
-    // Small bonus for ready active abilities
-    for (const ab of getActiveAbilities(p.type)) {
+    for (const ab of getActiveAbilities(p)) {
       if (getAbilityCooldown(p, ab.id) === 0) {
         val += 4;
       }
@@ -398,8 +431,9 @@ function evaluateBoard(state: GameState, perspective: Team): number {
   }
 
   for (const obs of state.obstacles) {
+    if (obs.owner === 'neutral') continue;
     const sign = obs.owner === perspective ? 1 : -1;
-    score += sign * 6;
+    score += sign * (obs.kind === 'turret' ? 45 : 6);
   }
 
   return score;
@@ -409,6 +443,9 @@ function actionHash(action: GameAction): number {
   if (action.type === 'END_TURN') return 7;
   if (action.type === 'MOVE_PIECE') {
     return action.to.row * 31 + action.to.col * 17 + action.pieceId.length * 13;
+  }
+  if (action.type === 'LURE_CORPSE') {
+    return action.to.row * 37 + action.to.col * 23 + action.neutralId.length * 5;
   }
   const t = action.target;
   return (

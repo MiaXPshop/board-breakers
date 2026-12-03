@@ -1,5 +1,5 @@
 import React from 'react';
-import { FloatingColor, Pos } from '../engine/types';
+import { BoardSize, FloatingColor, Pos } from '../engine/types';
 
 export interface FloatingPopup {
   id: string;
@@ -10,6 +10,7 @@ export interface FloatingPopup {
 
 interface FloatingNumbersProps {
   popups: FloatingPopup[];
+  boardSize?: BoardSize;
   flipped?: boolean;
 }
 
@@ -24,22 +25,26 @@ const COLOR_CLASSES: Record<FloatingColor, string> = {
 
 export const FloatingNumbers: React.FC<FloatingNumbersProps> = ({
   popups,
+  boardSize = 8,
   flipped = false,
 }) => {
+  const stepPct = 100 / boardSize;
   return (
     <div className="pointer-events-none absolute inset-0 z-40 overflow-visible">
       {popups.map((p) => {
-        const visualCol = flipped ? 7 - p.pos.col : p.pos.col;
-        const visualRow = flipped ? 7 - p.pos.row : p.pos.row;
-        const leftPct = (visualCol + 0.5) * 12.5;
-        const topPct = (visualRow + 0.35) * 12.5;
+        const visualCol = flipped ? boardSize - 1 - p.pos.col : p.pos.col;
+        const visualRow = flipped ? boardSize - 1 - p.pos.row : p.pos.row;
+        const leftPct = (visualCol + 0.5) * stepPct;
+        const topPct = (visualRow + 0.35) * stepPct;
         return (
           <div
             key={p.id}
             style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-            className={`animate-float-damage absolute whitespace-nowrap font-black tracking-wider text-sm sm:text-base md:text-lg ${COLOR_CLASSES[p.color]}`}
+            className={`animate-float-damage absolute whitespace-nowrap font-black tracking-wider ${
+              boardSize >= 10 ? 'text-xs sm:text-sm' : 'text-sm sm:text-base md:text-lg'
+            } ${COLOR_CLASSES[p.color]}`}
           >
-            <span className="rounded bg-slate-950/75 px-1.5 py-0.5 ring-1 ring-white/15">
+            <span className="rounded bg-slate-950/80 px-1.5 py-0.5 ring-1 ring-white/15">
               {p.text}
             </span>
           </div>

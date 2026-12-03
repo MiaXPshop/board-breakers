@@ -360,12 +360,18 @@ export function subscribeAppLifecycle(
  * - Android hardware Back button routed through the unified LIFO Back stack, minimizing
  *   the app when no modal/sheet/targeting/selection is open.
  */
+export function setNativeStatusBarColor(hexColor: string): void {
+  if (!isNativeApp()) return;
+  void StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
+  void StatusBar.setBackgroundColor({ color: hexColor }).catch(() => {});
+}
+
 export function initNativeAppShell(): void {
   if (nativeShellInitialized || !isNativeApp()) return;
   nativeShellInitialized = true;
 
   void StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
-  void StatusBar.setBackgroundColor({ color: '#070913' }).catch(() => {});
+  void StatusBar.setBackgroundColor({ color: '#16181d' }).catch(() => {});
 
   void CapApp.addListener('backButton', () => {
     if (!dispatchBackNavigation()) {

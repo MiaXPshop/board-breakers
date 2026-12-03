@@ -1,8 +1,10 @@
 import Peer, { DataConnection } from 'peerjs';
+import { APP_VERSION } from '../stats/playerStats';
 import {
   P2PMessage,
   PeerRole,
   PROTOCOL_VERSION,
+  checkProtocolCompatibility,
   formatPeerErrorMessage,
   generateRoomCode,
   normalizeRoomCode,
@@ -17,6 +19,7 @@ export const PUBLIC_ICE_SERVERS: RTCIceServer[] = [
 
 const HOST_OPEN_TIMEOUT_MS = 10_000;
 const GUEST_CONNECT_TIMEOUT_MS = 12_000;
+const HANDSHAKE_TIMEOUT_MS = 5_000;
 const HEARTBEAT_INTERVAL_MS = 3_000;
 const HEARTBEAT_TIMEOUT_MS = 9_000;
 const MAX_HOST_ID_RETRIES = 3;
@@ -55,10 +58,9 @@ function createPeerOptions() {
 }
 
 /**
- * Starts a Host P2P session using PeerJS:
- * - Registers a readable 5-char room code (`bb-xxxxx` under the hood) with auto-retry on rare ID collision.
- * - Accepts 1 Guest DataConnection (rejecting extra connections while occupied).
- * - Monitors heartbeat liveness + `beforeunload` tab closure.
+ * Starts a Host P2P v2 session using PeerJS:
+ * - Exchanges `{ type: 'hello', version: 2, appVersion }` before admitting Guest to the match!
+ * - Rejects legacy v1 or mismatched clients with a clear `version_mismatch` notice on both sides.
  */
 export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
   let peer: Peer | null = null;
@@ -66,7 +68,9 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
   let roomCode = generateRoomCode(5);
   let destroyed = false;
   let connectedOnce = false;
+  let handshakeComplete = false;
   let openTimer: number | null = null;
+  let handshakeTimer: number | null = null;
   let heartbeatTimer: number | null = null;
   let lastPongAt = Date.now();
   let attempt = 0;
@@ -75,6 +79,10 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
     if (openTimer !== null) {
       window.clearTimeout(openTimer);
       openTimer = null;
+    }
+    if (handshakeTimer !== null) {
+      window.clearTimeout(handshakeTimer);
+      handshakeTimer = null;
     }
     if (heartbeatTimer !== null) {
       window.clearInterval(heartbeatTimer);
@@ -113,21 +121,113 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
     }, HEARTBEAT_INTERVAL_MS);
   };
 
+  const rejectIncompatiblePeer = (
+    conn: DataConnection,
+    peerVersion: number | null,
+    peerAppVersion?: string,
+    overrideReason?: string
+  ) => {
+    if (handshakeTimer !== null) {
+      window.clearTimeout(handshakeTimer);
+      handshakeTimer = null;
+    }
+    const compat = checkProtocolCompatibility(
+      PROTOCOL_VERSION,
+      APP_VERSION,
+      peerVersion,
+      peerAppVersion
+    );
+    const reason = overrideReason ?? compat.reason ?? formatPeerErrorMessage('version-mismatch');
+    try {
+      if (conn.open) {
+        conn.send({
+          type: 'version_mismatch',
+          protocolVersion: PROTOCOL_VERSION,
+          appVersion: APP_VERSION,
+          peerProtocolVersion: peerVersion,
+          peerAppVersion,
+          reason,
+        } satisfies P2PMessage);
+      }
+    } catch {
+      // ignore send errors
+    }
+    window.setTimeout(() => {
+      try {
+        conn.close();
+      } catch {
+        // ignore
+      }
+    }, 120);
+    if (activeConn === conn) {
+      activeConn = null;
+    }
+    callbacks.onStatusChange('error');
+    callbacks.onError(reason, 'version-mismatch');
+  };
+
   const attachConnection = (conn: DataConnection) => {
     activeConn = conn;
+    handshakeComplete = false;
 
-    conn.on('open', () => {
-      if (destroyed) return;
-      connectedOnce = true;
-      callbacks.onStatusChange('connected');
-      startHeartbeat();
-      callbacks.onConnected();
-    });
+    const beginHandshake = () => {
+      if (destroyed || activeConn !== conn) return;
+      sendRaw({ type: 'hello', version: PROTOCOL_VERSION, appVersion: APP_VERSION });
+
+      if (handshakeTimer !== null) window.clearTimeout(handshakeTimer);
+      handshakeTimer = window.setTimeout(() => {
+        if (destroyed || handshakeComplete || activeConn !== conn) return;
+        rejectIncompatiblePeer(
+          conn,
+          null,
+          undefined,
+          `Несовместимые версии: у вас v${APP_VERSION} (протокол v${PROTOCOL_VERSION}), соперник не подтвердил протокол v${PROTOCOL_VERSION}. Обновите игру до одной версии.`
+        );
+      }, HANDSHAKE_TIMEOUT_MS);
+    };
+
+    conn.on('open', beginHandshake);
 
     conn.on('data', (raw) => {
       if (destroyed) return;
       const msg = parseP2PMessage(raw);
       if (!msg) return;
+
+      if (msg.type === 'version_mismatch') {
+        rejectIncompatiblePeer(conn, msg.protocolVersion, msg.appVersion, msg.reason);
+        return;
+      }
+
+      if (msg.type === 'hello') {
+        const compat = checkProtocolCompatibility(
+          PROTOCOL_VERSION,
+          APP_VERSION,
+          msg.version,
+          msg.appVersion
+        );
+        if (!compat.compatible) {
+          rejectIncompatiblePeer(conn, msg.version, msg.appVersion, compat.reason);
+          return;
+        }
+        if (!handshakeComplete) {
+          handshakeComplete = true;
+          connectedOnce = true;
+          if (handshakeTimer !== null) {
+            window.clearTimeout(handshakeTimer);
+            handshakeTimer = null;
+          }
+          callbacks.onStatusChange('connected');
+          startHeartbeat();
+          callbacks.onConnected();
+        }
+        return;
+      }
+
+      if (!handshakeComplete) {
+        // Peer sent gameplay message without v2 hello -> reject as incompatible version!
+        rejectIncompatiblePeer(conn, null, undefined);
+        return;
+      }
 
       if (msg.type === 'ping') {
         lastPongAt = Date.now();
@@ -149,19 +249,22 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
 
     conn.on('close', () => {
       if (destroyed || activeConn !== conn) return;
-      handlePeerLost('Соперник отключился или закрыл вкладку.');
+      if (handshakeComplete) {
+        handlePeerLost('Соперник отключился или закрыл вкладку.');
+      }
     });
 
     conn.on('error', () => {
       if (destroyed || activeConn !== conn) return;
-      handlePeerLost('Ошибка P2P-канала — соединение прервано.');
+      if (handshakeComplete) {
+        handlePeerLost('Ошибка P2P-канала — соединение прервано.');
+      }
     });
 
-    // Listen to underlying WebRTC ICE / connection state for faster abrupt tab-close detection
     const pc = (conn as DataConnection & { peerConnection?: RTCPeerConnection }).peerConnection;
     if (pc) {
       const onIceChange = () => {
-        if (destroyed || activeConn !== conn) return;
+        if (destroyed || activeConn !== conn || !handshakeComplete) return;
         if (
           pc.iceConnectionState === 'failed' ||
           pc.iceConnectionState === 'closed' ||
@@ -175,12 +278,8 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       pc.addEventListener('connectionstatechange', onIceChange);
     }
 
-    // If connection is already open when received
     if (conn.open) {
-      connectedOnce = true;
-      callbacks.onStatusChange('connected');
-      startHeartbeat();
-      callbacks.onConnected();
+      beginHandshake();
     }
   };
 
@@ -190,7 +289,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       activeConn?.close();
       peer?.destroy();
     } catch {
-      // ignore teardown errors during unload
+      // ignore
     }
   };
 
@@ -230,8 +329,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
         conn.close();
         return;
       }
-      if (activeConn && activeConn.open) {
-        // Room already has a guest; reject extra visitor cleanly
+      if (activeConn && activeConn.open && handshakeComplete) {
         conn.on('open', () => {
           conn.send({ type: 'action_rejected', reason: 'Комната уже заполнена.' } satisfies P2PMessage);
           conn.close();
@@ -245,7 +343,6 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       if (destroyed || peer !== nextPeer) return;
       const errType = (err as { type?: string })?.type;
 
-      // Auto-retry if random 5-char code collided on public PeerJS cloud
       if (errType === 'unavailable-id' && !connectedOnce && attempt < MAX_HOST_ID_RETRIES) {
         clearTimers();
         nextPeer.destroy();
@@ -267,7 +364,6 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
 
     nextPeer.on('disconnected', () => {
       if (destroyed || peer !== nextPeer) return;
-      // Existing WebRTC DataChannel stays alive even if signaling drops; only report if waiting for guest
       if (!connectedOnce) {
         callbacks.onStatusChange('error');
         callbacks.onError(formatPeerErrorMessage('disconnected'), 'disconnected');
@@ -309,7 +405,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
 }
 
 /**
- * Connects as a Guest to an existing Host room code via PeerJS DataChannel.
+ * Connects as a Guest to an existing Host room code with strict P2P v2 version handshake.
  */
 export function joinGuestSession(
   rawRoomCode: string,
@@ -326,7 +422,10 @@ export function joinGuestSession(
   let conn: DataConnection | null = null;
   let destroyed = false;
   let connectedOnce = false;
+  let handshakeComplete = false;
+  let versionRejected = false;
   let connectTimer: number | null = null;
+  let handshakeTimer: number | null = null;
   let heartbeatTimer: number | null = null;
   let lastPongAt = Date.now();
 
@@ -334,6 +433,10 @@ export function joinGuestSession(
     if (connectTimer !== null) {
       window.clearTimeout(connectTimer);
       connectTimer = null;
+    }
+    if (handshakeTimer !== null) {
+      window.clearTimeout(handshakeTimer);
+      handshakeTimer = null;
     }
     if (heartbeatTimer !== null) {
       window.clearInterval(heartbeatTimer);
@@ -357,6 +460,20 @@ export function joinGuestSession(
     conn = null;
     callbacks.onStatusChange('disconnected');
     callbacks.onPeerDisconnected(reason);
+  };
+
+  const abortVersionMismatch = (reason: string) => {
+    if (destroyed || versionRejected) return;
+    versionRejected = true;
+    clearTimers();
+    try {
+      conn?.close();
+    } catch {
+      // ignore
+    }
+    conn = null;
+    callbacks.onStatusChange('error');
+    callbacks.onError(reason, 'version-mismatch');
   };
 
   const startHeartbeat = () => {
@@ -392,7 +509,7 @@ export function joinGuestSession(
   peer = guestPeer;
 
   connectTimer = window.setTimeout(() => {
-    if (destroyed || connectedOnce) return;
+    if (destroyed || connectedOnce || versionRejected) return;
     destroyed = true;
     clearTimers();
     try {
@@ -416,21 +533,76 @@ export function joinGuestSession(
 
     dataConn.on('open', () => {
       if (destroyed) return;
-      connectedOnce = true;
       if (connectTimer !== null) {
         window.clearTimeout(connectTimer);
         connectTimer = null;
       }
-      callbacks.onStatusChange('connected');
-      startHeartbeat();
-      sendRaw({ type: 'hello', version: PROTOCOL_VERSION });
-      callbacks.onConnected();
+      sendRaw({ type: 'hello', version: PROTOCOL_VERSION, appVersion: APP_VERSION });
+
+      handshakeTimer = window.setTimeout(() => {
+        if (destroyed || handshakeComplete || versionRejected) return;
+        const compat = checkProtocolCompatibility(PROTOCOL_VERSION, APP_VERSION, null);
+        abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+      }, HANDSHAKE_TIMEOUT_MS);
     });
 
     dataConn.on('data', (raw) => {
-      if (destroyed) return;
+      if (destroyed || versionRejected) return;
       const msg = parseP2PMessage(raw);
       if (!msg) return;
+
+      if (msg.type === 'version_mismatch') {
+        abortVersionMismatch(msg.reason);
+        return;
+      }
+
+      if (msg.type === 'hello') {
+        const compat = checkProtocolCompatibility(
+          PROTOCOL_VERSION,
+          APP_VERSION,
+          msg.version,
+          msg.appVersion
+        );
+        if (!compat.compatible) {
+          abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+          return;
+        }
+        if (!handshakeComplete) {
+          handshakeComplete = true;
+          connectedOnce = true;
+          if (handshakeTimer !== null) {
+            window.clearTimeout(handshakeTimer);
+            handshakeTimer = null;
+          }
+          callbacks.onStatusChange('connected');
+          startHeartbeat();
+          callbacks.onConnected();
+        }
+        return;
+      }
+
+      if (msg.type === 'sync_state') {
+        if (msg.protocolVersion !== PROTOCOL_VERSION) {
+          const compat = checkProtocolCompatibility(
+            PROTOCOL_VERSION,
+            APP_VERSION,
+            msg.protocolVersion ?? 1
+          );
+          abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+          return;
+        }
+        if (!handshakeComplete) {
+          handshakeComplete = true;
+          connectedOnce = true;
+          if (handshakeTimer !== null) {
+            window.clearTimeout(handshakeTimer);
+            handshakeTimer = null;
+          }
+          callbacks.onStatusChange('connected');
+          startHeartbeat();
+          callbacks.onConnected();
+        }
+      }
 
       if (msg.type === 'ping') {
         lastPongAt = Date.now();
@@ -451,7 +623,7 @@ export function joinGuestSession(
     });
 
     dataConn.on('close', () => {
-      if (destroyed) return;
+      if (destroyed || versionRejected) return;
       if (connectedOnce) {
         handlePeerLost('Хост отключился или закрыл вкладку.');
       } else {
@@ -462,7 +634,7 @@ export function joinGuestSession(
     });
 
     dataConn.on('error', () => {
-      if (destroyed) return;
+      if (destroyed || versionRejected) return;
       if (connectedOnce) {
         handlePeerLost('Ошибка P2P-канала — соединение прервано.');
       } else {
@@ -491,7 +663,7 @@ export function joinGuestSession(
   });
 
   guestPeer.on('error', (err) => {
-    if (destroyed || peer !== guestPeer) return;
+    if (destroyed || peer !== guestPeer || versionRejected) return;
     const errType = (err as { type?: string })?.type;
     clearTimers();
     if (connectedOnce) {

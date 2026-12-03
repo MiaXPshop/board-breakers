@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { getAbilityAvailability } from '../engine/abilities';
 import {
-  CHARACTER_CATALOG,
   getAbilityCooldown,
   getActiveAbilities,
+  getPieceDef,
 } from '../engine/characters';
+import { hasAnyLegalAction } from '../engine/gameReducer';
 import { AbilityId, GameState, Piece, Team } from '../engine/types';
 import { P2PConnectionStatus } from '../network/p2p';
 import { PeerRole } from '../network/protocol';
@@ -75,18 +76,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ? state.pieces.find((p) => p.type === 'king')
     : undefined;
 
-  const selectedDef = selectedPiece ? CHARACTER_CATALOG[selectedPiece.type] : null;
-  const activeAbilitiesForPiece = selectedPiece ? getActiveAbilities(selectedPiece.type) : [];
+  const selectedDef = selectedPiece ? getPieceDef(selectedPiece) : null;
+  const activeAbilitiesForPiece = selectedPiece ? getActiveAbilities(selectedPiece) : [];
 
   const onlineInputLocked = Boolean(
     onlineInfo && (!onlineInfo.isMyTurn || onlineInfo.isActionPending || onlineInfo.status !== 'connected')
   );
 
+  const noLegalActions = !isBossMode && !state.winner && !hasAnyLegalAction(state, state.activeTeam);
+
   const canEndTurn =
     !state.winner &&
     !aiThinking &&
     !onlineInputLocked &&
-    (isBossMode || Boolean(state.lockedPieceId));
+    (isBossMode || Boolean(state.lockedPieceId) || noLegalActions);
 
   const handleCopyRoomCode = async () => {
     if (!onlineInfo?.roomCode) return;
@@ -166,7 +169,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/30 active:scale-95 cursor-pointer"
             >
               <SkipForward className="h-3.5 w-3.5" />
-              Завершить ход
+              {noLegalActions ? 'Пропустить ход' : 'Завершить ход'}
             </button>
           )}
         </div>
@@ -220,6 +223,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
             Ожидаем подтверждение хода от Хоста...
           </div>
         )}
+
+        {/* Active v1.2.0 Match Modifiers & Random Event Countdown */}
+        {!isBossMode &&
+          (state.modifiers.twoLives ||
+            state.modifiers.madnessRules ||
+            state.modifiers.randomEvents !== 'off' ||
+            state.fogTurns > 0 ||
+            state.boardSize !== 8) && (
+            <div
+              data-testid="sidebar-modifiers-strip"
+              className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold"
+            >
+              {state.boardSize !== 8 && (
+                <span className="rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-200 ring-1 ring-slate-700">
+                  {state.boardSize}×{state.boardSize}
+                </span>
+              )}
+              {state.modifiers.twoLives && (
+                <span className="rounded-md bg-rose-500/15 px-2 py-0.5 text-rose-200 ring-1 ring-rose-400/35">
+                  ♥ 2 жизни
+                </span>
+              )}
+              {state.modifiers.madnessRules && (
+                <span className="rounded-md bg-red-500/15 px-2 py-0.5 text-red-200 ring-1 ring-red-400/35">
+                  🩸 Маднесс
+                </span>
+              )}
+              {state.modifiers.randomEvents !== 'off' && (
+                <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-amber-200 ring-1 ring-amber-400/35">
+                  ⚡ Событие: {Math.max(1, state.turnsUntilNextEvent)}х
+                </span>
+              )}
+              {state.fogTurns > 0 && (
+                <span className="rounded-md bg-indigo-500/20 px-2 py-0.5 text-indigo-200 ring-1 ring-indigo-400/40">
+                  🌫 Туман ({state.fogTurns}х)
+                </span>
+              )}
+            </div>
+          )}
 
         {/* Sandevistan active status pill */}
         {state.lockedPieceId && (
@@ -369,6 +411,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="relative h-14 w-14 shrink-0">
                 <CharacterIcon
                   type={selectedPiece.type}
+                  unitId={selectedPiece.unitId}
+                  trickyPhase={selectedPiece.trickyPhase}
                   team={selectedPiece.team}
                   showRaidCrown={isBossMode && selectedPiece.type === 'king'}
                 />

@@ -78,10 +78,53 @@ function createHarness(initialTimeMs = Date.UTC(2026, 5, 1, 12, 0, 0), storage?:
   };
 }
 
-describe('playerStats (v1.1.0)', () => {
-  it('exposes APP_VERSION synced with package.json (1.1.0)', () => {
+describe('playerStats (v1.2.0)', () => {
+  it('exposes APP_VERSION synced with package.json (1.2.0)', () => {
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe('1.1.0');
+    expect(APP_VERSION).toBe('1.2.0');
+  });
+
+  it('migrates and preserves v1.1.0 localStorage stats cleanly in v1.2.0', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      PLAYER_STATS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        firstLaunchAt: '2026-12-01T10:00:00.000Z',
+        lastLaunchAt: '2026-12-02T15:00:00.000Z',
+        launchCount: 7,
+        totalPlayTimeSeconds: 1845,
+        totalGames: 12,
+        wins: 8,
+        losses: 2,
+        currentWinStreak: 3,
+        bestWinStreak: 5,
+        modes: {
+          ai: { games: 5, wins: 4, losses: 1 },
+          localPvp: { games: 2, whiteWins: 1, blackWins: 1 },
+          onlineP2p: { games: 2, wins: 1, losses: 1 },
+          bossRaid: { games: 3, wins: 3, losses: 0 },
+        },
+        bosses: {
+          eye_of_cthulhu: { wins: 2, losses: 0, attempts: 2, bestTurns: 6 },
+          wall_of_flesh: { wins: 1, losses: 0, attempts: 1, bestTurns: 7 },
+          sans: { wins: 0, losses: 0, attempts: 0, bestTurns: null },
+        },
+        piecesCaptured: 44,
+        abilitiesUsed: 29,
+        abilityCounts: { sandevistan: 12, heat_vision: 9, silent_slash: 8 },
+        undyingSaves: 4,
+      })
+    );
+
+    const loaded = loadPlayerStats(storage);
+    expect(loaded.hadPersistedRecord).toBe(true);
+    expect(loaded.stats.launchCount).toBe(7);
+    expect(loaded.stats.totalPlayTimeSeconds).toBe(1845);
+    expect(loaded.stats.wins).toBe(8);
+    expect(loaded.stats.bosses.eye_of_cthulhu.bestTurns).toBe(6);
+    expect(loaded.stats.abilityCounts.sandevistan).toBe(12);
+    expect(loaded.stats.undyingSaves).toBe(4);
   });
 
   it('initSession() is strictly idempotent within one page load (StrictMode safe)', () => {

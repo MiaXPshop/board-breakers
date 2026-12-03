@@ -155,9 +155,9 @@ describe('Board Breakers — Crossover Chess Engine', () => {
   it('Darth Vader (Bishop) Force Choke freezes target for 1 enemy turn and then unfreezes', () => {
     const state = createChessGame('chess_pvp', 106);
     const vader = findPiece(state.pieces, (p) => p.team === 'white' && p.type === 'bishop' && p.pos.col === 2);
-    const blackQueen = findPiece(state.pieces, (p) => p.team === 'black' && p.type === 'queen');
+    const blackKnight = findPiece(state.pieces, (p) => p.team === 'black' && p.type === 'knight');
     vader.pos = { row: 4, col: 3 };
-    blackQueen.pos = { row: 2, col: 4 }; // Chebyshev distance 2 <= 3
+    blackKnight.pos = { row: 2, col: 4 }; // Chebyshev distance 2 <= 3
 
     const res = applyGameAction(state, {
       type: 'USE_ABILITY',
@@ -168,12 +168,12 @@ describe('Board Breakers — Crossover Chess Engine', () => {
     expect(res.valid).toBe(true);
     expect(res.state.activeTeam).toBe('black');
 
-    const frozenQueen = findPiece(res.state.pieces, (p) => p.id === blackQueen.id);
-    expect(frozenQueen.frozenTurns).toBe(1);
-    expect(getLegalMoves(res.state, frozenQueen)).toHaveLength(0);
-    expect(getAbilityAvailability(res.state, frozenQueen, 'heat_vision').canUse).toBe(false);
+    const frozenKnight = findPiece(res.state.pieces, (p) => p.id === blackKnight.id);
+    expect(frozenKnight.frozenTurns).toBe(1);
+    expect(getLegalMoves(res.state, frozenKnight)).toHaveLength(0);
+    expect(getAbilityAvailability(res.state, frozenKnight, 'get_over_here').canUse).toBe(false);
 
-    // Black moves a different pawn -> ends black turn -> queen unfreezes!
+    // Black moves a different pawn -> ends black turn -> knight unfreezes!
     const blackPawn = findPiece(res.state.pieces, (p) => p.team === 'black' && p.type === 'pawn' && p.pos.col === 0);
     const res2 = applyGameAction(res.state, {
       type: 'MOVE_PIECE',
@@ -181,8 +181,8 @@ describe('Board Breakers — Crossover Chess Engine', () => {
       to: { row: 2, col: 0 },
     });
     expect(res2.valid).toBe(true);
-    const unfrozenQueen = findPiece(res2.state.pieces, (p) => p.id === blackQueen.id);
-    expect(unfrozenQueen.frozenTurns).toBe(0);
+    const unfrozenKnight = findPiece(res2.state.pieces, (p) => p.id === blackKnight.id);
+    expect(unfrozenKnight.frozenTurns).toBe(0);
   });
 
   it('David Martinez (Pawn) Sandevistan grants 2 consecutive moves in Crossover Chess with neon afterimage events', () => {
@@ -524,14 +524,14 @@ describe('Board Breakers — Boss Raid Engine', () => {
 
   it('Wall of Flesh pushes heroes 1 row down with 20 damage on advance, kills on board edge, and defeats player on row 7', () => {
     const state = createBossGame('wall_of_flesh', 207);
-    const steve = findPiece(state.pieces, (p) => p.type === 'rook');
-    steve.pos = { row: 1, col: 1 }; // directly beneath Wall at row 0
+    const scorpion = findPiece(state.pieces, (p) => p.type === 'knight');
+    scorpion.pos = { row: 1, col: 1 }; // directly beneath Wall at row 0
 
     const events1: GameEvent[] = [];
     advanceWallOfFlesh(state, events1);
     expect(state.boss!.pos.row).toBe(1);
-    expect(steve.hp).toBe(steve.maxHp - 20);
-    expect(steve.pos).toEqual({ row: 2, col: 1 }); // pushed 1 row down!
+    expect(scorpion.hp).toBe(scorpion.maxHp - 20);
+    expect(scorpion.pos).toEqual({ row: 2, col: 1 }); // pushed 1 row down!
 
     // Advance Wall directly to row 7 -> immediate defeat!
     state.boss!.pos.row = 6;

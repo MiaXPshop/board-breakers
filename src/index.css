@@ -1,10 +1,127 @@
 @import "tailwindcss";
 
-@theme {
-  --color-obsidian-950: #060812;
-  --color-obsidian-900: #0c1021;
-  --color-obsidian-800: #141a33;
-  --color-obsidian-700: #1e2749;
+/* ========================================================================== */
+/* Theme Custom Properties (Slate / Rochess default, Cyberpunk Neon, Wood)    */
+/* ========================================================================== */
+
+:root,
+[data-theme="slate"] {
+  --bb-bg: #16181d;
+  --bb-bg-image: none;
+  --bb-card: #22262e;
+  --bb-inset: #1a1d23;
+  --bb-elevated: #2b303a;
+  --bb-border: #323844;
+  --bb-text: #f3f4f6;
+  --bb-muted: #9ca3af;
+  --bb-accent: #3b82f6;
+  --bb-accent-hover: #4a7cff;
+  --bb-accent-soft: rgba(59, 130, 246, 0.16);
+
+  --bb-obsidian-950: #1a1d23;
+  --bb-obsidian-900: #22262e;
+  --bb-obsidian-800: #2b303a;
+  --bb-obsidian-700: #323844;
+
+  --bb-tile-light: #e8edf2;
+  --bb-tile-dark: #5d7a9c;
+  --bb-tile-border: rgba(22, 24, 29, 0.14);
+  --bb-board-border: #384152;
+  --bb-board-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  --bb-rail-color: #9ca3af;
+  --bb-rail-shadow: none;
+  --bb-last-move-from: rgba(59, 130, 246, 0.34);
+  --bb-last-move-to: rgba(59, 130, 246, 0.48);
+  --bb-selected-bg: rgba(59, 130, 246, 0.38);
+  --bb-selected-ring: #3b82f6;
+  --bb-scroll-track: rgba(26, 29, 35, 0.8);
+  --bb-scroll-thumb: rgba(156, 163, 175, 0.35);
+}
+
+[data-theme="neon"] {
+  --bb-bg: #070913;
+  --bb-bg-image:
+    radial-gradient(circle at 18% 12%, rgba(34, 211, 238, 0.12), transparent 36%),
+    radial-gradient(circle at 82% 18%, rgba(244, 63, 142, 0.11), transparent 38%),
+    radial-gradient(circle at 50% 92%, rgba(168, 85, 247, 0.1), transparent 42%);
+  --bb-card: #0c1021;
+  --bb-inset: #060812;
+  --bb-elevated: #141a33;
+  --bb-border: #1e2749;
+  --bb-text: #f1f5f9;
+  --bb-muted: #94a3b8;
+  --bb-accent: #22d3ee;
+  --bb-accent-hover: #06b6d4;
+  --bb-accent-soft: rgba(34, 211, 238, 0.18);
+
+  --bb-obsidian-950: #060812;
+  --bb-obsidian-900: #0c1021;
+  --bb-obsidian-800: #141a33;
+  --bb-obsidian-700: #1e2749;
+
+  --bb-tile-light: #192445;
+  --bb-tile-dark: #10172d;
+  --bb-tile-border: rgba(30, 41, 59, 0.4);
+  --bb-board-border: rgba(34, 211, 238, 0.45);
+  --bb-board-shadow: 0 0 45px rgba(34, 211, 238, 0.18), inset 0 0 25px rgba(15, 23, 42, 0.9);
+  --bb-rail-color: rgba(165, 243, 252, 0.95);
+  --bb-rail-shadow: 0 0 6px rgba(34, 211, 238, 0.45);
+  --bb-last-move-from: rgba(34, 211, 238, 0.24);
+  --bb-last-move-to: rgba(34, 211, 238, 0.36);
+  --bb-selected-bg: rgba(34, 211, 238, 0.26);
+  --bb-selected-ring: #67e8f9;
+  --bb-scroll-track: rgba(15, 23, 42, 0.6);
+  --bb-scroll-thumb: rgba(56, 189, 248, 0.35);
+}
+
+[data-theme="wood"] {
+  --bb-bg: #171412;
+  --bb-bg-image: none;
+  --bb-card: #231f1b;
+  --bb-inset: #1b1815;
+  --bb-elevated: #2e2823;
+  --bb-border: #3b332b;
+  --bb-text: #f5f0e8;
+  --bb-muted: #a89f94;
+  --bb-accent: #d97706;
+  --bb-accent-hover: #f59e0b;
+  --bb-accent-soft: rgba(217, 119, 6, 0.18);
+
+  --bb-obsidian-950: #1b1815;
+  --bb-obsidian-900: #231f1b;
+  --bb-obsidian-800: #2e2823;
+  --bb-obsidian-700: #3b332b;
+
+  --bb-tile-light: #f0d9b5;
+  --bb-tile-dark: #b58863;
+  --bb-tile-border: rgba(59, 43, 27, 0.16);
+  --bb-board-border: #5c4632;
+  --bb-board-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  --bb-rail-color: #c9b9a6;
+  --bb-rail-shadow: none;
+  --bb-last-move-from: rgba(234, 179, 8, 0.38);
+  --bb-last-move-to: rgba(234, 179, 8, 0.54);
+  --bb-selected-bg: rgba(217, 119, 6, 0.42);
+  --bb-selected-ring: #f59e0b;
+  --bb-scroll-track: rgba(27, 24, 21, 0.8);
+  --bb-scroll-thumb: rgba(217, 119, 6, 0.4);
+}
+
+@theme inline {
+  --color-bb-bg: var(--bb-bg);
+  --color-bb-card: var(--bb-card);
+  --color-bb-inset: var(--bb-inset);
+  --color-bb-elevated: var(--bb-elevated);
+  --color-bb-border: var(--bb-border);
+  --color-bb-text: var(--bb-text);
+  --color-bb-muted: var(--bb-muted);
+  --color-bb-accent: var(--bb-accent);
+  --color-bb-accent-hover: var(--bb-accent-hover);
+
+  --color-obsidian-950: var(--bb-obsidian-950);
+  --color-obsidian-900: var(--bb-obsidian-900);
+  --color-obsidian-800: var(--bb-obsidian-800);
+  --color-obsidian-700: var(--bb-obsidian-700);
   --color-neon-cyan: #22d3ee;
   --color-neon-magenta: #f43f8e;
   --color-neon-amber: #fbbf24;
@@ -15,18 +132,17 @@
 
 @layer base {
   html {
-    background-color: #070913;
+    background-color: var(--bb-bg);
+    color: var(--bb-text);
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #070913;
-    background-image:
-      radial-gradient(circle at 18% 12%, rgba(34, 211, 238, 0.12), transparent 36%),
-      radial-gradient(circle at 82% 18%, rgba(244, 63, 142, 0.11), transparent 38%),
-      radial-gradient(circle at 50% 92%, rgba(168, 85, 247, 0.1), transparent 42%);
+    background-color: var(--bb-bg);
+    background-image: var(--bb-bg-image);
+    color: var(--bb-text);
     min-height: 100vh;
     min-height: 100dvh;
     overflow-x: hidden;
@@ -39,6 +155,91 @@
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+/* Theme-aware primary CTA, cards & board helpers */
+.bb-btn-primary {
+  background-color: var(--bb-accent);
+  color: #ffffff;
+}
+.bb-btn-primary:hover {
+  background-color: var(--bb-accent-hover);
+}
+[data-theme="neon"] .bb-btn-primary {
+  background-image: linear-gradient(to right, #06b6d4, #2563eb);
+  box-shadow: 0 0 24px rgba(34, 211, 238, 0.3);
+}
+
+.bb-hero-title {
+  color: var(--bb-text);
+}
+[data-theme="neon"] .bb-hero-title {
+  background-image: linear-gradient(to right, #67e8f9, #ffffff, #e879f9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 28px rgba(34, 211, 238, 0.3));
+}
+
+.bb-board-frame {
+  border-color: var(--bb-board-border);
+  box-shadow: var(--bb-board-shadow);
+  background-color: var(--bb-inset);
+}
+
+.bb-tile-light {
+  background-color: var(--bb-tile-light);
+  border-color: var(--bb-tile-border);
+}
+
+.bb-tile-dark {
+  background-color: var(--bb-tile-dark);
+  border-color: var(--bb-tile-border);
+}
+
+.bb-coord-label {
+  color: var(--bb-rail-color);
+  text-shadow: var(--bb-rail-shadow);
+}
+
+.bb-mode-card {
+  border-color: var(--bb-border);
+  background-color: var(--bb-card);
+}
+.bb-mode-card:hover {
+  border-color: var(--bb-accent);
+}
+[data-theme="neon"] .bb-mode-card {
+  background-image: linear-gradient(to bottom right, rgba(20, 26, 51, 0.85), var(--bb-card), var(--bb-inset));
+}
+
+/* Smooth GPU piece layer transitions (Chessground-inspired) */
+.bb-piece-glide {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.bb-piece-no-glide {
+  transition: none !important;
+}
+
+@keyframes teleport-pop {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.35;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-teleport-pop {
+  animation: teleport-pop 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Safe-area & app-ready layout utilities */
@@ -87,7 +288,7 @@
   }
 }
 
-/* Neon telegraph pulsing stripes */
+/* Telegraph pulsing stripes */
 .telegraph-hazard {
   background-image: repeating-linear-gradient(
     -45deg,
@@ -234,13 +435,13 @@
   width: 6px;
 }
 .arcade-scroll::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
+  background: var(--bb-scroll-track);
   border-radius: 999px;
 }
 .arcade-scroll::-webkit-scrollbar-thumb {
-  background: rgba(56, 189, 248, 0.35);
+  background: var(--bb-scroll-thumb);
   border-radius: 999px;
 }
 .arcade-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.65);
+  background: var(--bb-accent);
 }

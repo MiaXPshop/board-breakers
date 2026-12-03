@@ -1,9 +1,9 @@
 import {
   ALL_EIGHT_DIRS,
-  BOARD_SIZE,
   addLog,
   chebyshevDist,
   formatCoord,
+  getBoardSize,
   getMinionAt,
   getObstacleAt,
   getPieceAt,
@@ -15,12 +15,23 @@ import {
 } from './board';
 import {
   AbilityDefinition,
-  CHARACTER_CATALOG,
   getAbilityCooldown,
   getAbilityDef,
+  getPieceDef,
   getPrimaryActiveAbility,
 } from './characters';
-import { damageBoss, damageMinion, eliminateChessPiece } from './combat';
+import {
+  damageBoss,
+  damageMinion,
+  eliminateChessPiece,
+  isImmuneToKnockback,
+  tryBlockControlWithKrypton,
+} from './combat';
+import {
+  madnessAbilityExecutor,
+  madnessAbilityTargetProvider,
+} from './factions/madnessLogic';
+import { tf2AbilityExecutor, tf2AbilityTargetProvider } from './factions/tf2Logic';
 import { getLegalMoves } from './moves';
 import { AbilityId, GameEvent, GameState, Piece, Pos } from './types';
 
@@ -30,7 +41,11 @@ export interface AbilityAvailability {
   reason?: string;
   targets: Pos[];
   isSelfCast: boolean;
+  twoStepTarget?: boolean;
 }
+
+const factionTargetProviders = [tf2AbilityTargetProvider, madnessAbilityTargetProvider];
+const factionExecutors = [tf2AbilityExecutor, madnessAbilityExecutor];
 
 /**
  * Returns whether the piece can activate the specified ability right now, and all valid target cells.
@@ -40,9 +55,10 @@ export function getAbilityAvailability(
   piece: Piece,
   abilityId?: AbilityId
 ): AbilityAvailability {
+  const def = getPieceDef(piece);
   const resolvedDef: AbilityDefinition | undefined = abilityId
-    ? getAbilityDef(piece.type, abilityId)
-    : getPrimaryActiveAbility(piece.type) ?? CHARACTER_CATALOG[piece.type].abilities[0];
+    ? getAbilityDef(piece, abilityId)
+    : getPrimaryActiveAbility(piece) ?? def.abilities[0];
 
   if (!resolvedDef) {
     return {
@@ -55,12 +71,18 @@ export function getAbilityAvailability(
   }
 
   if (resolvedDef.type === 'passive') {
+    const cdText =
+      resolvedDef.id === 'kryptonian_resilience' && (piece.kryptonPassiveCd ?? 0) > 0
+        ? `Перезарядка: ещё ${piece.kryptonPassiveCd} ход(а)`
+        : resolvedDef.id === 'sith_armor' && (piece.sithArmorCd ?? 0) > 0
+          ? `Перезарядка: ещё ${piece.sithArmorCd} ход(а)`
+          : piece.passiveUsed && (resolvedDef.id === 'undying' || resolvedDef.id === 'mc_salvation')
+            ? 'Пассивка уже использована в этом бою'
+            : 'Пассивная способность — срабатывает автоматически';
     return {
       abilityId: resolvedDef.id,
       canUse: false,
-      reason: piece.passiveUsed
-        ? 'Пассивка уже использована в этом бою'
-        : 'Пассивная способность — срабатывает автоматически',
+      reason: cdText,
       targets: [],
       isSelfCast: false,
     };
@@ -74,14 +96,20 @@ export function getAbilityAvailability(
   if (piece.team !== state.activeTeam) {
     return { abilityId: resolvedDef.id, canUse: false, reason: 'Сейчас ход другой стороны', targets: [], isSelfCast };
   }
-  if (piece.frozenTurns > 0) {
-    return { abilityId: resolvedDef.id, canUse: false, reason: 'Фигура заморожена Силой!', targets: [], isSelfCast };
+  if (piece.frozenTurns > 0 || (piece.stunnedTurns ?? 0) > 0) {
+    return { abilityId: resolvedDef.id, canUse: false, reason: 'Фигура обездвижена!', targets: [], isSelfCast };
+  }
+  if ((piece.reloadTurns ?? 0) > 0) {
+    return { abilityId: resolvedDef.id, canUse: false, reason: 'Перезарядка снайпера (1 ход)', targets: [], isSelfCast };
+  }
+  if (piece.webbedStage === 1) {
+    return { abilityId: resolvedDef.id, canUse: false, reason: 'Фигура застряла в паутине!', targets: [], isSelfCast };
   }
   if (state.lockedPieceId && state.lockedPieceId !== piece.id) {
     return {
       abilityId: resolvedDef.id,
       canUse: false,
-      reason: 'Завершите серию Сандевистана Дэвида',
+      reason: 'Завершите серию ускоренных действий',
       targets: [],
       isSelfCast,
     };
@@ -90,7 +118,7 @@ export function getAbilityAvailability(
     return {
       abilityId: resolvedDef.id,
       canUse: false,
-      reason: 'Сандевистан уже активен!',
+      reason: 'Серия ускорения уже активна!',
       targets: [],
       isSelfCast: true,
     };
@@ -147,6 +175,43 @@ export function getAbilityAvailability(
     };
   }
 
+  // Self-cast: Steve TNT Blast (valid if any enemy, enemy obstacle/turret, boss, or minion within radius 1)
+  if (resolvedDef.id === 'tnt_blast') {
+    const hasBlastTarget = computeTntAffectedCells(state, piece).length > 0;
+    if (!hasBlastTarget) {
+      return {
+        abilityId: resolvedDef.id,
+        canUse: false,
+        reason: 'Рядом нет врагов или препятствий для подрыва ТНТ',
+        targets: [],
+        isSelfCast: true,
+      };
+    }
+    return {
+      abilityId: resolvedDef.id,
+      canUse: true,
+      targets: [{ ...piece.pos }],
+      isSelfCast: true,
+    };
+  }
+
+  // Check registered faction ability target providers (TF2 / Madness)
+  for (const provider of factionTargetProviders) {
+    const res = provider(state, piece, resolvedDef);
+    if (res.handled) {
+      const targets = res.targets ?? [];
+      const canUse = res.canUse ?? (isSelfCast ? true : targets.length > 0);
+      return {
+        abilityId: resolvedDef.id,
+        canUse,
+        reason: canUse ? undefined : (res.reason ?? 'Нет подходящих целей в радиусе действия'),
+        targets,
+        isSelfCast,
+        twoStepTarget: resolvedDef.twoStepTarget,
+      };
+    }
+  }
+
   const targets = computeAbilityTargets(state, piece, resolvedDef);
   if (targets.length === 0) {
     return {
@@ -163,11 +228,37 @@ export function getAbilityAvailability(
     canUse: true,
     targets,
     isSelfCast: false,
+    twoStepTarget: resolvedDef.twoStepTarget,
   };
 }
 
+function computeTntAffectedCells(state: GameState, piece: Piece): Pos[] {
+  const boardSize = getBoardSize(state);
+  const isBossMode = state.mode === 'boss_raid';
+  const hitCells: Pos[] = [];
+
+  for (const dir of ALL_EIGHT_DIRS) {
+    const p = { row: piece.pos.row + dir.row, col: piece.pos.col + dir.col };
+    if (!inBounds(p, boardSize)) continue;
+
+    if (getObstacleAt(state, p)) {
+      hitCells.push(p);
+      continue;
+    }
+    if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p))) {
+      hitCells.push(p);
+      continue;
+    }
+    const occ = getPieceAt(state, p);
+    if (occ && occ.team !== piece.team) {
+      hitCells.push(p);
+    }
+  }
+  return hitCells;
+}
+
 /**
- * Computes valid target squares for targeted active abilities.
+ * Computes valid target squares for targeted Crossover active abilities.
  */
 export function computeAbilityTargets(
   state: GameState,
@@ -175,15 +266,18 @@ export function computeAbilityTargets(
   abilityDef: AbilityDefinition
 ): Pos[] {
   const isBossMode = state.mode === 'boss_raid';
+  const boardSize = getBoardSize(state);
   const targets: Pos[] = [];
 
   switch (abilityDef.id) {
-    case 'heat_vision': {
-      // Superman: straight line (8 directions) up to range 3, blocked by first obstacle/ally
+    case 'heat_vision':
+    case 'saber_throw':
+    case 'arm_cannon': {
+      // Straight line (8 directions) up to abilityDef.range, blocked by first obstacle/ally
       for (const dir of ALL_EIGHT_DIRS) {
         for (let step = 1; step <= abilityDef.range; step++) {
           const p = { row: piece.pos.row + dir.row * step, col: piece.pos.col + dir.col * step };
-          if (!inBounds(p)) break;
+          if (!inBounds(p, boardSize)) break;
           if (getObstacleAt(state, p)) break;
 
           if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p))) {
@@ -203,10 +297,33 @@ export function computeAbilityTargets(
       break;
     }
 
+    case 'frost_breath': {
+      // Superman Frost Breath: any enemy (or boss/minion) within Chebyshev radius 2
+      for (let r = 0; r < boardSize; r++) {
+        for (let c = 0; c < boardSize; c++) {
+          const p = { row: r, col: c };
+          if (samePos(p, piece.pos)) continue;
+          if (chebyshevDist(piece.pos, p) > abilityDef.range) continue;
+
+          if (isBossMode) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+              targets.push(p);
+            }
+          } else {
+            const occ = getPieceAt(state, p);
+            if (occ && occ.team !== piece.team) {
+              targets.push(p);
+            }
+          }
+        }
+      }
+      break;
+    }
+
     case 'shadow_step': {
       // Michael Myers: teleport to ANY free cell within Chebyshev radius <= 2, ignoring pieces & obsidian
-      for (let r = 0; r < BOARD_SIZE; r++) {
-        for (let c = 0; c < BOARD_SIZE; c++) {
+      for (let r = 0; r < boardSize; r++) {
+        for (let c = 0; c < boardSize; c++) {
           const p = { row: r, col: c };
           if (samePos(p, piece.pos)) continue;
           if (chebyshevDist(piece.pos, p) <= abilityDef.range && isCellFree(state, p)) {
@@ -217,11 +334,37 @@ export function computeAbilityTargets(
       break;
     }
 
+    case 'fire_teleport': {
+      // Scorpion Fire Teleport: any free cell within Chebyshev radius 3 that is ADJACENT to an enemy/boss/minion
+      for (let r = 0; r < boardSize; r++) {
+        for (let c = 0; c < boardSize; c++) {
+          const p = { row: r, col: c };
+          if (samePos(p, piece.pos)) continue;
+          if (chebyshevDist(piece.pos, p) > abilityDef.range) continue;
+          if (!isCellFree(state, p)) continue;
+
+          const nearHostile = ALL_EIGHT_DIRS.some((d) => {
+            const adj = { row: p.row + d.row, col: p.col + d.col };
+            if (!inBounds(adj, boardSize)) return false;
+            if (isBossMode) {
+              return isBossAt(state.boss, adj) || Boolean(getMinionAt(state, adj));
+            }
+            const occ = getPieceAt(state, adj);
+            return Boolean(occ && occ.team !== piece.team);
+          });
+
+          if (nearHostile) {
+            targets.push(p);
+          }
+        }
+      }
+      break;
+    }
+
     case 'silent_slash': {
-      // Michael Myers: strike any adjacent enemy (Chebyshev <= 1) WITHOUT moving onto its tile
       for (const dir of ALL_EIGHT_DIRS) {
         const p = { row: piece.pos.row + dir.row, col: piece.pos.col + dir.col };
-        if (!inBounds(p)) continue;
+        if (!inBounds(p, boardSize)) continue;
 
         if (isBossMode) {
           if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
@@ -238,13 +381,10 @@ export function computeAbilityTargets(
     }
 
     case 'get_over_here': {
-      // Scorpion: straight line (8 directions) up to range 3.
-      // - In Crossover Chess: DO NOT highlight adjacent enemies (step === 1) so ability isn't wasted!
-      // - In Boss Raid: step === 1 IS valid against Boss/Minion for 18 point-blank damage.
       for (const dir of ALL_EIGHT_DIRS) {
         for (let step = 1; step <= abilityDef.range; step++) {
           const p = { row: piece.pos.row + dir.row * step, col: piece.pos.col + dir.col * step };
-          if (!inBounds(p)) break;
+          if (!inBounds(p, boardSize)) break;
           if (getObstacleAt(state, p)) break;
 
           if (isBossMode) {
@@ -269,9 +409,8 @@ export function computeAbilityTargets(
     }
 
     case 'obsidian_block': {
-      // Steve: any free square within Chebyshev radius 2
-      for (let r = 0; r < BOARD_SIZE; r++) {
-        for (let c = 0; c < BOARD_SIZE; c++) {
+      for (let r = 0; r < boardSize; r++) {
+        for (let c = 0; c < boardSize; c++) {
           const p = { row: r, col: c };
           if (samePos(p, piece.pos)) continue;
           if (chebyshevDist(piece.pos, p) <= abilityDef.range && isCellFree(state, p)) {
@@ -283,9 +422,8 @@ export function computeAbilityTargets(
     }
 
     case 'force_choke': {
-      // Darth Vader: any enemy piece (Chess) or Boss/Minion cell (Boss Raid) within Chebyshev radius 3
-      for (let r = 0; r < BOARD_SIZE; r++) {
-        for (let c = 0; c < BOARD_SIZE; c++) {
+      for (let r = 0; r < boardSize; r++) {
+        for (let c = 0; c < boardSize; c++) {
           const p = { row: r, col: c };
           if (samePos(p, piece.pos)) continue;
           if (chebyshevDist(piece.pos, p) > abilityDef.range) continue;
@@ -314,16 +452,16 @@ export function computeAbilityTargets(
 
 /**
  * Executes a validated active ability on the cloned state, pushing VFX/SFX/damage events.
- * Returns `{ consumedTurnAction }` (false for David's Sandevistan activation since it grants 2 actions!).
  */
 export function executeAbilityOnState(
   state: GameState,
   piece: Piece,
   abilityId: AbilityId,
   targetPos: Pos | undefined,
-  events: GameEvent[]
+  events: GameEvent[],
+  secondaryTarget?: Pos
 ): { ok: boolean; consumedTurnAction: boolean } {
-  const abilityDef = getAbilityDef(piece.type, abilityId);
+  const abilityDef = getAbilityDef(piece, abilityId);
   if (!abilityDef || abilityDef.type !== 'active') {
     return { ok: false, consumedTurnAction: false };
   }
@@ -332,6 +470,17 @@ export function executeAbilityOnState(
   if (!availability.canUse) {
     return { ok: false, consumedTurnAction: false };
   }
+
+  // Delegate to TF2 / Madness faction executors if registered
+  for (const executor of factionExecutors) {
+    const res = executor(state, piece, abilityDef, targetPos, secondaryTarget, events);
+    if (res.handled) {
+      return { ok: res.ok, consumedTurnAction: res.consumedTurnAction };
+    }
+  }
+
+  const isBossMode = state.mode === 'boss_raid';
+  const boardSize = getBoardSize(state);
 
   // Self-cast: David Martinez Sandevistan
   if (abilityDef.id === 'sandevistan') {
@@ -348,10 +497,55 @@ export function executeAbilityOnState(
     );
     addLog(
       state,
-      'Дэвид Мартинес активирует Сандевистан! Доступно 2 действия подряд с неоновым ускорением.',
+      'Дэвид Мартинес активирует Сандевистан! Доступно 2 действия подряд с ускорением.',
       'ability'
     );
     return { ok: true, consumedTurnAction: false };
+  }
+
+  // Self-cast: Steve TNT Blast
+  if (abilityDef.id === 'tnt_blast') {
+    piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
+    state.stats.abilitiesUsed += 1;
+
+    events.push(
+      { type: 'vfx_burst', kind: 'phase2', pos: { ...piece.pos } },
+      { type: 'floating_text', pos: { ...piece.pos }, text: 'ТНТ ВЗРЫВ!', color: 'red' },
+      { type: 'sound', sfx: 'bossRoar' }
+    );
+
+    let hitBossOnce = false;
+    for (const dir of ALL_EIGHT_DIRS) {
+      if (state.winner) break;
+      const p = { row: piece.pos.row + dir.row, col: piece.pos.col + dir.col };
+      if (!inBounds(p, boardSize)) continue;
+
+      const obs = getObstacleAt(state, p);
+      if (obs) {
+        state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+        events.push({ type: 'vfx_burst', kind: 'hit', pos: p });
+      }
+
+      if (isBossMode) {
+        const minion = getMinionAt(state, p);
+        if (minion) {
+          damageMinion(state, minion, abilityDef.bossDamage, 'Взрыв ТНТ Стива', events);
+        } else if (!hitBossOnce && isBossAt(state.boss, p)) {
+          hitBossOnce = true;
+          damageBoss(state, abilityDef.bossDamage, p, 'Взрыв ТНТ Стива', events);
+        }
+      } else {
+        const victim = getPieceAt(state, p);
+        if (victim && victim.team !== piece.team) {
+          eliminateChessPiece(state, victim, piece, events, 'Взрыв ТНТ', {
+            isExplosion: true,
+            isIndirect: true,
+          });
+        }
+      }
+    }
+    addLog(state, `Стив подорвал ТНТ вокруг ${formatCoord(piece.pos, boardSize)}!`, 'ability');
+    return { ok: true, consumedTurnAction: true };
   }
 
   if (!targetPos || !availability.targets.some((t) => samePos(t, targetPos))) {
@@ -360,21 +554,41 @@ export function executeAbilityOnState(
 
   piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
   state.stats.abilitiesUsed += 1;
-  const isBossMode = state.mode === 'boss_raid';
 
   switch (abilityDef.id) {
-    case 'heat_vision': {
+    case 'heat_vision':
+    case 'saber_throw':
+    case 'arm_cannon': {
+      const beamKind =
+        abilityDef.id === 'saber_throw'
+          ? 'silent_slash'
+          : abilityDef.id === 'arm_cannon'
+            ? 'wall_laser'
+            : 'laser';
+      const label =
+        abilityDef.id === 'saber_throw'
+          ? 'Бросок меча'
+          : abilityDef.id === 'arm_cannon'
+            ? 'Выстрел из пушки'
+            : 'Лазер из глаз';
+      const floatText =
+        abilityDef.id === 'saber_throw'
+          ? 'СВЕТОВОЙ МЕЧ!'
+          : abilityDef.id === 'arm_cannon'
+            ? 'ВЫСТРЕЛ!'
+            : 'ЛАЗЕР!';
+
       events.push(
-        { type: 'vfx_beam', kind: 'laser', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'laser' }
+        { type: 'vfx_beam', kind: beamKind, from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: abilityDef.id === 'saber_throw' ? 'silentSlash' : 'laser' }
       );
 
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
         if (minion) {
-          damageMinion(state, minion, abilityDef.bossDamage, 'Лазер Супермена', events);
+          damageMinion(state, minion, abilityDef.bossDamage, label, events);
         } else if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, abilityDef.bossDamage, targetPos, 'Лазер Супермена', events);
+          damageBoss(state, abilityDef.bossDamage, targetPos, label, events);
         }
       } else {
         const victim = getPieceAt(state, targetPos);
@@ -382,10 +596,43 @@ export function executeAbilityOnState(
           events.push({
             type: 'floating_text',
             pos: { ...targetPos },
-            text: 'ЛАЗЕР!',
-            color: 'red',
+            text: floatText,
+            color: abilityDef.id === 'arm_cannon' ? 'cyan' : 'red',
           });
-          eliminateChessPiece(state, victim, piece, events, 'Лазер из глаз');
+          eliminateChessPiece(state, victim, piece, events, label);
+        }
+      }
+      return { ok: true, consumedTurnAction: true };
+    }
+
+    case 'frost_breath': {
+      events.push(
+        { type: 'vfx_beam', kind: 'gaster', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'freeze', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'choke' }
+      );
+
+      if (isBossMode) {
+        const minion = getMinionAt(state, targetPos);
+        if (minion) {
+          const killed = damageMinion(state, minion, abilityDef.bossDamage, 'Ледяное дыхание', events);
+          if (!killed) {
+            minion.frozenTurns = 1;
+            events.push({ type: 'floating_text', pos: { ...targetPos }, text: 'ЗАМОРОЖЕН!', color: 'cyan' });
+          }
+        } else if (isBossAt(state.boss, targetPos)) {
+          damageBoss(state, abilityDef.bossDamage, targetPos, 'Ледяное дыхание Супермена', events);
+        }
+      } else {
+        const victim = getPieceAt(state, targetPos);
+        if (victim && !tryBlockControlWithKrypton(state, victim, events)) {
+          victim.frozenTurns = 1;
+          events.push({ type: 'floating_text', pos: { ...targetPos }, text: 'ЛЁД!', color: 'cyan' });
+          addLog(
+            state,
+            `Супермен заморозил ${getPieceDef(victim).name} Ледяным дыханием на 1 ход!`,
+            'ability'
+          );
         }
       }
       return { ok: true, consumedTurnAction: true };
@@ -395,18 +642,41 @@ export function executeAbilityOnState(
       const from = { ...piece.pos };
       piece.pos = { ...targetPos };
       piece.hasMoved = true;
+      state.lastMove = { from, to: { ...targetPos }, kind: 'teleport', pieceId: piece.id };
 
       events.push(
         { type: 'vfx_burst', kind: 'shadow_step', pos: from },
         { type: 'vfx_beam', kind: 'shadow_step', from, to: { ...targetPos } },
         { type: 'vfx_burst', kind: 'shadow_step', pos: { ...targetPos } },
-        { type: 'move', pieceId: piece.id, from, to: { ...targetPos } },
+        { type: 'move', pieceId: piece.id, from, to: { ...targetPos }, teleport: true },
         { type: 'floating_text', pos: { ...targetPos }, text: 'ШАГ ИЗ ТЕНИ', color: 'violet' },
         { type: 'sound', sfx: 'shadowStep' }
       );
       addLog(
         state,
-        `Майкл Майерс телепортировался «Шагом из тени»: ${formatCoord(from)} → ${formatCoord(targetPos)}!`,
+        `Майкл Майерс телепортировался «Шагом из тени»: ${formatCoord(from, boardSize)} → ${formatCoord(targetPos, boardSize)}!`,
+        'ability'
+      );
+      return { ok: true, consumedTurnAction: true };
+    }
+
+    case 'fire_teleport': {
+      const from = { ...piece.pos };
+      piece.pos = { ...targetPos };
+      piece.hasMoved = true;
+      state.lastMove = { from, to: { ...targetPos }, kind: 'teleport', pieceId: piece.id };
+
+      events.push(
+        { type: 'vfx_burst', kind: 'hit', pos: from },
+        { type: 'vfx_beam', kind: 'wall_laser', from, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'revive', pos: { ...targetPos } },
+        { type: 'move', pieceId: piece.id, from, to: { ...targetPos }, teleport: true },
+        { type: 'floating_text', pos: { ...targetPos }, text: 'ОГНЕННЫЙ ТЕЛЕПОРТ!', color: 'amber' },
+        { type: 'sound', sfx: 'shadowStep' }
+      );
+      addLog(
+        state,
+        `Скорпион совершил Огненный телепорт: ${formatCoord(from, boardSize)} → ${formatCoord(targetPos, boardSize)}!`,
         'ability'
       );
       return { ok: true, consumedTurnAction: true };
@@ -427,7 +697,6 @@ export function executeAbilityOnState(
           damageBoss(state, abilityDef.bossDamage, targetPos, 'Тихий удар Майерса', events);
         }
 
-        // Heal Michael Myers by +10 HP (capped at maxHp)
         const healCap = abilityDef.raidHeal ?? 10;
         const healed = Math.min(healCap, piece.maxHp - piece.hp);
         if (healed > 0) {
@@ -485,7 +754,7 @@ export function executeAbilityOnState(
             minion.pos = pullDest;
             addLog(
               state,
-              `Скорпион притянул ${minion.name} на клетку ${formatCoord(pullDest)}!`,
+              `Скорпион притянул ${minion.name} на клетку ${formatCoord(pullDest, boardSize)}!`,
               'ability'
             );
           }
@@ -497,14 +766,26 @@ export function executeAbilityOnState(
       } else {
         const victim = getPieceAt(state, targetPos);
         if (victim && dist >= 2 && isCellFree(state, pullDest)) {
-          const fromStr = formatCoord(victim.pos);
-          victim.pos = pullDest;
-          victim.hasMoved = true;
-          addLog(
-            state,
-            `Скорпион притянул ${CHARACTER_CATALOG[victim.type].name} с ${fromStr} на ${formatCoord(pullDest)}!`,
-            'ability'
-          );
+          if (isImmuneToKnockback(victim)) {
+            events.push({
+              type: 'floating_text',
+              pos: { ...victim.pos },
+              text: 'АЛМАЗНАЯ БРОНЯ!',
+              color: 'cyan',
+            });
+            addLog(state, 'Алмазная броня Стива не дала Скорпиону притянуть его гарпуном!', 'ability');
+          } else {
+            const fromStr = formatCoord(victim.pos, boardSize);
+            const oldPos = { ...victim.pos };
+            victim.pos = pullDest;
+            victim.hasMoved = true;
+            state.lastMove = { from: oldPos, to: pullDest, kind: 'move', pieceId: victim.id };
+            addLog(
+              state,
+              `Скорпион притянул ${getPieceDef(victim).name} с ${fromStr} на ${formatCoord(pullDest, boardSize)}!`,
+              'ability'
+            );
+          }
         }
       }
       return { ok: true, consumedTurnAction: true };
@@ -516,6 +797,7 @@ export function executeAbilityOnState(
         pos: { ...targetPos },
         owner: piece.team,
         turnsRemaining: 2,
+        kind: 'obsidian',
       });
 
       events.push(
@@ -525,7 +807,7 @@ export function executeAbilityOnState(
       );
       addLog(
         state,
-        `Стив установил Блок обсидиана на ${formatCoord(targetPos)} (на 2 хода).`,
+        `Стив установил Блок обсидиана на ${formatCoord(targetPos, boardSize)} (на 2 хода).`,
         'ability'
       );
       return { ok: true, consumedTurnAction: true };
@@ -566,18 +848,20 @@ export function executeAbilityOnState(
       } else {
         const victim = getPieceAt(state, targetPos);
         if (victim) {
-          victim.frozenTurns = 1;
-          events.push({
-            type: 'floating_text',
-            pos: { ...targetPos },
-            text: 'ЗАМОРОЖЕН!',
-            color: 'violet',
-          });
-          addLog(
-            state,
-            `Дарт Вейдер заморозил ${CHARACTER_CATALOG[victim.type].name} на ${formatCoord(targetPos)} на 1 ход!`,
-            'ability'
-          );
+          if (!tryBlockControlWithKrypton(state, victim, events)) {
+            victim.frozenTurns = 1;
+            events.push({
+              type: 'floating_text',
+              pos: { ...targetPos },
+              text: 'ЗАМОРОЖЕН!',
+              color: 'violet',
+            });
+            addLog(
+              state,
+              `Дарт Вейдер заморозил ${getPieceDef(victim).name} на ${formatCoord(targetPos, boardSize)} на 1 ход!`,
+              'ability'
+            );
+          }
         }
       }
       return { ok: true, consumedTurnAction: true };

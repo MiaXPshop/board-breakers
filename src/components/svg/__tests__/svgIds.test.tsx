@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { ALL_UNIT_IDS } from '../../../engine/factions';
 import { BossId, PieceType } from '../../../engine/types';
 import { VfxOverlay } from '../../VfxOverlay';
 import { BossSprite, GasterBlasterIcon } from '../BossIcons';
@@ -115,5 +116,24 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
     expect(duplicates).toEqual([]);
     expect(unresolvedRefs).toEqual([]);
     expect(ids).not.toContain('vfx-glow');
+  });
+
+  it('generates unique <defs> IDs across ALL Crossover, TF2 and Madness Combat unit SVGs (both teams & Tricky phases)', () => {
+    const markup = renderToStaticMarkup(
+      <div>
+        {ALL_UNIT_IDS.map((unitId) => (
+          <React.Fragment key={unitId}>
+            <CharacterIcon type="pawn" unitId={unitId} team="white" trickyPhase="clown" />
+            <CharacterIcon type="pawn" unitId={unitId} team="black" trickyPhase="demon" />
+          </React.Fragment>
+        ))}
+      </div>
+    );
+
+    const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
+    expect(ids.length).toBe(ALL_UNIT_IDS.length * 2 * 2);
+    expect(refs.length).toBe(ALL_UNIT_IDS.length * 2 * 2);
+    expect(duplicates).toEqual([]);
+    expect(unresolvedRefs).toEqual([]);
   });
 });

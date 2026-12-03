@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BOSS_CATALOG, CHARACTER_CATALOG } from '../engine/characters';
+import { BOSS_CATALOG } from '../engine/characters';
+import { UNIT_CATALOG } from '../engine/factions';
 import { AbilityId, BossId } from '../engine/types';
 import { hapticFeedback, useBackHandler } from '../platform/device';
 import {
@@ -39,7 +40,7 @@ const BOSS_ORDER: readonly BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'
 
 function buildAbilityNameMap(): Record<AbilityId, string> {
   const map = {} as Record<AbilityId, string>;
-  for (const def of Object.values(CHARACTER_CATALOG)) {
+  for (const def of Object.values(UNIT_CATALOG)) {
     for (const ab of def.abilities) {
       map[ab.id] = ab.name;
     }

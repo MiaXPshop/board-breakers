@@ -1,25 +1,74 @@
 import {
   addLog,
+  chebyshevDist,
   findMyersEscapeSquare,
   formatCoord,
+  getBoardSize,
   isBossAt,
   isCellFree,
   nextRandom,
+  nextUid,
   samePos,
 } from './board';
-import { CHARACTER_CATALOG } from './characters';
-import { GameEvent, GameState, Minion, Piece, Pos } from './types';
+import { getPieceDef } from './characters';
+import {
+  createUnitPiece,
+  defaultUnitIdForPieceType,
+  isKingUnit,
+  resolvePieceUnitId,
+} from './factions';
+import { GameEvent, GameState, Minion, Piece, Pos, Team } from './types';
+
+export function isImmuneToKnockback(piece: Piece): boolean {
+  return resolvePieceUnitId(piece) === 'steve';
+}
+
+export function isImmuneToIndirectExplosion(piece: Piece): boolean {
+  return resolvePieceUnitId(piece) === 'steve';
+}
+
+export function isImmuneToSlowAndTraps(piece: Piece): boolean {
+  return resolvePieceUnitId(piece) === 'david';
+}
 
 /**
- * Triggers Michael Myers' "Undying" passive if available.
- * Returns true if Myers survived and teleported; false if he dies.
+ * Superman's "Kryptonian Resilience" passive: blocks freeze/stun once every 4 turns.
+ */
+export function tryBlockControlWithKrypton(
+  state: GameState,
+  target: Piece,
+  events: GameEvent[]
+): boolean {
+  if (resolvePieceUnitId(target) !== 'superman') return false;
+  if ((target.kryptonPassiveCd ?? 0) > 0) return false;
+
+  // Add +1 when triggered on opponent's chess turn because finishChessTurn immediately ticks nextTeam CDs
+  target.kryptonPassiveCd =
+    state.mode !== 'boss_raid' && target.team !== state.activeTeam ? 5 : 4;
+  events.push(
+    { type: 'vfx_burst', kind: 'revive', pos: { ...target.pos } },
+    { type: 'floating_text', pos: { ...target.pos }, text: 'СТОЙКОСТЬ!', color: 'cyan' },
+    { type: 'sound', sfx: 'obsidian' }
+  );
+  addLog(
+    state,
+    'Криптонская стойкость Супермена заблокировала эффект контроля (КД: 4 хода)!',
+    'ability'
+  );
+  return true;
+}
+
+/**
+ * Triggers Michael Myers' "Undying" or Jebus' "Salvation" passive if available.
+ * Returns true if the King survived and teleported; false if he dies.
  */
 export function tryTriggerMyersUndying(
   state: GameState,
   piece: Piece,
   events: GameEvent[]
 ): boolean {
-  if (piece.type !== 'king' || piece.passiveUsed) {
+  const unitId = resolvePieceUnitId(piece);
+  if ((unitId !== 'myers' && unitId !== 'mc_jebus') || piece.passiveUsed) {
     return false;
   }
 
@@ -35,68 +84,408 @@ export function tryTriggerMyersUndying(
     piece.hp = 15;
   }
 
+  const label = unitId === 'mc_jebus' ? 'СПАСЕНИЕ!' : 'НЕУБИВАЕМЫЙ!';
+  const def = getPieceDef(piece);
+
   events.push(
     { type: 'vfx_burst', kind: 'revive', pos: oldPos },
     { type: 'vfx_burst', kind: 'revive', pos: escapePos },
-    { type: 'floating_text', pos: escapePos, text: 'НЕУБИВАЕМЫЙ!', color: 'amber' },
+    { type: 'floating_text', pos: escapePos, text: label, color: 'amber' },
     { type: 'sound', sfx: 'revive' }
   );
 
   addLog(
     state,
-    `Майкл Майерс пережил смертельный удар и телепортировался на ${formatCoord(escapePos)}!`,
+    `${def.name} пережил смертельный удар и телепортировался на ${formatCoord(escapePos, getBoardSize(state))}!`,
     'ability'
   );
 
   return true;
 }
 
+export interface EliminateOptions {
+  isExplosion?: boolean;
+  isIndirect?: boolean;
+  attackerOrigin?: Pos;
+  allowTwoLivesBounce?: boolean;
+}
+
 /**
- * Destroys a piece in Crossover Chess (checks Michael Myers passive first).
- * Returns true if the piece was actually eliminated, false if Myers revived & escaped.
+ * Destroys (or damages in 2-Lives mode) a piece in Chess modes.
+ * Returns true if the piece was actually eliminated from the board, false if it survived.
  */
 export function eliminateChessPiece(
   state: GameState,
   victim: Piece,
-  attacker: Piece,
+  attacker: Piece | null,
   events: GameEvent[],
-  sourceLabel?: string
+  sourceLabel?: string,
+  options: EliminateOptions = {}
 ): boolean {
+  const victimUnit = resolvePieceUnitId(victim);
+  const attackerUnit = attacker ? resolvePieceUnitId(attacker) : null;
+  const vDef = getPieceDef(victim);
+  const aDef = attacker ? getPieceDef(attacker) : null;
+  const boardSize = getBoardSize(state);
+
+  // 1. Holiday / temporary invulnerability
+  if ((victim.invulnerableTurns ?? 0) > 0) {
+    events.push({
+      type: 'floating_text',
+      pos: { ...victim.pos },
+      text: 'НЕУЯЗВИМ!',
+      color: 'amber',
+    });
+    addLog(state, `${vDef.name} неуязвим на этот ход!`, 'ability');
+    return false;
+  }
+
+  // 2. TF2 Spy Disguise immunity (vulnerable ONLY to explosions)
+  if ((victim.disguisedTurns ?? 0) > 0 && !options.isExplosion) {
+    events.push({
+      type: 'floating_text',
+      pos: { ...victim.pos },
+      text: 'МАСКИРОВКА!',
+      color: 'violet',
+    });
+    addLog(state, `Шпион скрылся под маскировкой и избежал атаки!`, 'ability');
+    return false;
+  }
+
+  // 3. Steve Diamond Armor: immune to indirect explosions
+  if (options.isExplosion && options.isIndirect && isImmuneToIndirectExplosion(victim)) {
+    events.push({
+      type: 'floating_text',
+      pos: { ...victim.pos },
+      text: 'АЛМАЗНАЯ БРОНЯ!',
+      color: 'cyan',
+    });
+    addLog(state, 'Алмазная броня Стива заблокировала непрямой взрыв!', 'ability');
+    return false;
+  }
+
+  // 4. GOL3M armor immunity: vulnerable ONLY to Tank (mc_tank), Hank (mc_hank), or explosions
+  if (
+    victimUnit === 'mc_gol3m' &&
+    !options.isExplosion &&
+    attackerUnit !== 'mc_tank' &&
+    attackerUnit !== 'mc_hank'
+  ) {
+    events.push({
+      type: 'floating_text',
+      pos: { ...victim.pos },
+      text: 'БРОНЯ GOL3M!',
+      color: 'amber',
+    });
+    addLog(
+      state,
+      'Голиаф (GOL3M) неуязвим для обычных атак — его пробивают только Танк, Хэнк и взрывы!',
+      'warning'
+    );
+    return false;
+  }
+
+  // 5. Hank vs Enemy King: stuns instead of killing (or strips 1 life in 2-Lives mode)
+  if (attackerUnit === 'mc_hank' && isKingUnit(victim) && !options.isExplosion) {
+    if (victim.lives && victim.lives > 1) {
+      victim.lives -= 1;
+      events.push(
+        { type: 'vfx_burst', kind: 'hit', pos: { ...victim.pos } },
+        { type: 'floating_text', pos: { ...victim.pos }, text: '-1 ЖИЗНЬ', color: 'amber' }
+      );
+      addLog(state, `Хэнк сбил 1 жизнь Королю ${vDef.name} (${victim.lives}/${victim.maxLives})!`, 'damage');
+      return false;
+    }
+    victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
+    events.push(
+      { type: 'vfx_burst', kind: 'freeze', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'ОГЛУШЁН!', color: 'amber' },
+      { type: 'sound', sfx: 'choke' }
+    );
+    addLog(state, `Хэнк оглушил вражеского Короля (${vDef.name}) на 1 ход!`, 'ability');
+    return false;
+  }
+
+  // 6. "2 Lives" Modifier: first hit strips 1 life (Darth Vader Sith Armor can absorb this non-lethal hit!)
+  if (victim.lives && victim.lives > 1) {
+    if (victimUnit === 'vader' && (victim.sithArmorCd ?? 0) === 0) {
+      victim.sithArmorCd =
+        state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'revive', pos: { ...victim.pos } },
+        { type: 'floating_text', pos: { ...victim.pos }, text: 'БРОНЯ СИТХА!', color: 'violet' },
+        { type: 'sound', sfx: 'obsidian' }
+      );
+      addLog(state, 'Броня ситха Дарта Вейдера поглотила первый удар (КД: 3 хода)!', 'ability');
+      return false;
+    }
+
+    victim.lives -= 1;
+    events.push(
+      { type: 'vfx_burst', kind: 'hit', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: '♥ 1/2', color: 'amber' },
+      { type: 'sound', sfx: 'bossHit' }
+    );
+    addLog(
+      state,
+      `${vDef.name} потерял 1 жизнь (осталось ${victim.lives}/${victim.maxLives})!`,
+      'damage'
+    );
+    return false;
+  }
+
+  // 7. Darth Vader Sith Armor blocks indirect non-lethal hits (e.g. splash/zones)
+  if (options.isIndirect && victimUnit === 'vader' && (victim.sithArmorCd ?? 0) === 0) {
+    victim.sithArmorCd = 3;
+    events.push(
+      { type: 'vfx_burst', kind: 'revive', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'БРОНЯ СИТХА!', color: 'violet' }
+    );
+    addLog(state, 'Броня ситха поглотила непрямой удар (КД: 3 хода)!', 'ability');
+    return false;
+  }
+
+  // 8. Myers Undying / Jebus Salvation passive
   if (tryTriggerMyersUndying(state, victim, events)) {
     return false;
   }
 
+  // Piece is truly eliminated!
+  const deathPos = { ...victim.pos };
   state.pieces = state.pieces.filter((p) => p.id !== victim.id);
   if (state.lockedPieceId === victim.id) {
     state.lockedPieceId = null;
   }
   state.stats.enemiesDefeated += 1;
 
-  const vName = CHARACTER_CATALOG[victim.type].name;
-  const aName = CHARACTER_CATALOG[attacker.type].name;
+  // Record fallen piece for Resurrection / Auditor / Gift event
+  state.fallenPieces.push({
+    team: victim.team,
+    type: victim.type,
+    unitId: victimUnit,
+    faction: victim.faction ?? 'crossover',
+  });
+
+  // Track consecutive losses for Madness Rules "Fury"
+  if (state.modifiers?.madnessRules) {
+    state.consecutiveLosses[victim.team] = (state.consecutiveLosses[victim.team] ?? 0) + 1;
+    if (attacker && attacker.team !== victim.team) {
+      state.consecutiveLosses[attacker.team] = 0;
+    }
+  }
 
   events.push({
     type: 'capture',
-    pos: victim.pos,
+    pos: deathPos,
     victimType: victim.type,
-    attackerType: attacker.type,
+    attackerType: attacker?.type ?? 'pawn',
+    victimUnitId: victimUnit,
+    attackerUnitId: attackerUnit ?? undefined,
   });
 
-  if (sourceLabel) {
-    addLog(state, `${aName} (${sourceLabel}) уничтожил: ${vName}!`, 'damage');
+  if (sourceLabel && aDef) {
+    addLog(state, `${aDef.name} (${sourceLabel}) уничтожил: ${vDef.name}!`, 'damage');
+  } else if (aDef) {
+    addLog(state, `${aDef.name} захватил фигуру: ${vDef.name}!`, 'damage');
   } else {
-    addLog(state, `${aName} захватил фигуру: ${vName}!`, 'damage');
+    addLog(state, `${sourceLabel ?? 'Эффект доски'} уничтожил: ${vDef.name}!`, 'damage');
   }
 
-  if (victim.type === 'king') {
-    state.winner = attacker.team;
-    const teamLabel = attacker.team === 'white' ? 'Белые (Неон-Циан)' : 'Чёрные (Неон-Алый)';
-    state.winReason = `${teamLabel} уничтожили вражеского Короля (${vName})!`;
-    events.push(
-      { type: 'sound', sfx: 'victory' },
-      { type: 'game_over', winner: attacker.team, reason: state.winReason }
+  // Scorpion Hellfire Trail passive: tile Scorpion attacked FROM burns for 1 turn
+  if (attacker && attackerUnit === 'scorpion' && options.attackerOrigin) {
+    state.zones.push({
+      id: nextUid(state, 'hellfire'),
+      kind: 'hellfire',
+      pos: { ...options.attackerOrigin },
+      owner: attacker.team,
+      sourcePieceId: attacker.id,
+      turnsRemaining: 2, // lasts through opponent's upcoming turn
+    });
+    events.push({
+      type: 'floating_text',
+      pos: { ...options.attackerOrigin },
+      text: 'АДСКОЕ ПЛАМЯ!',
+      color: 'amber',
+    });
+  }
+
+  // Madness Rules: bloodstain on death cell (3 turns)
+  if (state.modifiers?.madnessRules) {
+    state.zones.push({
+      id: nextUid(state, 'blood'),
+      kind: 'blood',
+      pos: deathPos,
+      owner: 'neutral',
+      turnsRemaining: 3,
+    });
+  }
+
+  // Tricky Clown phase: 1-time resurrection after 2 turns!
+  if (victimUnit === 'mc_tricky' && victim.trickyPhase === 'clown' && !victim.trickyReviveUsed) {
+    const revivedClone = createUnitPiece({
+      id: victim.id,
+      team: victim.team,
+      unitId: 'mc_tricky',
+      pos: deathPos,
+      twoLives: state.modifiers?.twoLives,
+    });
+    revivedClone.trickyReviveUsed = true;
+    revivedClone.trickyPhase = 'clown';
+    state.pendingRevives.push({
+      id: nextUid(state, 'revive'),
+      piece: revivedClone,
+      turnsRemaining: 2,
+      preferredPos: deathPos,
+    });
+    events.push({
+      type: 'floating_text',
+      pos: deathPos,
+      text: 'ВОЗРОДИТСЯ (2х)',
+      color: 'red',
+    });
+    addLog(state, 'Трики (Клоун) вернётся в бой через 2 хода!', 'warning');
+  }
+
+  // Clown-minion death: stuns all surrounding pieces (radius 1) for 1 turn
+  if (victimUnit === 'mc_clown') {
+    for (const p of state.pieces) {
+      if (chebyshevDist(p.pos, deathPos) <= 1) {
+        if (!tryBlockControlWithKrypton(state, p, events)) {
+          p.stunnedTurns = Math.max(p.stunnedTurns ?? 0, 1);
+          events.push({
+            type: 'floating_text',
+            pos: { ...p.pos },
+            text: 'ОГЛУШЁН!',
+            color: 'violet',
+          });
+        }
+      }
+    }
+    addLog(state, 'Гибель Клоуна-миньона оглушила всех вокруг на 1 ход!', 'warning');
+  }
+
+  // Auditor Debt Mark: if marked piece dies, Auditor restores a fallen pawn!
+  if (victim.debtMarkedBy) {
+    const auditor = state.pieces.find((p) => p.id === victim.debtMarkedBy);
+    if (auditor) {
+      const freeCell = findMyersEscapeSquare(state, auditor.pos, auditor.id);
+      if (freeCell) {
+        const pawnUnit = defaultUnitIdForPieceType('pawn', state.factions[auditor.team]);
+        state.pieces.push(
+          createUnitPiece({
+            id: nextUid(state, `${auditor.team}-debtpawn`),
+            team: auditor.team,
+            unitId: pawnUnit,
+            pos: freeCell,
+            twoLives: state.modifiers?.twoLives,
+          })
+        );
+        events.push(
+          { type: 'vfx_burst', kind: 'revive', pos: freeCell },
+          { type: 'floating_text', pos: freeCell, text: 'ДОЛГ ВЕРНУЛСЯ!', color: 'red' }
+        );
+        addLog(
+          state,
+          `Аудитор вернул павшую пешку на ${formatCoord(freeCell, boardSize)} после гибели должника!`,
+          'ability'
+        );
+      }
+    }
+  }
+
+  // TF2 Demoman passive explosion on capture (when captured directly in chess, NOT infinite chain)
+  if (victimUnit === 'tf2_demoman' && !options.isExplosion) {
+    const blastTargets = state.pieces.filter(
+      (p) => p.id !== victim.id && chebyshevDist(p.pos, deathPos) <= 1
     );
-    addLog(state, state.winReason, 'victory');
+    events.push(
+      { type: 'vfx_burst', kind: 'phase2', pos: deathPos },
+      { type: 'floating_text', pos: deathPos, text: 'ПОДРЫВ!', color: 'red' },
+      { type: 'sound', sfx: 'bossRoar' }
+    );
+    addLog(state, 'Подрывник сдетонировал при гибели, накрыв радиус 1!', 'warning');
+    for (const bt of blastTargets) {
+      if (state.winner) break;
+      const stillAlive = state.pieces.find((p) => p.id === bt.id);
+      if (stillAlive) {
+        eliminateChessPiece(state, stillAlive, victim, events, 'Подрыв Подрывника', {
+          isExplosion: true,
+          isIndirect: true,
+        });
+      }
+    }
+  }
+
+  // Madness Neutral Corpse spawn (if Madness faction is active or Madness Rules enabled, and not King death)
+  const hasMadnessContext =
+    state.factions?.white === 'madness' ||
+    state.factions?.black === 'madness' ||
+    Boolean(state.modifiers?.madnessRules);
+  if (
+    hasMadnessContext &&
+    !isKingUnit(victim) &&
+    !state.winner &&
+    isCellFree(state, deathPos) &&
+    (state.neutrals ?? []).filter((n) => n.kind === 'corpse').length < 3
+  ) {
+    state.neutrals.push({
+      id: nextUid(state, 'corpse'),
+      kind: 'corpse',
+      name: 'Нейтральный Труп',
+      pos: deathPos,
+      turnsRemaining: 3,
+      hp: 1,
+      maxHp: 1,
+    });
+    addLog(
+      state,
+      `На клетке ${formatCoord(deathPos, boardSize)} поднялся Нейтральный Труп (3 хода)!`,
+      'warning'
+    );
+  }
+
+  // Check King Elimination Victory (only if opponent has no remaining Kings!)
+  if (isKingUnit(victim) && !state.winner) {
+    const remainingKings = state.pieces.filter(
+      (p) => p.team === victim.team && isKingUnit(p)
+    );
+    if (remainingKings.length === 0) {
+      const winningTeam: Team = victim.team === 'white' ? 'black' : 'white';
+      state.winner = winningTeam;
+      const teamLabel = winningTeam === 'white' ? 'Белые' : 'Чёрные';
+      state.winReason = `${teamLabel} уничтожили вражеского Короля (${vDef.name})!`;
+      events.push(
+        { type: 'sound', sfx: 'victory' },
+        { type: 'game_over', winner: winningTeam, reason: state.winReason }
+      );
+      addLog(state, state.winReason, 'victory');
+    }
+  }
+
+  // Madness Rules "Fury": 3+ consecutive losses grants Fury (double move) to a living Knight / Hank!
+  if (
+    state.modifiers?.madnessRules &&
+    !state.winner &&
+    (state.consecutiveLosses[victim.team] ?? 0) >= 3
+  ) {
+    const furyCandidate = state.pieces.find(
+      (p) =>
+        p.team === victim.team &&
+        (p.type === 'knight' || resolvePieceUnitId(p) === 'mc_hank')
+    );
+    if (furyCandidate) {
+      furyCandidate.furyActive = true;
+      state.consecutiveLosses[victim.team] = 0;
+      events.push(
+        { type: 'vfx_burst', kind: 'sandevistan', pos: { ...furyCandidate.pos } },
+        { type: 'floating_text', pos: { ...furyCandidate.pos }, text: 'ЯРОСТЬ! ×2', color: 'red' }
+      );
+      addLog(
+        state,
+        `ЯРОСТЬ МАДНЕССА! ${getPieceDef(furyCandidate).name} получает двойной ход!`,
+        'warning'
+      );
+    }
   }
 
   return true;
@@ -104,7 +493,7 @@ export function eliminateChessPiece(
 
 /**
  * Deals damage to a player hero in Boss Raid.
- * Handles Michael Myers passive (15 HP + safe teleport) and immediate defeat if King dies.
+ * Handles Superman Kryptonian Resilience, Darth Vader Sith Armor, Michael Myers passive, and defeat if King dies.
  */
 export function damageHeroInRaid(
   state: GameState,
@@ -115,14 +504,48 @@ export function damageHeroInRaid(
   instantKill = false
 ): boolean {
   if (state.winner) return false;
-  const heroDef = CHARACTER_CATALOG[hero.type];
+  const heroDef = getPieceDef(hero);
+  const heroUnit = resolvePieceUnitId(hero);
+  let effectiveAmount = amount;
 
   if (!instantKill) {
-    hero.hp = Math.max(0, hero.hp - amount);
+    // Superman Kryptonian Resilience: reduces Boss damage by 40% once per 4 turns
+    if (heroUnit === 'superman' && (hero.kryptonPassiveCd ?? 0) === 0) {
+      effectiveAmount = Math.max(1, Math.round(amount * 0.6));
+      hero.kryptonPassiveCd = 4;
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: 'СТОЙКОСТЬ -40%',
+        color: 'cyan',
+      });
+      addLog(
+        state,
+        `Криптонская стойкость снизила урон по Супермену (${amount} → ${effectiveAmount})!`,
+        'ability'
+      );
+    } else if (heroUnit === 'vader' && (hero.sithArmorCd ?? 0) === 0) {
+      // Darth Vader Sith Armor: reduces Boss damage by 50% once per 3 turns
+      effectiveAmount = Math.max(1, Math.round(amount * 0.5));
+      hero.sithArmorCd = 3;
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: 'БРОНЯ -50%',
+        color: 'violet',
+      });
+      addLog(
+        state,
+        `Броня ситха снизила урон по Дарту Вейдеру (${amount} → ${effectiveAmount})!`,
+        'ability'
+      );
+    }
+
+    hero.hp = Math.max(0, hero.hp - effectiveAmount);
     events.push({
       type: 'damage',
       pos: { ...hero.pos },
-      amount,
+      amount: effectiveAmount,
       targetKind: 'hero',
     });
   } else {
@@ -138,7 +561,7 @@ export function damageHeroInRaid(
   if (hero.hp > 0) {
     addLog(
       state,
-      `${sourceName} нанёс ${amount} урона герою ${heroDef.name} (${hero.hp}/${hero.maxHp} HP).`,
+      `${sourceName} нанёс ${effectiveAmount} урона герою ${heroDef.name} (${hero.hp}/${hero.maxHp} HP).`,
       'boss'
     );
     return false;
@@ -177,11 +600,12 @@ export function damageHeroInRaid(
  * Finds a free cell for Sans to teleport to after dodging or firing.
  */
 export function findSansTeleportCell(state: GameState, excludePos: Pos): Pos {
+  const size = getBoardSize(state);
   const candidates: Pos[] = [];
   const preferred: Pos[] = [];
 
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
       const p = { row: r, col: c };
       if (samePos(p, excludePos)) continue;
       if (isCellFree(state, p)) {
@@ -210,7 +634,6 @@ export function damageBoss(
   const boss = state.boss;
   if (!boss || state.winner) return;
 
-  // Sans special rule: 5 Dodge charges must be burned before the 6th hit kills him
   if (boss.id === 'sans') {
     if (boss.dodgeCharges > 0) {
       boss.dodgeCharges -= 1;
@@ -231,7 +654,6 @@ export function damageBoss(
       return;
     }
 
-    // 6th hit connects — instant iconic victory!
     boss.hp = 0;
     state.stats.damageDealt += 1;
     state.stats.enemiesDefeated += 1;
@@ -249,7 +671,6 @@ export function damageBoss(
     return;
   }
 
-  // Standard HP bosses (Eye of Cthulhu, Wall of Flesh)
   boss.hp = Math.max(0, boss.hp - amount);
   state.stats.damageDealt += amount;
 
@@ -266,7 +687,6 @@ export function damageBoss(
     'damage'
   );
 
-  // Eye of Cthulhu Phase 2 trigger at <= 50% HP
   if (
     boss.id === 'eye_of_cthulhu' &&
     boss.phase === 1 &&
@@ -303,7 +723,6 @@ export function damageBoss(
 
 /**
  * Deals damage to a Minion (Servant of Cthulhu) in Boss Raid.
- * Returns true if the minion was destroyed.
  */
 export function damageMinion(
   state: GameState,
@@ -336,9 +755,6 @@ export function damageMinion(
   return false;
 }
 
-/**
- * Helper to check if a cell is currently occupied by any boss footprint.
- */
 export function isTargetBossCell(state: GameState, pos: Pos): boolean {
   return state.mode === 'boss_raid' && isBossAt(state.boss, pos);
 }

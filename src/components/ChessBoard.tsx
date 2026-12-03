@@ -1,18 +1,40 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
-  BOARD_SIZE,
-  FILE_LABELS,
-  RANK_LABELS,
+  chebyshevDist,
+  getBoardSize,
+  getFileLabels,
   getMinionAt,
+  getNeutralAt,
   getObstacleAt,
   getPieceAt,
+  getRankLabels,
+  getZonesAt,
   isBossAt,
   posKey,
   samePos,
 } from '../engine/board';
 import { getAbilityCooldown, getActiveAbilities } from '../engine/characters';
-import { GameState, MoveOption, Piece, Pos, TelegraphZone } from '../engine/types';
-import { Crown, ShieldAlert, Snowflake, Zap } from 'lucide-react';
+import {
+  GameState,
+  LastMoveInfo,
+  MoveOption,
+  Piece,
+  Pos,
+  TelegraphZone,
+} from '../engine/types';
+import {
+  Crown,
+  EyeOff,
+  Flame,
+  Gift,
+  Heart,
+  Shield,
+  ShieldAlert,
+  Skull,
+  Snowflake,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import { BossSprite, GasterBlasterIcon } from './svg/BossIcons';
 import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from './svg/CharacterIcons';
 import { FloatingNumbers, FloatingPopup } from './FloatingNumbers';
@@ -36,7 +58,7 @@ interface ChessBoardProps {
   legalMoves: MoveOption[];
   abilityMode: boolean;
   abilityTargets: Pos[];
-  lastMove: { from: Pos; to: Pos } | null;
+  lastMove: LastMoveInfo | null;
   lungeAnim: ActiveLungeAnim | null;
   bossHitFlash: boolean;
   sansDodgeAnim: boolean;
@@ -46,6 +68,7 @@ interface ChessBoardProps {
   afterimages: ActiveAfterimageVfx[];
   popups: FloatingPopup[];
   flipped?: boolean;
+  viewerTeam?: 'white' | 'black';
   onCellClick: (pos: Pos) => void;
   onHoverEntity: (entity: HoveredEntity | null) => void;
 }
@@ -66,10 +89,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   afterimages,
   popups,
   flipped = false,
+  viewerTeam,
   onCellClick,
   onHoverEntity,
 }) => {
+  const boardSize = getBoardSize(state);
+  const cellPct = 100 / boardSize;
   const isBossMode = state.mode === 'boss_raid';
+  const isDense = boardSize >= 10;
+  const effectiveViewer = viewerTeam ?? state.activeTeam;
+  const isCellVisibleInFog = (pos: Pos): boolean => {
+    if (!state.fogTurns || state.fogTurns <= 0) return true;
+    return state.pieces.some(
+      (p) => p.team === effectiveViewer && chebyshevDist(p.pos, pos) <= 2
+    );
+  };
+
+  // Suppress CSS glide transition for 1 frame whenever board orientation flips or boardSize changes
+  const prevFlipRef = useRef(flipped);
+  const prevSizeRef = useRef(boardSize);
+  const skipGlide = prevFlipRef.current !== flipped || prevSizeRef.current !== boardSize;
+  useEffect(() => {
+    prevFlipRef.current = flipped;
+    prevSizeRef.current = boardSize;
+  }, [flipped, boardSize]);
 
   const legalMoveMap = useMemo(() => {
     const map = new Map<string, MoveOption>();
@@ -107,29 +150,39 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const rows = useMemo(
     () =>
       flipped
-        ? Array.from({ length: BOARD_SIZE }, (_, i) => BOARD_SIZE - 1 - i)
-        : Array.from({ length: BOARD_SIZE }, (_, i) => i),
-    [flipped]
+        ? Array.from({ length: boardSize }, (_, i) => boardSize - 1 - i)
+        : Array.from({ length: boardSize }, (_, i) => i),
+    [flipped, boardSize]
   );
   const cols = useMemo(
     () =>
       flipped
-        ? Array.from({ length: BOARD_SIZE }, (_, i) => BOARD_SIZE - 1 - i)
-        : Array.from({ length: BOARD_SIZE }, (_, i) => i),
-    [flipped]
+        ? Array.from({ length: boardSize }, (_, i) => boardSize - 1 - i)
+        : Array.from({ length: boardSize }, (_, i) => i),
+    [flipped, boardSize]
   );
-  const displayRanks = useMemo(
-    () => (flipped ? [...RANK_LABELS].reverse() : [...RANK_LABELS]),
-    [flipped]
-  );
-  const displayFiles = useMemo(
-    () => (flipped ? [...FILE_LABELS].reverse() : [...FILE_LABELS]),
-    [flipped]
-  );
+  const displayRanks = useMemo(() => {
+    const base = getRankLabels(boardSize);
+    return flipped ? [...base].reverse() : base;
+  }, [flipped, boardSize]);
+  const displayFiles = useMemo(() => {
+    const base = getFileLabels(boardSize);
+    return flipped ? [...base].reverse() : base;
+  }, [flipped, boardSize]);
+
+  const visualCoords = (pos: Pos) => ({
+    visualRow: flipped ? boardSize - 1 - pos.row : pos.row,
+    visualCol: flipped ? boardSize - 1 - pos.col : pos.col,
+  });
+
+  const gridStyle: React.CSSProperties = {
+    gridTemplateColumns: `repeat(${boardSize}, minmax(0, 1fr))`,
+    gridTemplateRows: `repeat(${boardSize}, minmax(0, 1fr))`,
+  };
 
   return (
     <div className="touch-game-surface relative mx-auto w-full max-w-[660px] select-none pl-4 pb-4 sm:pl-6 sm:pb-6">
-      {/* High-contrast Left Rank Rail (8–1 or 1–8 when flipped) */}
+      {/* Left Rank Rail */}
       <div
         data-testid="rank-rail"
         className="pointer-events-none absolute top-0 bottom-4 left-0 flex w-4 flex-col justify-around py-0.5 text-center sm:bottom-6 sm:w-6 sm:py-1"
@@ -138,14 +191,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         {displayRanks.map((rank) => (
           <span
             key={rank}
-            className="text-[10px] font-extrabold tracking-wide text-cyan-200/95 drop-shadow-[0_0_6px_rgba(34,211,238,0.45)] sm:text-xs"
+            className={`bb-coord-label font-extrabold tracking-wide ${
+              isDense ? 'text-[8.5px] sm:text-[10px]' : 'text-[10px] sm:text-xs'
+            }`}
           >
             {rank}
           </span>
         ))}
       </div>
 
-      {/* High-contrast Bottom File Rail (a–h or h–a when flipped) */}
+      {/* Bottom File Rail */}
       <div
         data-testid="file-rail"
         className="pointer-events-none absolute right-0 bottom-0 left-4 flex h-4 items-center justify-around px-0.5 sm:left-6 sm:h-6 sm:px-1"
@@ -154,23 +209,25 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         {displayFiles.map((file) => (
           <span
             key={file}
-            className="text-[10px] font-extrabold tracking-wide text-cyan-200/95 drop-shadow-[0_0_6px_rgba(34,211,238,0.45)] sm:text-xs"
+            className={`bb-coord-label font-extrabold tracking-wide ${
+              isDense ? 'text-[8.5px] sm:text-[10px]' : 'text-[10px] sm:text-xs'
+            }`}
           >
             {file}
           </span>
         ))}
       </div>
 
-      {/* Inner Board Container (anchored cleanly inside the coordinate rails) */}
+      {/* Inner Board Container */}
       <div className="relative w-full">
-        {/* Sans Gaster Blaster edge indicators (compact & unclipped at 360px, full size on sm+) */}
+        {/* Sans Gaster Blaster edge indicators (Boss Raid 8x8) */}
         {gasterEdgeCannons.map((zone) => {
           if (zone.axis === 'col' && zone.lineIndex !== undefined) {
             return (
               <div
                 key={`gb-col-${zone.id}`}
                 data-testid={`gaster-col-${zone.lineIndex}`}
-                style={{ left: `${(zone.lineIndex + 0.5) * 12.5}%` }}
+                style={{ left: `${(zone.lineIndex + 0.5) * cellPct}%` }}
                 className="pointer-events-none absolute -top-5 z-30 -translate-x-1/2 animate-bounce sm:-top-9"
                 title="Гастер-бластер готов к выстрелу по колонке!"
               >
@@ -186,7 +243,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               <div
                 key={`gb-row-${zone.id}`}
                 data-testid={`gaster-row-${zone.lineIndex}`}
-                style={{ top: `${(zone.lineIndex + 0.5) * 12.5}%` }}
+                style={{ top: `${(zone.lineIndex + 0.5) * cellPct}%` }}
                 className="pointer-events-none absolute -left-5 z-30 -translate-y-1/2 animate-pulse sm:-left-14"
                 title="Гастер-бластер готов к выстрелу по ряду!"
               >
@@ -200,286 +257,559 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           return null;
         })}
 
-        {/* Outer neon arcade board frame */}
+        {/* Outer Board Frame */}
         <div
-          className={`relative aspect-square w-full overflow-hidden rounded-2xl border-2 border-cyan-500/45 bg-obsidian-950 shadow-[0_0_45px_rgba(34,211,238,0.18),inset_0_0_25px_rgba(15,23,42,0.9)] ${
+          className={`bb-board-frame relative aspect-square w-full overflow-hidden rounded-2xl border-2 ${
             boardShake ? 'animate-board-shake' : ''
           }`}
         >
-        {/* 8x8 Grid */}
-        <div className="grid h-full w-full grid-cols-8 grid-rows-8">
-          {rows.map((row) =>
-            cols.map((col) => {
-              const pos: Pos = { row, col };
-              const key = posKey(pos);
-              const isDark = (row + col) % 2 === 1;
+          {/* Layer 1 (z-0): Interactive NxN Tile Grid, Persistent Last-Move Highlight & Board Zones */}
+          <div style={gridStyle} className="grid h-full w-full">
+            {rows.map((row) =>
+              cols.map((col) => {
+                const pos: Pos = { row, col };
+                const key = posKey(pos);
+                const isDark = (row + col) % 2 === 1;
 
-              const piece = getPieceAt(state, pos);
-              const obstacle = getObstacleAt(state, pos);
-              const minion = getMinionAt(state, pos);
-              const bossHere = isBossMode && isBossAt(state.boss, pos);
+                const piece = getPieceAt(state, pos);
+                const obstacle = getObstacleAt(state, pos);
+                const minion = getMinionAt(state, pos);
+                const neutral = getNeutralAt(state, pos);
+                const zones = getZonesAt(state, pos);
+                const bossHere = isBossMode && isBossAt(state.boss, pos);
 
-              const isSelected = Boolean(selectedPiece && samePos(selectedPiece.pos, pos));
-              const moveOpt = !abilityMode ? legalMoveMap.get(key) : undefined;
-              const isAbilityTarget = abilityMode && abilityTargetSet.has(key);
-              const telegraphs = telegraphMap.get(key) ?? [];
-              const hasAdvanceTelegraph = telegraphs.some((t) => t.kind === 'wall_advance');
-              const hasDangerTelegraph = telegraphs.length > 0;
-              const isLastMoveTile = Boolean(
-                lastMove && (samePos(lastMove.from, pos) || samePos(lastMove.to, pos))
+                const isSelected = Boolean(selectedPiece && samePos(selectedPiece.pos, pos));
+                const moveOpt = !abilityMode ? legalMoveMap.get(key) : undefined;
+                const isAbilityTarget = abilityMode && abilityTargetSet.has(key);
+                const telegraphs = telegraphMap.get(key) ?? [];
+                const hasAdvanceTelegraph = telegraphs.some((t) => t.kind === 'wall_advance');
+                const hasDangerTelegraph = telegraphs.length > 0;
+
+                const isLastMoveFrom = Boolean(lastMove && samePos(lastMove.from, pos));
+                const isLastMoveTo = Boolean(lastMove && samePos(lastMove.to, pos));
+
+                const handleEnter = () => {
+                  if (piece) onHoverEntity({ kind: 'piece', piece, isBossMode });
+                  else if (minion) onHoverEntity({ kind: 'minion', minion });
+                  else if (obstacle) onHoverEntity({ kind: 'obstacle', obstacle });
+                  else if (bossHere && state.boss) onHoverEntity({ kind: 'boss', boss: state.boss });
+                  else onHoverEntity(null);
+                };
+
+                const hasFireTelegraph = zones.some((z) => z.kind === 'fire_telegraph');
+                const hasSniperSight = zones.some((z) => z.kind === 'sniper_sight');
+                const hasBlood = zones.some((z) => z.kind === 'blood');
+                const hasHellfire = zones.some((z) => z.kind === 'hellfire' || z.kind === 'fire_active');
+                const hasWeb = zones.some((z) => z.kind === 'web');
+                const hasPortal = zones.some((z) => z.kind === 'portal');
+                const hasMine = zones.some((z) => z.kind === 'mine');
+                const hasGift = zones.some((z) => z.kind === 'gift');
+                const hasBlackHole = zones.some((z) => z.kind === 'black_hole');
+                const hasTurretCrate = zones.some((z) => z.kind === 'turret_crate');
+
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    data-testid={`cell-${row}-${col}`}
+                    data-last-move={isLastMoveFrom ? 'from' : isLastMoveTo ? 'to' : undefined}
+                    onClick={() => onCellClick(pos)}
+                    onMouseEnter={handleEnter}
+                    onMouseLeave={() => onHoverEntity(null)}
+                    className={`group relative flex h-full w-full items-center justify-center border transition-colors duration-150 focus:outline-none ${
+                      isDark ? 'bb-tile-dark' : 'bb-tile-light'
+                    } ${
+                      isAbilityTarget
+                        ? 'cursor-crosshair'
+                        : moveOpt || piece || bossHere || minion || neutral
+                          ? 'cursor-pointer'
+                          : 'cursor-default'
+                    }`}
+                  >
+                    {/* Persistent Last Move Highlight (distinct from/to tints readable on light & dark tiles) */}
+                    {(isLastMoveFrom || isLastMoveTo) && (
+                      <div
+                        className="pointer-events-none absolute inset-0 z-[2]"
+                        style={{
+                          backgroundColor: isLastMoveTo
+                            ? 'var(--bb-last-move-to)'
+                            : 'var(--bb-last-move-from)',
+                          boxShadow: isLastMoveTo
+                            ? 'inset 0 0 0 2px rgba(255,255,255,0.35)'
+                            : 'inset 0 0 0 1px rgba(255,255,255,0.2)',
+                        }}
+                      />
+                    )}
+
+                    {/* Selected Square Highlight */}
+                    {isSelected && (
+                      <div
+                        className="pointer-events-none absolute inset-0 z-[3]"
+                        style={{
+                          backgroundColor: 'var(--bb-selected-bg)',
+                          boxShadow: 'inset 0 0 0 2px var(--bb-selected-ring)',
+                        }}
+                      />
+                    )}
+
+                    {/* Board Zone Overlays (Blood, Web, Hellfire, Mine, Portal, Gift, Black Hole, Sniper Sight) */}
+                    {hasBlood && (
+                      <div className="pointer-events-none absolute inset-0 z-[3] bg-rose-900/40" />
+                    )}
+                    {hasWeb && (
+                      <div className="pointer-events-none absolute inset-0 z-[4] border border-dashed border-slate-200/75 bg-slate-200/20" />
+                    )}
+                    {hasHellfire && (
+                      <div className="pointer-events-none absolute inset-0 z-[4] flex items-center justify-center bg-orange-600/35">
+                        <Flame className="h-3.5 w-3.5 text-orange-200 opacity-85" />
+                      </div>
+                    )}
+                    {hasFireTelegraph && (
+                      <div className="pointer-events-none absolute inset-0 z-[4] telegraph-hazard" />
+                    )}
+                    {hasSniperSight && (
+                      <div className="pointer-events-none absolute inset-0 z-[4] bg-rose-500/25 ring-1 ring-inset ring-rose-400/70" />
+                    )}
+                    {hasPortal && (
+                      <div className="pointer-events-none absolute inset-1 z-[4] flex items-center justify-center rounded-full border-2 border-violet-400 bg-violet-600/30">
+                        <Sparkles className="h-3 w-3 text-violet-200" />
+                      </div>
+                    )}
+                    {hasMine && (
+                      <div className="pointer-events-none absolute bottom-0.5 left-0.5 z-[4] rounded bg-rose-950/90 px-0.5 text-[8px] font-black text-rose-300 ring-1 ring-rose-500/60">
+                        💣
+                      </div>
+                    )}
+                    {hasGift && (
+                      <div className="pointer-events-none absolute inset-1 z-[4] flex items-center justify-center rounded-lg bg-amber-500/25 ring-1 ring-amber-300">
+                        <Gift className="h-3.5 w-3.5 text-amber-200" />
+                      </div>
+                    )}
+                    {hasBlackHole && (
+                      <div className="pointer-events-none absolute inset-1 z-[4] rounded-full bg-slate-950/85 ring-2 ring-purple-400" />
+                    )}
+                    {hasTurretCrate && (
+                      <div className="pointer-events-none absolute inset-1 z-[4] flex items-center justify-center rounded bg-amber-900/50 ring-1 ring-amber-400/70 text-[9px] font-black text-amber-200">
+                        ⚙
+                      </div>
+                    )}
+
+                    {/* Fog of War dark shroud */}
+                    {state.fogTurns > 0 && !isCellVisibleInFog(pos) && (
+                      <div className="pointer-events-none absolute inset-0 z-[18] bg-slate-950/75 backdrop-blur-[1px]" />
+                    )}
+
+                    {/* Boss red danger telegraph layer */}
+                    {hasDangerTelegraph && (
+                      <div
+                        className={`pointer-events-none absolute inset-0 z-[5] ${
+                          hasAdvanceTelegraph ? 'telegraph-advance' : 'telegraph-hazard'
+                        }`}
+                      >
+                        <span className="absolute right-0.5 top-0.5 text-[10px] font-black text-rose-200 drop-shadow-[0_0_4px_#000]">
+                          !
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Legal normal move indicator */}
+                    {moveOpt && !moveOpt.isAttack && (
+                      <div
+                        className={`pointer-events-none z-10 rounded-full bg-emerald-400/90 shadow-[0_0_10px_rgba(16,185,129,0.75)] transition-transform group-hover:scale-125 ${
+                          isDense ? 'h-2.5 w-2.5' : 'h-3.5 w-3.5'
+                        }`}
+                      />
+                    )}
+
+                    {/* Static Obsidian Block / Turret */}
+                    {obstacle && (
+                      <div className="relative z-15 h-[84%] w-[84%] drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]">
+                        {obstacle.kind === 'turret' ? (
+                          <div
+                            className={`flex h-full w-full items-center justify-center rounded-lg border-2 ${
+                              obstacle.owner === 'white'
+                                ? 'border-blue-400 bg-slate-800 text-blue-300'
+                                : obstacle.owner === 'black'
+                                  ? 'border-rose-400 bg-slate-900 text-rose-300'
+                                  : 'border-amber-400 bg-slate-900 text-amber-300'
+                            }`}
+                          >
+                            <span className="text-xs font-black">Т</span>
+                          </div>
+                        ) : (
+                          <ObsidianBlockIcon />
+                        )}
+                        <span className="absolute -right-0.5 -bottom-0.5 rounded bg-slate-950/95 px-1 text-[8px] font-black text-purple-200 ring-1 ring-purple-400/60">
+                          {obstacle.turnsRemaining}х
+                        </span>
+                      </div>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Layer 2 (z-15): Multi-tile Boss Sprite Overlay (Boss Raid 2x2 / 8x1 / 1x1 — untouched!) */}
+          {isBossMode && state.boss && (
+            <div
+              style={{
+                left: `${state.boss.pos.col * cellPct}%`,
+                top: `${state.boss.pos.row * cellPct}%`,
+                width: `${state.boss.width * cellPct}%`,
+                height: `${state.boss.height * cellPct}%`,
+              }}
+              className={`pointer-events-none absolute z-15 flex items-center justify-center p-1 transition-all duration-300 ease-out ${
+                bossHitFlash ? 'animate-boss-hit' : ''
+              } ${sansDodgeAnim && state.boss.id === 'sans' ? 'animate-sans-dodge' : ''}`}
+            >
+              <BossSprite
+                bossId={state.boss.id}
+                phase={state.boss.phase}
+                className="h-full w-full drop-shadow-[0_0_18px_rgba(239,68,68,0.65)]"
+              />
+              {state.boss.id === 'sans' && (
+                <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-950/90 px-1.5 py-0.5 text-[9px] font-black text-cyan-300 ring-1 ring-cyan-400/60">
+                  Уворот: {state.boss.dodgeCharges}
+                </div>
+              )}
+              {state.boss.id === 'eye_of_cthulhu' && state.boss.phase === 2 && (
+                <div className="absolute -top-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-white shadow-[0_0_12px_#ef4444]">
+                  ФАЗА 2
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Layer 3 (z-20): GPU-Composited Piece, Minion & Neutral Entity Animation Layer (Chessground pattern) */}
+          <div
+            data-testid="piece-anim-layer"
+            className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+          >
+            {/* Boss Raid Minions */}
+            {state.minions.map((minion) => {
+              const { visualRow, visualCol } = visualCoords(minion.pos);
+              return (
+                <div
+                  key={minion.id}
+                  style={{
+                    width: `${cellPct}%`,
+                    height: `${cellPct}%`,
+                    transform: `translate3d(${visualCol * 100}%, ${visualRow * 100}%, 0)`,
+                  }}
+                  className={`absolute top-0 left-0 flex items-center justify-center ${
+                    skipGlide ? 'bb-piece-no-glide' : 'bb-piece-glide'
+                  }`}
+                >
+                  <div className="relative flex h-[86%] w-[86%] flex-col items-center justify-center">
+                    <ServantIcon className="h-full w-full drop-shadow-[0_2px_8px_rgba(239,68,68,0.65)]" />
+                    {minion.frozenTurns > 0 && (
+                      <div className="absolute inset-0 flex items-center justify-center rounded-full bg-sky-400/30 ring-2 ring-sky-300">
+                        <Snowflake className="h-4 w-4 text-sky-100" />
+                      </div>
+                    )}
+                    <div className="absolute -bottom-0.5 left-1 right-1 h-1.5 overflow-hidden rounded-full bg-slate-950/90 ring-1 ring-rose-500/50">
+                      <div
+                        className="h-full bg-rose-500 transition-all"
+                        style={{ width: `${(minion.hp / minion.maxHp) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
               );
+            })}
+
+            {/* Neutral Entities (Madness Corpse / Event Chickens) */}
+            {(state.neutrals ?? []).map((neutral) => {
+              const { visualRow, visualCol } = visualCoords(neutral.pos);
+              return (
+                <div
+                  key={neutral.id}
+                  style={{
+                    width: `${cellPct}%`,
+                    height: `${cellPct}%`,
+                    transform: `translate3d(${visualCol * 100}%, ${visualRow * 100}%, 0)`,
+                  }}
+                  className={`absolute top-0 left-0 flex items-center justify-center ${
+                    skipGlide ? 'bb-piece-no-glide' : 'bb-piece-glide'
+                  }`}
+                >
+                  <div
+                    className={`relative flex h-[82%] w-[82%] items-center justify-center rounded-full border-2 shadow-md ${
+                      neutral.kind === 'corpse'
+                        ? 'border-amber-500/80 bg-stone-900/95 text-amber-300'
+                        : 'border-yellow-300/90 bg-amber-950/90 text-yellow-200'
+                    }`}
+                  >
+                    {neutral.kind === 'corpse' ? (
+                      <Skull className={isDense ? 'h-3.5 w-3.5' : 'h-5 w-5'} />
+                    ) : (
+                      <span className={isDense ? 'text-[10px]' : 'text-sm'}>🐔</span>
+                    )}
+                    <span className="absolute -right-0.5 -bottom-0.5 rounded bg-slate-950/95 px-0.5 text-[7.5px] font-black text-amber-200">
+                      {neutral.turnsRemaining}х
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Playable Pieces */}
+            {state.pieces.map((piece) => {
+              if (
+                state.fogTurns > 0 &&
+                piece.team !== effectiveViewer &&
+                !isCellVisibleInFog(piece.pos)
+              ) {
+                return null;
+              }
+              const { visualRow, visualCol } = visualCoords(piece.pos);
+              const isSelected = Boolean(selectedPiece && selectedPiece.id === piece.id);
               const isKingInCheck = Boolean(
-                piece && piece.type === 'king' && state.inCheckTeam === piece.team
+                piece.type === 'king' && state.inCheckTeam === piece.team
               );
-
-              const handleEnter = () => {
-                if (piece) onHoverEntity({ kind: 'piece', piece, isBossMode });
-                else if (minion) onHoverEntity({ kind: 'minion', minion });
-                else if (obstacle) onHoverEntity({ kind: 'obstacle', obstacle });
-                else if (bossHere && state.boss) onHoverEntity({ kind: 'boss', boss: state.boss });
-                else onHoverEntity(null);
-              };
-
-              // Compute bounce lunge offset in pixels if this piece is lunging
-              const isLunging = Boolean(piece && lungeAnim && lungeAnim.pieceId === piece.id);
+              const isLunging = Boolean(lungeAnim && lungeAnim.pieceId === piece.id);
+              const isTeleportPop = Boolean(
+                lastMove?.kind === 'teleport' && lastMove.pieceId === piece.id
+              );
               const lungeSign = flipped ? -1 : 1;
+              const lungePx = isDense ? 32 : 54;
               const lungeStyle =
                 isLunging && lungeAnim
                   ? ({
-                      '--lunge-x': `${lungeAnim.dxTiles * 54 * lungeSign}px`,
-                      '--lunge-y': `${lungeAnim.dyTiles * 54 * lungeSign}px`,
+                      '--lunge-x': `${lungeAnim.dxTiles * lungePx * lungeSign}px`,
+                      '--lunge-y': `${lungeAnim.dyTiles * lungePx * lungeSign}px`,
                     } as React.CSSProperties)
                   : undefined;
 
+              const activeCds = getActiveAbilities(piece)
+                .map((a) => getAbilityCooldown(piece, a.id))
+                .filter((v) => v > 0);
+
               return (
-                <button
-                  key={key}
-                  type="button"
-                  data-testid={`cell-${row}-${col}`}
-                  onClick={() => onCellClick(pos)}
-                  onMouseEnter={handleEnter}
-                  onMouseLeave={() => onHoverEntity(null)}
-                  className={`group relative flex h-full w-full items-center justify-center border border-slate-800/35 transition-colors duration-150 focus:outline-none ${
-                    isDark ? 'bg-[#10172d]' : 'bg-[#192445]'
-                  } ${isLastMoveTile ? 'ring-1 ring-inset ring-cyan-400/35' : ''} ${
-                    isSelected
-                      ? 'bg-cyan-500/25 ring-2 ring-inset ring-cyan-300 shadow-[inset_0_0_18px_rgba(34,211,238,0.5)]'
-                      : ''
-                  } ${
-                    isAbilityTarget
-                      ? 'cursor-crosshair bg-fuchsia-500/25 ring-2 ring-inset ring-amber-400 shadow-[inset_0_0_20px_rgba(245,158,11,0.55)] hover:bg-amber-400/35'
-                      : moveOpt
-                        ? 'cursor-pointer hover:bg-emerald-400/20'
-                        : piece || bossHere || minion
-                          ? 'cursor-pointer'
-                          : 'cursor-default'
-                  }`}
+                <div
+                  key={piece.id}
+                  data-testid={`piece-${piece.id}`}
+                  style={{
+                    width: `${cellPct}%`,
+                    height: `${cellPct}%`,
+                    transform: `translate3d(${visualCol * 100}%, ${visualRow * 100}%, 0)`,
+                  }}
+                  className={`absolute top-0 left-0 flex items-center justify-center ${
+                    skipGlide ? 'bb-piece-no-glide' : 'bb-piece-glide'
+                  } ${isLunging ? 'z-30' : ''}`}
                 >
-                  {/* Boss red danger telegraph layer (below pieces/sprites, above base tile) */}
-                  {hasDangerTelegraph && (
-                    <div
-                      className={`pointer-events-none absolute inset-0 z-[5] ${
-                        hasAdvanceTelegraph ? 'telegraph-advance' : 'telegraph-hazard'
-                      }`}
-                    >
-                      <span className="absolute right-0.5 top-0.5 text-[10px] font-black text-rose-200 drop-shadow-[0_0_4px_#000]">
-                        !
+                  <div
+                    style={lungeStyle}
+                    className={`relative flex h-[88%] w-[88%] items-center justify-center rounded-full transition-transform duration-150 ${
+                      isLunging ? 'animate-piece-lunge' : ''
+                    } ${isTeleportPop ? 'animate-teleport-pop' : ''} ${
+                      piece.sandevistanActive || piece.furyActive
+                        ? 'sandevistan-active-ring scale-105'
+                        : isSelected
+                          ? 'scale-105'
+                          : ''
+                    } ${
+                      isBossMode && piece.hasActedThisTurn && !piece.sandevistanActive
+                        ? 'opacity-65 saturate-50'
+                        : ''
+                    } ${piece.disguisedTurns && piece.disguisedTurns > 0 ? 'opacity-75 ring-2 ring-indigo-400' : ''}`}
+                  >
+                    <CharacterIcon
+                      type={piece.type}
+                      unitId={piece.unitId}
+                      team={piece.team}
+                      trickyPhase={piece.trickyPhase}
+                      showRaidCrown={isBossMode && piece.type === 'king'}
+                      className="h-full w-full drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)]"
+                    />
+
+                    {/* Golden Crown Marker on King in Boss Raid */}
+                    {isBossMode && piece.type === 'king' && (
+                      <div
+                        className={`absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 text-slate-950 shadow-[0_0_10px_#fbbf24] ${
+                          isDense ? 'px-0.5 py-0' : 'px-1 py-0.5'
+                        }`}
+                      >
+                        <Crown className={`${isDense ? 'h-2.5 w-2.5' : 'h-3 w-3'} fill-slate-950`} />
+                      </div>
+                    )}
+
+                    {/* CHECK badge */}
+                    {isKingInCheck && (
+                      <div
+                        className={`absolute -top-2 left-1/2 -translate-x-1/2 animate-bounce whitespace-nowrap rounded bg-rose-600 font-black tracking-wider text-white shadow-[0_0_8px_#ef4444] ${
+                          isDense ? 'px-0.5 py-0 text-[6.5px]' : 'px-1 py-0.5 text-[8px]'
+                        }`}
+                      >
+                        ШАХ!
+                      </div>
+                    )}
+
+                    {/* King Passive Shield (Myers Undying / Jebus Salvation) */}
+                    {piece.type === 'king' && !piece.passiveUsed && !isDense && (
+                      <div className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-slate-950 shadow">
+                        <ShieldAlert className="h-2.5 w-2.5" />
+                      </div>
+                    )}
+
+                    {/* Sandevistan / Fury Active Counter */}
+                    {(piece.sandevistanActive || piece.furyActive) && (
+                      <div
+                        className={`absolute -left-1 -top-1 flex items-center gap-0.5 rounded-full bg-lime-400 font-black text-slate-950 shadow ${
+                          isDense ? 'px-0.5 py-0 text-[7px]' : 'px-1 py-0.5 text-[9px]'
+                        }`}
+                      >
+                        <Zap className={`${isDense ? 'h-2 w-2' : 'h-2.5 w-2.5'} fill-slate-950`} />
+                        {piece.sandevistanMovesLeft || 2}
+                      </div>
+                    )}
+
+                    {/* Disguise / Invulnerable / Armor micro-indicators */}
+                    {piece.invulnerableTurns && piece.invulnerableTurns > 0 && (
+                      <div className="absolute -left-0.5 -bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-400 text-slate-950">
+                        <Shield className="h-2.5 w-2.5" />
+                      </div>
+                    )}
+                    {piece.disguisedTurns && piece.disguisedTurns > 0 && (
+                      <div className="absolute -left-0.5 -bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-indigo-500 text-white">
+                        <EyeOff className="h-2.5 w-2.5" />
+                      </div>
+                    )}
+                    {typeof piece.armorStacks === 'number' && piece.armorStacks > 0 && (
+                      <span
+                        className={`absolute -left-0.5 -bottom-0.5 rounded-full bg-slate-900 font-black text-amber-300 ring-1 ring-amber-400 ${
+                          isDense ? 'px-0.5 text-[6.5px]' : 'px-1 text-[8px]'
+                        }`}
+                      >
+                        🛡{piece.armorStacks}
                       </span>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Legal normal move indicator */}
-                  {moveOpt && !moveOpt.isAttack && (
-                    <div className="pointer-events-none z-10 h-3.5 w-3.5 rounded-full bg-emerald-400/85 shadow-[0_0_12px_#34d399] transition-transform group-hover:scale-125" />
-                  )}
-
-                  {/* Legal attack target ring (also visible over multi-tile boss cells!) */}
-                  {moveOpt && moveOpt.isAttack && (
-                    <div className="pointer-events-none absolute inset-1 z-25 rounded-lg border-2 border-emerald-300 shadow-[0_0_14px_#34d399,inset_0_0_10px_rgba(52,211,153,0.4)]" />
-                  )}
-
-                  {/* Distinct Ability target reticle overlay */}
-                  {isAbilityTarget && (
-                    <div className="pointer-events-none absolute inset-1 z-25 flex items-center justify-center rounded-lg border-2 border-dashed border-amber-300 bg-fuchsia-500/20">
-                      <div className="h-3 w-3 rounded-full bg-amber-300 shadow-[0_0_10px_#fbbf24]" />
-                    </div>
-                  )}
-
-                  {/* Obsidian Block */}
-                  {obstacle && (
-                    <div className="relative z-15 h-[84%] w-[84%] drop-shadow-[0_0_10px_rgba(168,85,247,0.75)]">
-                      <ObsidianBlockIcon />
-                      <span className="absolute -right-0.5 -bottom-0.5 rounded bg-purple-950/95 px-1 text-[9px] font-black text-purple-200 ring-1 ring-purple-400/60">
-                        {obstacle.turnsRemaining}х
+                    {/* Cooldown micro-badge (compact on 10x10 / 12x12) */}
+                    {activeCds.length > 0 && (
+                      <span
+                        className={`absolute -top-0.5 flex items-center justify-center rounded-full bg-slate-950/95 font-black text-amber-300 ring-1 ring-amber-400/70 ${
+                          piece.type === 'king' ? '-left-0.5' : '-right-0.5'
+                        } ${
+                          isDense
+                            ? 'h-3 min-w-3 px-0.5 text-[6.5px]'
+                            : 'h-4 min-w-4 px-1 text-[8.5px]'
+                        }`}
+                      >
+                        {activeCds.join('·')}
                       </span>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Servant of Cthulhu Minion */}
-                  {minion && (
-                    <div className="relative z-15 flex h-[86%] w-[86%] flex-col items-center justify-center">
-                      <ServantIcon className="h-full w-full drop-shadow-[0_0_10px_rgba(239,68,68,0.75)]" />
-                      {minion.frozenTurns > 0 && (
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-sky-400/30 ring-2 ring-sky-300">
-                          <Snowflake className="h-4 w-4 text-sky-100" />
-                        </div>
-                      )}
-                      <div className="absolute -bottom-0.5 left-1 right-1 h-1.5 overflow-hidden rounded-full bg-slate-950/90 ring-1 ring-rose-500/50">
+                    {/* Frozen / Stunned Overlay */}
+                    {(piece.frozenTurns > 0 || (piece.stunnedTurns ?? 0) > 0) && (
+                      <div className="absolute inset-0 flex items-center justify-center rounded-full bg-sky-400/35 ring-2 ring-sky-300 backdrop-blur-[1px]">
+                        <Snowflake className={isDense ? 'h-3 w-3 text-white' : 'h-5 w-5 text-white'} />
+                      </div>
+                    )}
+
+                    {/* "2 Lives" Mode Indicator (compact pips on 10x10/12x12) */}
+                    {!isBossMode && piece.maxLives && piece.maxLives > 1 && (
+                      <div
+                        data-testid={`lives-${piece.id}`}
+                        className={`absolute -bottom-0.5 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full bg-slate-950/90 ring-1 ring-rose-400/60 ${
+                          isDense ? 'px-0.5 py-0' : 'px-1 py-0.5'
+                        }`}
+                      >
+                        {Array.from({ length: piece.maxLives }).map((_, i) => (
+                          <Heart
+                            key={i}
+                            className={`${isDense ? 'h-2 w-2' : 'h-2.5 w-2.5'} ${
+                              i < (piece.lives ?? 0)
+                                ? 'fill-rose-500 text-rose-400'
+                                : 'text-slate-600'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {/* HP Bar in Boss Raid */}
+                    {isBossMode && (
+                      <div className="absolute -bottom-0.5 left-0.5 right-0.5 h-1.5 overflow-hidden rounded-full bg-slate-950/95 ring-1 ring-white/25">
                         <div
-                          className="h-full bg-rose-500 transition-all"
-                          style={{ width: `${(minion.hp / minion.maxHp) * 100}%` }}
+                          className={`h-full transition-all duration-300 ${
+                            piece.hp / piece.maxHp > 0.5
+                              ? 'bg-emerald-400'
+                              : piece.hp / piece.maxHp > 0.25
+                                ? 'bg-amber-400'
+                                : 'bg-rose-500'
+                          }`}
+                          style={{ width: `${Math.max(0, (piece.hp / piece.maxHp) * 100)}%` }}
                         />
                       </div>
-                    </div>
-                  )}
-
-                  {/* Hero / Chess Piece */}
-                  {piece && (
-                    <div
-                      style={lungeStyle}
-                      className={`relative z-20 flex h-[88%] w-[88%] items-center justify-center rounded-full transition-transform duration-150 ${
-                        isLunging ? 'animate-piece-lunge z-30' : ''
-                      } ${
-                        piece.sandevistanActive
-                          ? 'sandevistan-active-ring scale-105'
-                          : isSelected
-                            ? 'scale-105'
-                            : 'group-hover:scale-105'
-                      } ${
-                        isBossMode && piece.hasActedThisTurn && !piece.sandevistanActive
-                          ? 'opacity-65 saturate-50'
-                          : ''
-                      }`}
-                    >
-                      <CharacterIcon
-                        type={piece.type}
-                        team={piece.team}
-                        showRaidCrown={isBossMode && piece.type === 'king'}
-                        className="h-full w-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)]"
-                      />
-
-                      {/* Prominent Golden Crown Marker on Michael Myers in Boss Raid ("Защищай Короля!") */}
-                      {isBossMode && piece.type === 'king' && (
-                        <div
-                          className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 px-1 py-0.5 text-slate-950 shadow-[0_0_12px_#fbbf24]"
-                          title="Король — защищай его!"
-                        >
-                          <Crown className="h-3 w-3 fill-slate-950" />
-                        </div>
-                      )}
-
-                      {/* CHECK ("ШАХ!") warning badge in Crossover Chess */}
-                      {isKingInCheck && (
-                        <div className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 animate-bounce whitespace-nowrap rounded bg-rose-600 px-1 py-0.5 text-[8px] font-black tracking-wider text-white shadow-[0_0_10px_#ef4444]">
-                          ШАХ!
-                        </div>
-                      )}
-
-                      {/* Michael Myers passive shield icon (when intact) */}
-                      {piece.type === 'king' && !piece.passiveUsed && (
-                        <div
-                          className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-slate-950 shadow-[0_0_8px_#f59e0b]"
-                          title="Неубиваемый: активен"
-                        >
-                          <ShieldAlert className="h-2.5 w-2.5" />
-                        </div>
-                      )}
-
-                      {/* Sandevistan Active Counter Badge */}
-                      {piece.sandevistanActive && (
-                        <div className="pointer-events-none absolute -left-1 -top-1 flex items-center gap-0.5 rounded-full bg-lime-400 px-1 py-0.5 text-[9px] font-black text-slate-950 shadow-[0_0_10px_#84cc16]">
-                          <Zap className="h-2.5 w-2.5 fill-slate-950" />
-                          {piece.sandevistanMovesLeft}
-                        </div>
-                      )}
-
-                      {/* Compact Cooldown badge: placed on top-left for King (avoids Crown + Passive shield!) and top-right for other heroes */}
-                      {(() => {
-                        const activeCds = getActiveAbilities(piece.type)
-                          .map((a) => getAbilityCooldown(piece, a.id))
-                          .filter((v) => v > 0);
-                        if (activeCds.length === 0) return null;
-                        const label = activeCds.join('·');
-                        const isKingPiece = piece.type === 'king';
-                        return (
-                          <span
-                            className={`pointer-events-none absolute -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-950/95 px-1 font-black text-amber-300 ring-1 ring-amber-400/70 ${
-                              isKingPiece ? '-left-0.5 text-[8px]' : '-right-0.5 text-[9px]'
-                            }`}
-                            title="Перезарядка способностей (ходы)"
-                          >
-                            {label}
-                          </span>
-                        );
-                      })()}
-
-                      {/* Frozen ice overlay (Darth Vader Force Choke) */}
-                      {piece.frozenTurns > 0 && (
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-sky-400/35 ring-2 ring-sky-300 backdrop-blur-[1px]">
-                          <Snowflake className="h-5 w-5 text-white drop-shadow-[0_0_6px_#38bdf8]" />
-                        </div>
-                      )}
-
-                      {/* HP Bar in Boss Raid */}
-                      {isBossMode && (
-                        <div className="pointer-events-none absolute -bottom-0.5 left-0.5 right-0.5 h-1.5 overflow-hidden rounded-full bg-slate-950/95 ring-1 ring-white/25">
-                          <div
-                            className={`h-full transition-all duration-300 ${
-                              piece.hp / piece.maxHp > 0.5
-                                ? 'bg-emerald-400'
-                                : piece.hp / piece.maxHp > 0.25
-                                  ? 'bg-amber-400'
-                                  : 'bg-rose-500'
-                            }`}
-                            style={{ width: `${Math.max(0, (piece.hp / piece.maxHp) * 100)}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </button>
+                    )}
+                  </div>
+                </div>
               );
-            })
-          )}
-        </div>
-
-        {/* Multi-tile / Boss Sprite Overlay (pointer-events-none so clicking any tile in the hitbox still routes cleanly!) */}
-        {isBossMode && state.boss && (
-          <div
-            style={{
-              left: `${state.boss.pos.col * 12.5}%`,
-              top: `${state.boss.pos.row * 12.5}%`,
-              width: `${state.boss.width * 12.5}%`,
-              height: `${state.boss.height * 12.5}%`,
-            }}
-            className={`pointer-events-none absolute z-15 flex items-center justify-center p-1 transition-all duration-300 ease-out ${
-              bossHitFlash ? 'animate-boss-hit' : ''
-            } ${sansDodgeAnim && state.boss.id === 'sans' ? 'animate-sans-dodge' : ''}`}
-          >
-            <BossSprite
-              bossId={state.boss.id}
-              phase={state.boss.phase}
-              className="h-full w-full drop-shadow-[0_0_18px_rgba(239,68,68,0.65)]"
-            />
-            {/* Compact badge on Boss sprite */}
-            {state.boss.id === 'sans' && (
-              <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-950/90 px-1.5 py-0.5 text-[9px] font-black text-cyan-300 ring-1 ring-cyan-400/60">
-                Уворот: {state.boss.dodgeCharges}
-              </div>
-            )}
-            {state.boss.id === 'eye_of_cthulhu' && state.boss.phase === 2 && (
-              <div className="absolute -top-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-white shadow-[0_0_12px_#ef4444]">
-                ФАЗА 2
-              </div>
-            )}
+            })}
           </div>
-        )}
 
-        {/* Vector Beams, Bursts & Sandevistan Rainbow Afterimages */}
-        <VfxOverlay beams={beams} bursts={bursts} afterimages={afterimages} flipped={flipped} />
+          {/* Layer 4 (z-25): Legal Attack Rings & Ability Target Reticles (always visible ABOVE pieces & bosses!) */}
+          <div className="pointer-events-none absolute inset-0 z-25">
+            {!abilityMode &&
+              legalMoves
+                .filter((m) => m.isAttack)
+                .map((m) => {
+                  const { visualRow, visualCol } = visualCoords(m.to);
+                  return (
+                    <div
+                      key={`atk-${posKey(m.to)}`}
+                      style={{
+                        left: `${visualCol * cellPct}%`,
+                        top: `${visualRow * cellPct}%`,
+                        width: `${cellPct}%`,
+                        height: `${cellPct}%`,
+                      }}
+                      className="absolute p-0.5 sm:p-1"
+                    >
+                      <div className="h-full w-full rounded-lg border-2 border-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.7),inset_0_0_8px_rgba(52,211,153,0.35)]" />
+                    </div>
+                  );
+                })}
 
-        {/* Floating Damage & Status Numbers */}
-        <FloatingNumbers popups={popups} flipped={flipped} />
+            {abilityMode &&
+              abilityTargets.map((t) => {
+                const { visualRow, visualCol } = visualCoords(t);
+                return (
+                  <div
+                    key={`ab-${posKey(t)}`}
+                    style={{
+                      left: `${visualCol * cellPct}%`,
+                      top: `${visualRow * cellPct}%`,
+                      width: `${cellPct}%`,
+                      height: `${cellPct}%`,
+                    }}
+                    className="absolute p-0.5 sm:p-1"
+                  >
+                    <div className="flex h-full w-full items-center justify-center rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/20">
+                      <div
+                        className={`rounded-full bg-amber-300 shadow-[0_0_8px_#fbbf24] ${
+                          isDense ? 'h-2 w-2' : 'h-3 w-3'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+
+          {/* Layer 5 (z-30): Vector Beams, Bursts & Sandevistan Afterimages */}
+          <VfxOverlay
+            beams={beams}
+            bursts={bursts}
+            afterimages={afterimages}
+            boardSize={boardSize}
+            flipped={flipped}
+          />
+
+          {/* Layer 6 (z-40): Floating Damage & Status Numbers */}
+          <FloatingNumbers popups={popups} boardSize={boardSize} flipped={flipped} />
         </div>
       </div>
     </div>

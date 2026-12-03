@@ -1,24 +1,38 @@
 import React, { useId } from 'react';
-import { PieceType, Team } from '../../engine/types';
+import { PieceType, Team, UnitId } from '../../engine/types';
+import { MadnessIcon } from './MadnessIcons';
+import { Tf2Icon } from './Tf2Icons';
 
 interface CharacterIconProps {
   type: PieceType;
+  unitId?: UnitId;
+  trickyPhase?: 'clown' | 'demon';
   team?: Team;
   className?: string;
   showRaidCrown?: boolean;
 }
 
 /**
- * Custom hand-crafted neon SVG portraits for all 6 crossover heroes,
- * with clear faction ring color coding (White = Cyan/Gold, Black = Crimson/Magenta).
+ * Custom hand-crafted SVG portraits for all 3 factions (Crossover, TF2 Mercenaries, Madness Combat).
+ * Routes TF2/Madness `unitId`s to their dedicated SVG packs while preserving Crossover portraits.
  */
 export const CharacterIcon: React.FC<CharacterIconProps> = ({
   type,
+  unitId,
+  trickyPhase,
   team = 'white',
   className = 'w-full h-full',
   showRaidCrown = false,
 }) => {
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  if (unitId && unitId.startsWith('tf2_')) {
+    return <Tf2Icon unitId={unitId} team={team} className={className} />;
+  }
+  if (unitId && unitId.startsWith('mc_')) {
+    return <MadnessIcon unitId={unitId} team={team} trickyPhase={trickyPhase} className={className} />;
+  }
+
   const ringPrimary = team === 'white' ? '#22d3ee' : '#f43f5e';
   const ringSecondary = team === 'white' ? '#38bdf8' : '#c026d3';
   const bgFill = team === 'white' ? '#0d1b33' : '#250c1e';

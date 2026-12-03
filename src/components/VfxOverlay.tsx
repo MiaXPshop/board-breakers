@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { Pos } from '../engine/types';
+import { BoardSize, Pos } from '../engine/types';
 
 export interface ActiveBeamVfx {
   id: string;
@@ -41,12 +41,13 @@ interface VfxOverlayProps {
   beams: ActiveBeamVfx[];
   bursts: ActiveBurstVfx[];
   afterimages: ActiveAfterimageVfx[];
+  boardSize?: BoardSize;
   flipped?: boolean;
 }
 
-function cellCenter(pos: Pos, flipped: boolean): { x: number; y: number } {
-  const visualCol = flipped ? 7 - pos.col : pos.col;
-  const visualRow = flipped ? 7 - pos.row : pos.row;
+function cellCenter(pos: Pos, boardSize: number, flipped: boolean): { x: number; y: number } {
+  const visualCol = flipped ? boardSize - 1 - pos.col : pos.col;
+  const visualRow = flipped ? boardSize - 1 - pos.row : pos.row;
   return {
     x: (visualCol + 0.5) * 100,
     y: (visualRow + 0.5) * 100,
@@ -56,20 +57,22 @@ function cellCenter(pos: Pos, flipped: boolean): { x: number; y: number } {
 const SANDEVISTAN_COLORS = ['#22d3ee', '#34d399', '#a3e635', '#facc15', '#f43f8e'];
 
 /**
- * Vector VFX layer positioned exactly over the 8x8 board (800x800 viewBox -> 100 units per square).
+ * Vector VFX layer positioned exactly over the NxN board (N*100 x N*100 viewBox -> 100 units per square).
  */
 export const VfxOverlay: React.FC<VfxOverlayProps> = ({
   beams,
   bursts,
   afterimages,
+  boardSize = 8,
   flipped = false,
 }) => {
   const glowId = `vfx-glow-${useId().replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   const glowFilter = `url(#${glowId})`;
+  const viewDim = boardSize * 100;
 
   return (
     <svg
-      viewBox="0 0 800 800"
+      viewBox={`0 0 ${viewDim} ${viewDim}`}
       className="pointer-events-none absolute inset-0 z-30 h-full w-full overflow-visible"
       aria-hidden="true"
     >
@@ -85,8 +88,8 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
 
       {/* Cyberpunk Sandevistan rainbow neon afterimage silhouettes! */}
       {afterimages.map((trail) => {
-        const a = cellCenter(trail.from, flipped);
-        const b = cellCenter(trail.to, flipped);
+        const a = cellCenter(trail.from, boardSize, flipped);
+        const b = cellCenter(trail.to, boardSize, flipped);
         return (
           <g key={trail.id} filter={glowFilter}>
             {/* Motion speed streak */}
@@ -138,8 +141,8 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
 
       {/* Beams: Superman Laser, Scorpion Harpoon, Vader Choke, Wall Lasers, Eye Dash, Gaster Blasters */}
       {beams.map((beam) => {
-        const a = cellCenter(beam.from, flipped);
-        const b = cellCenter(beam.to, flipped);
+        const a = cellCenter(beam.from, boardSize, flipped);
+        const b = cellCenter(beam.to, boardSize, flipped);
 
         if (beam.kind === 'laser') {
           return (
@@ -271,7 +274,7 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
 
       {/* Impact / status ring bursts */}
       {bursts.map((burst) => {
-        const c = cellCenter(burst.pos, flipped);
+        const c = cellCenter(burst.pos, boardSize, flipped);
         const palette: Record<ActiveBurstVfx['kind'], { stroke: string; fill: string }> = {
           obsidian: { stroke: '#c084fc', fill: '#7e22ce' },
           revive: { stroke: '#fbbf24', fill: '#f59e0b' },

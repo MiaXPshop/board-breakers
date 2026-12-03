@@ -1,9 +1,34 @@
-import { BossState, GameState, Minion, Obstacle, Piece, Pos } from './types';
+import {
+  BoardSize,
+  BoardZone,
+  BossState,
+  GameState,
+  Minion,
+  NeutralEntity,
+  Obstacle,
+  Piece,
+  Pos,
+} from './types';
 
 export const BOARD_SIZE = 8;
 
+const ALL_FILE_LABELS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'] as const;
+
 export const FILE_LABELS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 export const RANK_LABELS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
+
+export function getBoardSize(state?: { boardSize?: BoardSize } | null): BoardSize {
+  const s = state?.boardSize;
+  return s === 6 || s === 8 || s === 10 || s === 12 ? s : 8;
+}
+
+export function getFileLabels(size: BoardSize = 8): string[] {
+  return ALL_FILE_LABELS.slice(0, size) as unknown as string[];
+}
+
+export function getRankLabels(size: BoardSize = 8): string[] {
+  return Array.from({ length: size }, (_, i) => String(size - i));
+}
 
 export const ORTHO_DIRS: readonly Pos[] = [
   { row: -1, col: 0 },
@@ -32,8 +57,19 @@ export const KNIGHT_DELTAS: readonly Pos[] = [
   { row: 2, col: 1 },
 ];
 
-export function inBounds(pos: Pos): boolean {
-  return pos.row >= 0 && pos.row < BOARD_SIZE && pos.col >= 0 && pos.col < BOARD_SIZE;
+export const EXTENDED_KNIGHT_DELTAS: readonly Pos[] = [
+  { row: -3, col: -1 },
+  { row: -3, col: 1 },
+  { row: -1, col: -3 },
+  { row: -1, col: 3 },
+  { row: 1, col: -3 },
+  { row: 1, col: 3 },
+  { row: 3, col: -1 },
+  { row: 3, col: 1 },
+];
+
+export function inBounds(pos: Pos, size: number = BOARD_SIZE): boolean {
+  return pos.row >= 0 && pos.row < size && pos.col >= 0 && pos.col < size;
 }
 
 export function samePos(a: Pos, b: Pos): boolean {
@@ -44,9 +80,9 @@ export function posKey(pos: Pos): string {
   return `${pos.row},${pos.col}`;
 }
 
-export function formatCoord(pos: Pos): string {
-  if (!inBounds(pos)) return '??';
-  return `${FILE_LABELS[pos.col]}${RANK_LABELS[pos.row]}`;
+export function formatCoord(pos: Pos, size: BoardSize = 8): string {
+  if (!inBounds(pos, size)) return '??';
+  return `${ALL_FILE_LABELS[pos.col]}${size - pos.row}`;
 }
 
 export function chebyshevDist(a: Pos, b: Pos): number {
@@ -57,12 +93,19 @@ export function manhattanDist(a: Pos, b: Pos): number {
   return Math.abs(a.row - b.row) + Math.abs(a.col - b.col);
 }
 
-export function getBossCells(boss: BossState | null): Pos[] {
+export function normalizeFacing(from: Pos, to: Pos, fallback: Pos): Pos {
+  const dr = Math.sign(to.row - from.row);
+  const dc = Math.sign(to.col - from.col);
+  if (dr === 0 && dc === 0) return fallback;
+  return { row: dr, col: dc };
+}
+
+export function getBossCells(boss: BossState | null, size: number = BOARD_SIZE): Pos[] {
   if (!boss) return [];
   const cells: Pos[] = [];
   for (let r = boss.pos.row; r < boss.pos.row + boss.height; r++) {
     for (let c = boss.pos.col; c < boss.pos.col + boss.width; c++) {
-      if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE) {
+      if (r >= 0 && r < size && c >= 0 && c < size) {
         cells.push({ row: r, col: c });
       }
     }
@@ -92,11 +135,29 @@ export function getMinionAt(state: GameState, pos: Pos): Minion | undefined {
   return state.minions.find((m) => samePos(m.pos, pos));
 }
 
+export function getNeutralAt(state: GameState, pos: Pos): NeutralEntity | undefined {
+  return (state.neutrals ?? []).find((n) => samePos(n.pos, pos));
+}
+
+export function getZonesAt(state: GameState, pos: Pos): BoardZone[] {
+  return (state.zones ?? []).filter((z) => samePos(z.pos, pos));
+}
+
+export function hasZoneKindAt(
+  state: GameState,
+  pos: Pos,
+  kind: BoardZone['kind']
+): boolean {
+  return (state.zones ?? []).some((z) => z.kind === kind && samePos(z.pos, pos));
+}
+
 export function isCellFree(state: GameState, pos: Pos, ignorePieceId?: string): boolean {
-  if (!inBounds(pos)) return false;
+  const size = getBoardSize(state);
+  if (!inBounds(pos, size)) return false;
   if (isBossAt(state.boss, pos)) return false;
   if (state.obstacles.some((o) => samePos(o.pos, pos))) return false;
   if (state.minions.some((m) => samePos(m.pos, pos))) return false;
+  if ((state.neutrals ?? []).some((n) => samePos(n.pos, pos))) return false;
   if (state.pieces.some((p) => p.id !== ignorePieceId && samePos(p.pos, pos))) return false;
   return true;
 }
@@ -121,7 +182,7 @@ export function isCellTelegraphed(state: GameState, pos: Pos): boolean {
 }
 
 /**
- * Deterministic LCG random helper stored on GameState so tests are 100% reproducible.
+ * Deterministic LCG random helper stored on GameState so P2P & unit tests are 100% reproducible.
  */
 export function nextRandom(state: GameState): number {
   const next = (Math.imul(state.rngState, 1664525) + 1013904223) >>> 0;
@@ -140,7 +201,7 @@ export function nextUid(state: GameState, prefix: string): string {
 }
 
 /**
- * Finds the best escape square for Michael Myers' "Undying" passive:
+ * Finds the best escape square for Michael Myers' "Undying" / Jebus' "Salvation" passive:
  * 1. Free adjacent (8-way) square OUTSIDE active red boss telegraphs.
  * 2. Any free adjacent (8-way) square.
  * 3. Nearest free square on the entire board outside active telegraphs.
@@ -151,6 +212,7 @@ export function findMyersEscapeSquare(
   from: Pos,
   myersId: string
 ): Pos | null {
+  const size = getBoardSize(state);
   const teleKeys = getTelegraphedCellKeys(state);
 
   const adjacentFree: Pos[] = [];
@@ -171,8 +233,8 @@ export function findMyersEscapeSquare(
 
   // Fallback: all adjacent squares are occupied/blocked -> nearest free cell on board
   const boardFree: Pos[] = [];
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    for (let c = 0; c < BOARD_SIZE; c++) {
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
       const candidate = { row: r, col: c };
       if (!samePos(candidate, from) && isCellFree(state, candidate, myersId)) {
         boardFree.push(candidate);
@@ -196,15 +258,39 @@ export function findMyersEscapeSquare(
   return sortByDistance(boardFree)[0];
 }
 
+export function clonePiece(p: Piece): Piece {
+  return {
+    ...p,
+    pos: { ...p.pos },
+    cooldowns: { ...p.cooldowns },
+    facing: p.facing ? { ...p.facing } : undefined,
+    hypnotizedDir: p.hypnotizedDir ? { ...p.hypnotizedDir } : p.hypnotizedDir,
+    sniperAimLine: p.sniperAimLine
+      ? {
+          dir: { ...p.sniperAimLine.dir },
+          cells: p.sniperAimLine.cells.map((c) => ({ ...c })),
+        }
+      : p.sniperAimLine,
+  };
+}
+
 export function cloneState(state: GameState): GameState {
   return {
     ...state,
-    pieces: state.pieces.map((p) => ({
-      ...p,
-      pos: { ...p.pos },
-      cooldowns: { ...p.cooldowns },
-    })),
+    factions: { ...(state.factions ?? { white: 'crossover', black: 'crossover' }) },
+    modifiers: {
+      ...(state.modifiers ?? { randomEvents: 'off', twoLives: false, madnessRules: false }),
+    },
+    pieces: state.pieces.map(clonePiece),
     obstacles: state.obstacles.map((o) => ({ ...o, pos: { ...o.pos } })),
+    zones: (state.zones ?? []).map((z) => ({ ...z, pos: { ...z.pos } })),
+    neutrals: (state.neutrals ?? []).map((n) => ({ ...n, pos: { ...n.pos } })),
+    pendingRevives: (state.pendingRevives ?? []).map((r) => ({
+      ...r,
+      piece: clonePiece(r.piece),
+      preferredPos: { ...r.preferredPos },
+    })),
+    fallenPieces: (state.fallenPieces ?? []).map((f) => ({ ...f })),
     minions: state.minions.map((m) => ({ ...m, pos: { ...m.pos } })),
     boss: state.boss
       ? {
@@ -216,8 +302,16 @@ export function cloneState(state: GameState): GameState {
           })),
         }
       : null,
+    lastMove: state.lastMove
+      ? {
+          ...state.lastMove,
+          from: { ...state.lastMove.from },
+          to: { ...state.lastMove.to },
+        }
+      : null,
     log: [...state.log],
     stats: { ...state.stats },
+    consecutiveLosses: { ...(state.consecutiveLosses ?? { white: 0, black: 0 }) },
   };
 }
 
@@ -232,5 +326,5 @@ export function addLog(
     text,
     tone,
   };
-  state.log = [entry, ...state.log].slice(0, 40);
+  state.log = [entry, ...state.log].slice(0, 50);
 }

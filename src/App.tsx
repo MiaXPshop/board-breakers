@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { AudioControl } from './components/AudioControl';
+import { BoardConstructorModal } from './components/BoardConstructorModal';
 import { ActiveLungeAnim, ChessBoard } from './components/ChessBoard';
 import { FloatingPopup } from './components/FloatingNumbers';
 import { GameOverModal, OnlineRematchProps } from './components/GameOverModal';
@@ -14,6 +15,7 @@ import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { HoveredEntity, PieceTooltip } from './components/PieceTooltip';
 import { OnlineHudInfo, Sidebar } from './components/Sidebar';
 import { StatsModal } from './components/StatsModal';
+import { ThemeControl } from './components/ThemeControl';
 import {
   ActiveAfterimageVfx,
   ActiveBeamVfx,
@@ -22,12 +24,17 @@ import {
 import { getAbilityAvailability } from './engine/abilities';
 import { chooseAiAction } from './engine/ai';
 import {
+  ALL_EIGHT_DIRS,
+  getBoardSize,
   getMinionAt,
+  getNeutralAt,
   getObstacleAt,
   getPieceAt,
+  inBounds,
   isBossAt,
   samePos,
 } from './engine/board';
+import './engine/events';
 import { getActiveAbilities } from './engine/characters';
 import {
   applyGameAction,
@@ -36,7 +43,20 @@ import {
   createChessGame,
 } from './engine/gameReducer';
 import { getLegalMoves } from './engine/moves';
-import { AbilityId, BossId, GameAction, GameEvent, GameState, Pos, Team } from './engine/types';
+import {
+  AbilityId,
+  BossId,
+  CustomBoardSetup,
+  DEFAULT_MATCH_MODIFIERS,
+  FactionId,
+  GameAction,
+  GameEvent,
+  GameState,
+  MatchModifiers,
+  Pos,
+  Team,
+  UnitId,
+} from './engine/types';
 import {
   P2PConnectionStatus,
   P2PSession,
@@ -45,8 +65,10 @@ import {
 } from './network/p2p';
 import {
   P2PMessage,
+  PROTOCOL_VERSION,
   PeerRole,
   extractRoomCodeFromSearch,
+  generateMatchSeed,
   validateAndApplyGuestAction,
 } from './network/protocol';
 import {
@@ -82,6 +104,14 @@ export const App: React.FC = () => {
   const [inspectedEntity, setInspectedEntity] = useState<HoveredEntity | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [constructorOpen, setConstructorOpen] = useState(false);
+  const [whiteFaction, setWhiteFaction] = useState<FactionId>('crossover');
+  const [blackFaction, setBlackFaction] = useState<FactionId>('crossover');
+  const [modifiers, setModifiers] = useState<MatchModifiers>({ ...DEFAULT_MATCH_MODIFIERS });
+  const [abilityFirstTarget, setAbilityFirstTarget] = useState<Pos | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<{ pieceId: string; to: Pos } | null>(null);
+  const [selectedCorpseId, setSelectedCorpseId] = useState<string | null>(null);
+  const customSetupRef = useRef<CustomBoardSetup | null>(null);
   const isTouch = useIsTouchDevice();
 
   // P2P Online State
@@ -498,6 +528,8 @@ export const App: React.FC = () => {
 
       sessionRef.current?.send({
         type: 'sync_state',
+        protocolVersion: PROTOCOL_VERSION,
+        rngSeed: nextState.rngSeed,
         state: nextState,
         events,
         hostTeam,
@@ -522,10 +554,23 @@ export const App: React.FC = () => {
       soundEngine.play('uiClick');
       beginNewMatchTracking();
 
-      const fresh = createChessGame('chess_online');
+      const fresh = createChessGame('chess_online', {
+        whiteFaction,
+        blackFaction,
+        modifiers,
+        customSetup: customSetupRef.current,
+        seed: generateMatchSeed(),
+      });
       hostCommitAndBroadcast(fresh, [], nextHostTeam, nextGuestTeam);
     },
-    [beginNewMatchTracking, clearTransientVisuals, hostCommitAndBroadcast]
+    [
+      beginNewMatchTracking,
+      blackFaction,
+      clearTransientVisuals,
+      hostCommitAndBroadcast,
+      modifiers,
+      whiteFaction,
+    ]
   );
 
   const handleHostIncomingMessage = useCallback(
@@ -538,6 +583,8 @@ export const App: React.FC = () => {
           if (current) {
             sessionRef.current?.send({
               type: 'sync_state',
+              protocolVersion: PROTOCOL_VERSION,
+              rngSeed: current.rngSeed,
               state: current,
               events: [],
               hostTeam,
@@ -697,7 +744,13 @@ export const App: React.FC = () => {
         setRematchStatus('idle');
         beginNewMatchTracking();
 
-        const fresh = createChessGame('chess_online');
+        const fresh = createChessGame('chess_online', {
+          whiteFaction,
+          blackFaction,
+          modifiers,
+          customSetup: customSetupRef.current,
+          seed: generateMatchSeed(),
+        });
         hostCommitAndBroadcast(fresh, [], 'white', 'black');
       },
       onMessage: handleHostIncomingMessage,
@@ -713,11 +766,14 @@ export const App: React.FC = () => {
     sessionRef.current = session;
   }, [
     beginNewMatchTracking,
+    blackFaction,
     clearPendingLock,
     clearTransientVisuals,
     destroyOnlineSession,
     handleHostIncomingMessage,
     hostCommitAndBroadcast,
+    modifiers,
+    whiteFaction,
   ]);
 
   const handleJoinOnlineRoom = useCallback(
@@ -765,10 +821,13 @@ export const App: React.FC = () => {
     setLobbyOpen(false);
   }, [destroyOnlineSession, stripRoomQueryParam]);
 
-  const handleOpenOnlineLobby = useCallback(() => {
+  const handleOpenOnlineLobby = useCallback((preserveCustomSetup = false) => {
     soundEngine.play('uiClick');
     destroyOnlineSession(false);
     setStatsOpen(false);
+    if (!preserveCustomSetup) {
+      customSetupRef.current = null;
+    }
     setLobbyInitialTab('create');
     setLobbyInitialCode('');
     setLobbyOpen(true);
@@ -900,15 +959,26 @@ export const App: React.FC = () => {
   }, []);
 
   const startChessMatch = useCallback(
-    (vsAi: boolean) => {
+    (vsAi: boolean, customSetup: CustomBoardSetup | null = null, overrideModifiers?: MatchModifiers) => {
       soundEngine.play('uiClick');
       hapticFeedback('tap');
       destroyOnlineSession(true);
       stripRoomQueryParam();
       clearTransientVisuals();
       setStatsOpen(false);
+      setConstructorOpen(false);
+      setAbilityFirstTarget(null);
+      setPendingPromotion(null);
+      setSelectedCorpseId(null);
+      customSetupRef.current = customSetup;
       beginNewMatchTracking();
-      const fresh = createChessGame(vsAi ? 'chess_ai' : 'chess_pvp');
+      const fresh = createChessGame(vsAi ? 'chess_ai' : 'chess_pvp', {
+        whiteFaction,
+        blackFaction,
+        modifiers: overrideModifiers ?? modifiers,
+        customSetup,
+        seed: generateMatchSeed(),
+      });
       stateRef.current = fresh;
       setMatchConfig({ kind: 'chess', vsAi });
       setGameState(fresh);
@@ -916,7 +986,33 @@ export const App: React.FC = () => {
       setActiveAbilityId(null);
       setAiThinking(false);
     },
-    [beginNewMatchTracking, clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
+    [
+      beginNewMatchTracking,
+      blackFaction,
+      clearTransientVisuals,
+      destroyOnlineSession,
+      modifiers,
+      stripRoomQueryParam,
+      whiteFaction,
+    ]
+  );
+
+  const handleLaunchFromConstructor = useCallback(
+    (
+      mode: 'chess_ai' | 'chess_pvp' | 'chess_online',
+      setup: CustomBoardSetup,
+      nextModifiers: MatchModifiers
+    ) => {
+      setModifiers(nextModifiers);
+      if (mode === 'chess_online') {
+        customSetupRef.current = setup;
+        setConstructorOpen(false);
+        handleOpenOnlineLobby(true);
+        return;
+      }
+      startChessMatch(mode === 'chess_ai', setup, nextModifiers);
+    },
+    [handleOpenOnlineLobby, startChessMatch]
   );
 
   const startBossMatch = useCallback(
@@ -942,7 +1038,7 @@ export const App: React.FC = () => {
   const handleRematch = useCallback(() => {
     if (!matchConfig || matchConfig.kind === 'online') return;
     if (matchConfig.kind === 'chess') {
-      startChessMatch(matchConfig.vsAi);
+      startChessMatch(matchConfig.vsAi, customSetupRef.current);
     } else {
       startBossMatch(matchConfig.bossId);
     }
@@ -1026,17 +1122,39 @@ export const App: React.FC = () => {
 
   const activeAbilityInfo = useMemo(() => {
     if (!gameState || !selectedPiece || !activeAbilityId || inputLocked) {
-      return { canUse: false, targets: [] as Pos[], isSelfCast: false };
+      return { canUse: false, targets: [] as Pos[], isSelfCast: false, twoStepTarget: false };
     }
     return getAbilityAvailability(gameState, selectedPiece, activeAbilityId);
   }, [gameState, selectedPiece, activeAbilityId, inputLocked]);
 
-  /**
-   * Selects/toggles an active ability by ID:
-   * - Clicking the currently targeted ability cancels targeting.
-   * - Clicking ANOTHER available ability immediately switches targeting without needing Esc!
-   * - Self-cast abilities (David's Sandevistan) trigger immediately.
-   */
+  // Compute effective highlight targets (including 2nd-step targeting for Medic Swap / Phobos Hypnosis & Corpse Lure!)
+  const displayedAbilityTargets = useMemo(() => {
+    if (!gameState) return [] as Pos[];
+    if (selectedCorpseId) {
+      const corpse = (gameState.neutrals ?? []).find((n) => n.id === selectedCorpseId);
+      if (!corpse) return [];
+      const size = getBoardSize(gameState);
+      return ALL_EIGHT_DIRS.map((d) => ({
+        row: corpse.pos.row + d.row,
+        col: corpse.pos.col + d.col,
+      })).filter((p) => inBounds(p, size));
+    }
+    if (!activeAbilityId || !selectedPiece) return [];
+    if (abilityFirstTarget && activeAbilityInfo.twoStepTarget) {
+      if (activeAbilityId === 'tf2_swap') {
+        return activeAbilityInfo.targets.filter((t) => !samePos(t, abilityFirstTarget));
+      }
+      if (activeAbilityId === 'mc_hypnosis') {
+        const size = getBoardSize(gameState);
+        return ALL_EIGHT_DIRS.map((d) => ({
+          row: abilityFirstTarget.row + d.row,
+          col: abilityFirstTarget.col + d.col,
+        })).filter((p) => inBounds(p, size));
+      }
+    }
+    return activeAbilityInfo.targets;
+  }, [gameState, selectedCorpseId, activeAbilityId, selectedPiece, abilityFirstTarget, activeAbilityInfo]);
+
   const handleSelectAbility = useCallback(
     (abilityId: AbilityId) => {
       if (!gameState || !selectedPiece || inputLocked) return;
@@ -1045,6 +1163,7 @@ export const App: React.FC = () => {
         soundEngine.play('uiClick');
         hapticFeedback('tap');
         setActiveAbilityId(null);
+        setAbilityFirstTarget(null);
         return;
       }
 
@@ -1053,6 +1172,8 @@ export const App: React.FC = () => {
 
       if (check.isSelfCast) {
         setInspectedEntity(null);
+        setAbilityFirstTarget(null);
+        setSelectedCorpseId(null);
         dispatchAction({
           type: 'USE_ABILITY',
           pieceId: selectedPiece.id,
@@ -1064,6 +1185,8 @@ export const App: React.FC = () => {
       soundEngine.play('uiClick');
       hapticFeedback('tap');
       setInspectedEntity(null);
+      setSelectedCorpseId(null);
+      setAbilityFirstTarget(null);
       setActiveAbilityId(abilityId);
     },
     [gameState, selectedPiece, inputLocked, activeAbilityId, dispatchAction]
@@ -1094,7 +1217,7 @@ export const App: React.FC = () => {
         return;
       }
       if (!gameState || gameState.winner || inputLocked || !selectedPiece) return;
-      const actives = getActiveAbilities(selectedPiece.type);
+      const actives = getActiveAbilities(selectedPiece);
       if (e.key === 'q' || e.key === 'Q' || e.key === 'й' || e.key === 'Й') {
         if (actives[0]) handleSelectAbility(actives[0].id);
       } else if (e.key === 'e' || e.key === 'E' || e.key === 'у' || e.key === 'У') {
@@ -1112,19 +1235,42 @@ export const App: React.FC = () => {
       const isBossMode = gameState.mode === 'boss_raid';
 
       if (!inputLocked) {
-        // 1. If currently targeting an active ability
+        // 0. If currently luring a Neutral Corpse
+        if (selectedCorpseId) {
+          if (displayedAbilityTargets.some((t) => samePos(t, pos))) {
+            dispatchAction({
+              type: 'LURE_CORPSE',
+              neutralId: selectedCorpseId,
+              to: pos,
+            });
+            setSelectedCorpseId(null);
+            return;
+          }
+          setSelectedCorpseId(null);
+        }
+
+        // 1. If currently targeting an active ability (supports 1-step & 2-step abilities!)
         if (activeAbilityId && selectedPiece) {
-          if (activeAbilityInfo.targets.some((t) => samePos(t, pos))) {
+          if (displayedAbilityTargets.some((t) => samePos(t, pos))) {
+            if (activeAbilityInfo.twoStepTarget && !abilityFirstTarget) {
+              soundEngine.play('uiClick');
+              hapticFeedback('tap');
+              setAbilityFirstTarget(pos);
+              return;
+            }
             setInspectedEntity(null);
             dispatchAction({
               type: 'USE_ABILITY',
               pieceId: selectedPiece.id,
               abilityId: activeAbilityId,
-              target: pos,
+              target: abilityFirstTarget ?? pos,
+              secondaryTarget: abilityFirstTarget ? pos : undefined,
             });
+            setAbilityFirstTarget(null);
             return;
           }
           setActiveAbilityId(null);
+          setAbilityFirstTarget(null);
         }
 
         // 2. If a selected piece can legally move/attack `pos`
@@ -1132,6 +1278,11 @@ export const App: React.FC = () => {
           const move = legalMoves.find((m) => samePos(m.to, pos));
           if (move) {
             setInspectedEntity(null);
+            if (move.requiresPromotionChoice) {
+              soundEngine.play('uiClick');
+              setPendingPromotion({ pieceId: selectedPiece.id, to: pos });
+              return;
+            }
             dispatchAction({
               type: 'MOVE_PIECE',
               pieceId: selectedPiece.id,
@@ -1139,6 +1290,18 @@ export const App: React.FC = () => {
             });
             return;
           }
+        }
+
+        // 2.5 Click a Neutral Corpse to Lure it (50/50 PRNG)
+        const clickedNeutral = getNeutralAt(gameState, pos);
+        if (clickedNeutral && clickedNeutral.kind === 'corpse' && !gameState.lockedPieceId) {
+          soundEngine.play('uiClick');
+          hapticFeedback('tap');
+          setSelectedPieceId(null);
+          setActiveAbilityId(null);
+          setAbilityFirstTarget(null);
+          setSelectedCorpseId(clickedNeutral.id);
+          return;
         }
 
         // 3. Select a controllable friendly piece on `pos`
@@ -1155,6 +1318,8 @@ export const App: React.FC = () => {
             hapticFeedback('tap');
             setSelectedPieceId(clickedOwnPiece.id);
             setActiveAbilityId(null);
+            setAbilityFirstTarget(null);
+            setSelectedCorpseId(null);
             setInspectedEntity(null);
             return;
           }
@@ -1195,8 +1360,11 @@ export const App: React.FC = () => {
     [
       gameState,
       inputLocked,
+      selectedCorpseId,
       activeAbilityId,
       selectedPiece,
+      abilityFirstTarget,
+      displayedAbilityTargets,
       activeAbilityInfo,
       legalMoves,
       isOnlineMode,
@@ -1205,13 +1373,27 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Main Menu Screen (+ optional Online P2P Lobby & Stats Modals)
+  const handleConfirmPromotion = (unitId: UnitId) => {
+    if (!pendingPromotion) return;
+    const { pieceId, to } = pendingPromotion;
+    setPendingPromotion(null);
+    dispatchAction({ type: 'MOVE_PIECE', pieceId, to, promotionUnitId: unitId });
+  };
+
+  // Main Menu Screen (+ optional Online P2P Lobby, Stats & Constructor Modals)
   if (!gameState) {
     return (
       <>
         <MainMenu
-          onStartChess={startChessMatch}
-          onOpenOnlineLobby={handleOpenOnlineLobby}
+          whiteFaction={whiteFaction}
+          blackFaction={blackFaction}
+          modifiers={modifiers}
+          onChangeWhiteFaction={setWhiteFaction}
+          onChangeBlackFaction={setBlackFaction}
+          onChangeModifiers={setModifiers}
+          onStartChess={(vsAi) => startChessMatch(vsAi, null)}
+          onOpenOnlineLobby={() => handleOpenOnlineLobby(false)}
+          onOpenConstructor={() => setConstructorOpen(true)}
           onStartBoss={startBossMatch}
           onOpenStats={handleOpenStats}
         />
@@ -1229,6 +1411,12 @@ export const App: React.FC = () => {
           />
         )}
         <StatsModal open={statsOpen} onClose={handleCloseStats} />
+        <BoardConstructorModal
+          open={constructorOpen}
+          initialModifiers={modifiers}
+          onClose={() => setConstructorOpen(false)}
+          onLaunchMatch={handleLaunchFromConstructor}
+        />
       </>
     );
   }
@@ -1260,20 +1448,20 @@ export const App: React.FC = () => {
   return (
     <div className="safe-app-shell mx-auto flex w-full max-w-[1220px] flex-col">
       {/* Top Arcade Header (single non-overflowing row on 360px, full title on sm+) */}
-      <header className="mb-2.5 flex items-center justify-between gap-1.5 rounded-2xl border border-slate-800/90 bg-obsidian-900/90 px-2.5 py-2 shadow-lg sm:mb-3 sm:gap-2 sm:px-4 sm:py-2.5">
+      <header className="mb-2.5 flex items-center justify-between gap-1.5 rounded-2xl border border-bb-border bg-bb-card/95 px-2.5 py-2 shadow-lg sm:mb-3 sm:gap-2 sm:px-4 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <button
             type="button"
             aria-label="В меню"
             onClick={handleBackToMenu}
-            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200 sm:px-3 cursor-pointer"
+            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-bb-border bg-bb-inset px-2.5 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent sm:px-3 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
             <span className="hidden sm:inline">Меню</span>
           </button>
 
           <div className="hidden sm:block">
-            <h1 className="bg-gradient-to-r from-cyan-300 via-white to-fuchsia-400 bg-clip-text text-lg font-black tracking-wider text-transparent sm:text-xl">
+            <h1 className="bb-hero-title text-lg font-black tracking-wider sm:text-xl">
               BOARD BREAKERS
             </h1>
           </div>
@@ -1384,6 +1572,7 @@ export const App: React.FC = () => {
             </button>
           )}
 
+          <ThemeControl />
           <AudioControl />
         </div>
       </header>
@@ -1412,9 +1601,9 @@ export const App: React.FC = () => {
               state={gameState}
               selectedPiece={selectedPiece}
               legalMoves={legalMoves}
-              abilityMode={Boolean(activeAbilityId)}
-              abilityTargets={activeAbilityInfo.targets}
-              lastMove={lastMove}
+              abilityMode={Boolean(activeAbilityId || selectedCorpseId)}
+              abilityTargets={displayedAbilityTargets}
+              lastMove={gameState.lastMove ?? lastMove}
               lungeAnim={lungeAnim}
               bossHitFlash={bossHitFlash}
               sansDodgeAnim={sansDodgeAnim}
@@ -1424,6 +1613,7 @@ export const App: React.FC = () => {
               afterimages={afterimages}
               popups={popups}
               flipped={boardFlipped}
+              viewerTeam={isOnlineMode ? localOnlineTeam : gameState.mode === 'chess_ai' ? 'white' : gameState.activeTeam}
               onCellClick={handleCellClick}
               onHoverEntity={setHoveredEntity}
             />
@@ -1485,6 +1675,40 @@ export const App: React.FC = () => {
               <Home className="h-4 w-4" />
               Вернуться в меню
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Madness Grunt Atomic Promotion Choice Overlay */}
+      {pendingPromotion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-bb-border bg-bb-card p-4 text-center shadow-2xl">
+            <h3 className="text-base font-black text-bb-text">Превращение Грайндхеда</h3>
+            <p className="mt-1 text-xs text-bb-muted">
+              Выберите улучшение на последней линии:
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleConfirmPromotion('mc_grunt_bat')}
+                className="bb-btn-primary rounded-xl px-3 py-3 text-xs font-black transition cursor-pointer"
+              >
+                Грайндхед с битой
+                <span className="mt-0.5 block text-[10px] font-normal opacity-85">
+                  + бой по диагонали
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConfirmPromotion('mc_tricky')}
+                className="rounded-xl border border-rose-500/60 bg-rose-600/20 px-3 py-3 text-xs font-black text-rose-200 transition hover:bg-rose-600/35 cursor-pointer"
+              >
+                Трики
+                <span className="mt-0.5 block text-[10px] font-normal text-rose-300/85">
+                  Клоун ⇄ Демон
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}

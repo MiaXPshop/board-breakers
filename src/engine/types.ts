@@ -2,7 +2,47 @@ export type Team = 'white' | 'black';
 
 export type PieceType = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn';
 
+export type BoardSize = 6 | 8 | 10 | 12;
+
+export type FactionId = 'crossover' | 'tf2' | 'madness';
+
+export type UnitId =
+  // Crossover (6)
+  | 'superman'
+  | 'myers'
+  | 'scorpion'
+  | 'steve'
+  | 'vader'
+  | 'david'
+  // TF2 Mercenaries (7)
+  | 'tf2_scout'
+  | 'tf2_spy'
+  | 'tf2_engineer'
+  | 'tf2_demoman'
+  | 'tf2_sniper'
+  | 'tf2_medic'
+  | 'tf2_heavy'
+  // Madness Combat Base (6 + promoted Grunt w/ Bat)
+  | 'mc_grunt'
+  | 'mc_grunt_bat'
+  | 'mc_tank'
+  | 'mc_hank'
+  | 'mc_sanford'
+  | 'mc_deimos'
+  | 'mc_jebus'
+  // Madness Combat Specials (9)
+  | 'mc_tricky'
+  | 'mc_auditor'
+  | 'mc_spider'
+  | 'mc_spark'
+  | 'mc_phobos'
+  | 'mc_gol3m'
+  | 'mc_atp_sniper'
+  | 'mc_bomber'
+  | 'mc_clown';
+
 export type AbilityId =
+  // Crossover (original 8)
   | 'heat_vision'
   | 'undying'
   | 'shadow_step'
@@ -10,7 +50,107 @@ export type AbilityId =
   | 'get_over_here'
   | 'obsidian_block'
   | 'force_choke'
-  | 'sandevistan';
+  | 'sandevistan'
+  // Crossover v1.2.0 upgrades (5 passives + 5 second actives)
+  | 'kryptonian_resilience'
+  | 'frost_breath'
+  | 'hellfire_trail'
+  | 'fire_teleport'
+  | 'diamond_armor'
+  | 'tnt_blast'
+  | 'sith_armor'
+  | 'saber_throw'
+  | 'cyber_implants'
+  | 'arm_cannon'
+  // TF2 Mercenaries
+  | 'tf2_double_dash'
+  | 'tf2_disguise'
+  | 'tf2_backstab'
+  | 'tf2_build_turret'
+  | 'tf2_detonate'
+  | 'tf2_sticky_jump'
+  | 'tf2_anchor_scope'
+  | 'tf2_swap'
+  | 'tf2_uber_charge'
+  | 'tf2_spin_up'
+  | 'tf2_minigun'
+  // Madness Combat Base
+  | 'mc_ram'
+  | 'mc_adrenaline'
+  | 'mc_hook_jump'
+  | 'mc_c4_blast'
+  | 'mc_recoil'
+  | 'mc_resurrect'
+  | 'mc_salvation'
+  // Madness Combat Specials
+  | 'mc_tricky_toggle'
+  | 'mc_tricky_phase'
+  | 'mc_debt_mark'
+  | 'mc_collect_debt'
+  | 'mc_spin_web'
+  | 'mc_collapse_web'
+  | 'mc_chain_lightning'
+  | 'mc_hypnosis'
+  | 'mc_gol3m_fortify'
+  | 'mc_gol3m_release'
+  | 'mc_atp_aim'
+  | 'mc_atp_fire'
+  | 'mc_place_mine'
+  | 'mc_detonate_mines'
+  | 'mc_juggle'
+  | 'mc_clown_aura';
+
+export type RandomEventFrequency = 'off' | 'every_3' | 'every_2';
+
+export type RandomEventId =
+  | 'mine'
+  | 'portal'
+  | 'whirlwind'
+  | 'fire'
+  | 'freeze'
+  | 'gift'
+  | 'double_turn'
+  | 'fog'
+  | 'chickens'
+  | 'swap'
+  | 'black_hole'
+  | 'turret_crate'
+  | 'holiday'
+  | 'flood';
+
+export interface MatchModifiers {
+  randomEvents: RandomEventFrequency;
+  twoLives: boolean;
+  madnessRules: boolean;
+}
+
+export const DEFAULT_MATCH_MODIFIERS: MatchModifiers = {
+  randomEvents: 'off',
+  twoLives: false,
+  madnessRules: false,
+};
+
+export interface CustomBoardSetup {
+  boardSize: BoardSize;
+  pieces: Array<{
+    team: Team;
+    unitId: UnitId;
+    pos: Pos;
+  }>;
+  neutrals?: Array<{
+    kind: 'corpse' | 'chicken';
+    pos: Pos;
+  }>;
+}
+
+export interface ChessMatchOptions {
+  boardSize?: BoardSize;
+  whiteFaction?: FactionId;
+  blackFaction?: FactionId;
+  modifiers?: MatchModifiers;
+  customSetup?: CustomBoardSetup | null;
+  seed?: number;
+}
 
 export type GameMode = 'chess_ai' | 'chess_pvp' | 'chess_online' | 'boss_raid';
 
@@ -21,9 +161,18 @@ export interface Pos {
   col: number;
 }
 
+export interface LastMoveInfo {
+  from: Pos;
+  to: Pos;
+  kind?: 'move' | 'capture' | 'teleport' | 'swap';
+  pieceId?: string;
+}
+
 export interface Piece {
   id: string;
   type: PieceType;
+  unitId?: UnitId;
+  faction?: FactionId;
   team: Team;
   pos: Pos;
   hp: number;
@@ -36,13 +185,96 @@ export interface Piece {
   hasActedThisTurn: boolean;
   sandevistanActive: boolean;
   sandevistanMovesLeft: number;
+
+  // v1.2.0 Combat, Faction & Modifier status fields (all optional for full backward compat)
+  facing?: Pos; // unit vector of last move (default forward), used by TF2 Spy Backstab
+  lives?: number;
+  maxLives?: number;
+  stunnedTurns?: number;
+  invulnerableTurns?: number; // Holiday event / temporary invulnerability
+  disguisedTurns?: number; // TF2 Spy disguise (immune except explosions)
+  stickyJumpReady?: boolean; // TF2 Demoman prep -> next turn 3+1 jump
+  stickyJumpUsed?: boolean;
+  sniperAnchored?: boolean; // TF2 Sniper full-board shot next turn
+  heavySpunUp?: boolean; // TF2 Heavy moved last turn -> cannot move this turn, attack only
+  adrenalineActive?: boolean; // Madness Hank +1 jump range after capture
+  trickyPhase?: 'clown' | 'demon'; // Madness Tricky phase
+  trickyReviveUsed?: boolean;
+  trickyToggledThisTurn?: boolean;
+  debtMarkedBy?: string | null; // Auditor piece id
+  noAttackTurns?: number; // Auditor converted target / Spider web stage 2
+  webbedStage?: 0 | 1 | 2; // Spider web: 1 = cannot move/act, 2 = can move, cannot attack
+  sparkCharges?: number; // Madness Spark chain lightning charges (max 2)
+  hypnotizedDir?: Pos | null; // Phobos hypnosis forced move vector
+  hypnotizedBy?: string | null;
+  mindControlledBy?: Team | null;
+  mindControlTurns?: number;
+  originalTeam?: Team;
+  armorStacks?: number; // GOL3M armor (0..3)
+  sniperAimLine?: { dir: Pos; cells: Pos[] } | null; // A.T.P. Sniper sight line
+  reloadTurns?: number; // A.T.P. Sniper miss reload penalty
+  bloodTrappedTurns?: number; // Madness Rules bloodstain (cannot retreat)
+  furyActive?: boolean; // Madness Rules Fury (double move for 1 turn)
+  kryptonPassiveCd?: number; // Superman Kryptonian Resilience 4-turn passive CD
+  sithArmorCd?: number; // Vader Sith Armor 3-turn passive CD
 }
 
 export interface Obstacle {
   id: string;
   pos: Pos;
-  owner: Team;
+  owner: Team | 'neutral';
   turnsRemaining: number;
+  kind?: 'obsidian' | 'turret';
+  sourcePieceId?: string;
+}
+
+export type BoardZoneKind =
+  | 'hellfire'
+  | 'web'
+  | 'mine'
+  | 'blood'
+  | 'portal'
+  | 'fire_telegraph'
+  | 'fire_active'
+  | 'ice'
+  | 'black_hole'
+  | 'gift'
+  | 'turret_crate'
+  | 'sniper_sight';
+
+export interface BoardZone {
+  id: string;
+  kind: BoardZoneKind;
+  pos: Pos;
+  owner?: Team | 'neutral';
+  sourcePieceId?: string;
+  turnsRemaining: number;
+  pairId?: string;
+  radius?: number;
+}
+
+export interface NeutralEntity {
+  id: string;
+  kind: 'corpse' | 'chicken';
+  name: string;
+  pos: Pos;
+  turnsRemaining: number;
+  hp: number;
+  maxHp: number;
+}
+
+export interface PendingRevive {
+  id: string;
+  piece: Piece;
+  turnsRemaining: number;
+  preferredPos: Pos;
+}
+
+export interface FallenPieceRecord {
+  team: Team;
+  type: PieceType;
+  unitId: UnitId;
+  faction: FactionId;
 }
 
 export interface Minion {
@@ -136,6 +368,7 @@ export type GameEvent =
       from: Pos;
       to: Pos;
       sandevistan?: boolean;
+      teleport?: boolean;
     }
   | {
       type: 'bounce_attack';
@@ -149,6 +382,8 @@ export type GameEvent =
       pos: Pos;
       victimType: PieceType;
       attackerType: PieceType;
+      victimUnitId?: UnitId;
+      attackerUnitId?: UnitId;
     }
   | {
       type: 'damage';
@@ -228,33 +463,55 @@ export interface BattleStats {
 
 export interface GameState {
   mode: GameMode;
+  boardSize: BoardSize;
+  factions: { white: FactionId; black: FactionId };
+  modifiers: MatchModifiers;
   turnNumber: number;
   activeTeam: Team;
   pieces: Piece[];
   obstacles: Obstacle[];
+  zones: BoardZone[];
+  neutrals: NeutralEntity[];
+  pendingRevives: PendingRevive[];
+  fallenPieces: FallenPieceRecord[];
   minions: Minion[];
   boss: BossState | null;
   actionPoints: number;
   maxActionPoints: number;
   lockedPieceId: string | null;
   inCheckTeam: Team | null;
+  lastMove: LastMoveInfo | null;
   winner: 'white' | 'black' | 'boss' | null;
   winReason: string | null;
   log: CombatLogEntry[];
   stats: BattleStats;
+  rngSeed: number;
   rngState: number;
   nextIdCounter: number;
+  turnsUntilNextEvent: number;
+  lastEventId: RandomEventId | null;
+  fogTurns: number;
+  extraTurnTeam: Team | null;
+  consecutiveLosses: { white: number; black: number };
 }
 
 export interface MoveOption {
   to: Pos;
   isAttack: boolean;
-  targetKind?: 'piece' | 'boss' | 'minion';
+  targetKind?: 'piece' | 'boss' | 'minion' | 'obstacle' | 'neutral';
+  requiresPromotionChoice?: boolean;
 }
 
 export type GameAction =
-  | { type: 'MOVE_PIECE'; pieceId: string; to: Pos }
-  | { type: 'USE_ABILITY'; pieceId: string; abilityId: AbilityId; target?: Pos }
+  | { type: 'MOVE_PIECE'; pieceId: string; to: Pos; promotionUnitId?: UnitId }
+  | {
+      type: 'USE_ABILITY';
+      pieceId: string;
+      abilityId: AbilityId;
+      target?: Pos;
+      secondaryTarget?: Pos;
+    }
+  | { type: 'LURE_CORPSE'; neutralId: string; to: Pos }
   | { type: 'END_TURN' };
 
 export interface ActionResult {

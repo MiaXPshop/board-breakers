@@ -5,8 +5,10 @@ import {
   PROTOCOL_VERSION,
   PUBLIC_GAME_URL,
   buildRoomInviteUrl,
+  checkProtocolCompatibility,
   extractRoomCodeFromSearch,
   formatPeerErrorMessage,
+  generateMatchSeed,
   generateRoomCode,
   normalizeRoomCode,
   parseP2PMessage,
@@ -81,9 +83,19 @@ describe('P2P Network Protocol — Serialization & Strict Validation', () => {
     const initialState = createChessGame('chess_online', 777);
 
     const messages: P2PMessage[] = [
-      { type: 'hello', version: PROTOCOL_VERSION },
+      { type: 'hello', version: PROTOCOL_VERSION, appVersion: '1.2.0' },
+      {
+        type: 'version_mismatch',
+        protocolVersion: PROTOCOL_VERSION,
+        appVersion: '1.2.0',
+        peerProtocolVersion: 1,
+        peerAppVersion: '1.1.0',
+        reason: 'Несовместимые версии игры.',
+      },
       {
         type: 'sync_state',
+        protocolVersion: PROTOCOL_VERSION,
+        rngSeed: 777,
         state: initialState,
         events: [{ type: 'sound', sfx: 'move' }],
         hostTeam: 'white',
@@ -97,10 +109,29 @@ describe('P2P Network Protocol — Serialization & Strict Validation', () => {
       {
         type: 'action',
         action: {
+          type: 'MOVE_PIECE',
+          pieceId: 'black-grunt-1',
+          to: { row: 11, col: 11 }, // valid 12×12 coord + Grunt promotion!
+          promotionUnitId: 'mc_tricky',
+        },
+      },
+      {
+        type: 'action',
+        action: {
           type: 'USE_ABILITY',
           pieceId: 'black-queen-3',
           abilityId: 'heat_vision',
           target: { row: 3, col: 3 },
+        },
+      },
+      {
+        type: 'action',
+        action: {
+          type: 'USE_ABILITY',
+          pieceId: 'black-medic-1',
+          abilityId: 'tf2_swap',
+          target: { row: 5, col: 5 },
+          secondaryTarget: { row: 6, col: 6 },
         },
       },
       {
@@ -128,6 +159,10 @@ describe('P2P Network Protocol — Serialization & Strict Validation', () => {
           pieceId: 'black-pawn-4',
           abilityId: 'sandevistan',
         }, // self-cast Sandevistan
+      },
+      {
+        type: 'action',
+        action: { type: 'LURE_CORPSE', neutralId: 'corpse-1', to: { row: 4, col: 4 } },
       },
       {
         type: 'action',
@@ -164,14 +199,15 @@ describe('P2P Network Protocol — Serialization & Strict Validation', () => {
       [],
       {},
       { type: 'unknown_packet' },
-      { type: 'hello', version: 999 },
       { type: 'action', action: { type: 'MOVE_PIECE', pieceId: '', to: { row: 3, col: 4 } } },
-      { type: 'action', action: { type: 'MOVE_PIECE', pieceId: 'p1', to: { row: 8, col: 0 } } },
+      { type: 'action', action: { type: 'MOVE_PIECE', pieceId: 'p1', to: { row: 12, col: 0 } } },
       { type: 'action', action: { type: 'MOVE_PIECE', pieceId: 'p1', to: { row: -1, col: 0 } } },
       { type: 'action', action: { type: 'MOVE_PIECE', pieceId: 'p1', to: { row: 1.5, col: 2 } } },
+      { type: 'action', action: { type: 'MOVE_PIECE', pieceId: 'p1', to: { row: 0, col: 0 }, promotionUnitId: 'fake_unit' } },
       { type: 'action', action: { type: 'USE_ABILITY', pieceId: 'p1', target: { row: 3, col: 3 } } }, // missing abilityId!
       { type: 'action', action: { type: 'USE_ABILITY', pieceId: 'p1', abilityId: 'fake_skill', target: { row: 3, col: 3 } } },
-      { type: 'action', action: { type: 'USE_ABILITY', pieceId: 'p1', abilityId: 'heat_vision', target: { row: 9, col: 9 } } },
+      { type: 'action', action: { type: 'USE_ABILITY', pieceId: 'p1', abilityId: 'heat_vision', target: { row: 12, col: 12 } } },
+      { type: 'action', action: { type: 'LURE_CORPSE', neutralId: '', to: { row: 2, col: 2 } } },
       {
         type: 'sync_state',
         state,
@@ -204,7 +240,37 @@ describe('P2P Network Protocol — Serialization & Strict Validation', () => {
     expect(formatPeerErrorMessage('timeout')).toContain('время ожидания');
     expect(formatPeerErrorMessage('network')).toContain('сигнальным сервером');
     expect(formatPeerErrorMessage('browser-incompatible')).toContain('WebRTC');
+    expect(formatPeerErrorMessage('version-mismatch', 'Версия не совпадает')).toBe(
+      'Версия не совпадает'
+    );
     expect(formatPeerErrorMessage('unknown-err', 'Custom fallback')).toBe('Custom fallback');
+  });
+
+  it('enforces P2P Protocol v2 version compatibility handshake and deterministic seed generation', () => {
+    expect(PROTOCOL_VERSION).toBe(2);
+
+    // Matching v2 protocol -> compatible
+    expect(checkProtocolCompatibility(2, '1.2.0', 2, '1.2.0')).toEqual({ compatible: true });
+
+    // v1 peer -> rejected with BOTH versions clearly stated!
+    const oldPeer = checkProtocolCompatibility(2, '1.2.0', 1, '1.1.0');
+    expect(oldPeer.compatible).toBe(false);
+    expect(oldPeer.reason).toContain('v1.2.0');
+    expect(oldPeer.reason).toContain('протокол v2');
+    expect(oldPeer.reason).toContain('v1.1.0');
+    expect(oldPeer.reason).toContain('протокол v1');
+
+    // Missing version field (legacy/malformed hello) -> parsed with version: null and rejected!
+    const parsedLegacyHello = parseP2PMessage({ type: 'hello' });
+    expect(parsedLegacyHello).toEqual({ type: 'hello', version: null, appVersion: undefined });
+    const missingVer = checkProtocolCompatibility(2, '1.2.0', null);
+    expect(missingVer.compatible).toBe(false);
+    expect(missingVer.reason).toContain('без версии протокола');
+
+    // Match seed generator produces non-zero 32-bit unsigned ints
+    const seed = generateMatchSeed(() => 0.5);
+    expect(seed).toBeGreaterThan(0);
+    expect(Number.isInteger(seed)).toBe(true);
   });
 });
 
@@ -378,5 +444,24 @@ describe('P2P Host-Authoritative Action Validation', () => {
     });
     expect(stepRes.ok).toBe(true);
     expect(stepRes.state.pieces.find((p) => p.id === blackKing.id)!.pos).toEqual({ row: 1, col: 2 });
+  });
+
+  it('allows Guest softlock END_TURN ONLY when Guest truly has 0 legal actions, and rejects otherwise', () => {
+    const state = createChessGame('chess_online', 905);
+    state.activeTeam = 'black';
+
+    // On a normal turn, Guest has legal moves -> END_TURN must be rejected!
+    const prematureSkip = validateAndApplyGuestAction(state, 'black', { type: 'END_TURN' });
+    expect(prematureSkip.ok).toBe(false);
+
+    // Freeze every Black piece -> 0 legal actions -> END_TURN must be accepted!
+    for (const p of state.pieces) {
+      if (p.team === 'black') {
+        p.frozenTurns = 1;
+      }
+    }
+    const softlockSkip = validateAndApplyGuestAction(state, 'black', { type: 'END_TURN' });
+    expect(softlockSkip.ok).toBe(true);
+    expect(softlockSkip.state.activeTeam).toBe('white');
   });
 });

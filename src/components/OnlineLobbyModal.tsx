@@ -121,7 +121,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-md sm:p-4">
-      <div className="arcade-scroll max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-cyan-500/45 bg-obsidian-900 p-4 shadow-[0_0_60px_rgba(34,211,238,0.2)] sm:p-6">
+      <div className="arcade-scroll max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-bb-border bg-bb-card p-4 shadow-2xl sm:p-6">
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -279,7 +279,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 <button
                   type="button"
                   onClick={onCreateRoom}
-                  className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-3 text-xs font-black uppercase tracking-wider text-white shadow-[0_0_24px_rgba(34,211,238,0.3)] transition hover:brightness-110 active:scale-[0.99] cursor-pointer"
+                  className="bb-btn-primary mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-black uppercase tracking-wider transition active:scale-[0.99] cursor-pointer"
                 >
                   <PlusCircle className="h-4 w-4" />
                   Создать комнату
@@ -322,7 +322,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               <button
                 type="submit"
                 disabled={status === 'connecting'}
-                className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 px-4 py-3 text-xs font-black uppercase tracking-wider text-white shadow-[0_0_24px_rgba(217,70,239,0.3)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                className="bb-btn-primary mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-black uppercase tracking-wider transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
               >
                 {status === 'connecting' ? (
                   <>

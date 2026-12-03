@@ -1,11 +1,17 @@
-import { executeAbilityOnState } from './abilities';
+import { executeAbilityOnState, getAbilityAvailability } from './abilities';
 import {
   addLog,
+  chebyshevDist,
   cloneState,
   formatCoord,
+  getBoardSize,
   getMinionAt,
+  getNeutralAt,
+  getObstacleAt,
   getPieceAt,
   isBossAt,
+  isCellFree,
+  normalizeFacing,
   samePos,
 } from './board';
 import {
@@ -14,95 +20,186 @@ import {
   executeBossTurn,
   seedInitialBossTelegraphs,
 } from './bosses';
-import { CHARACTER_CATALOG } from './characters';
-import { damageBoss, damageMinion, eliminateChessPiece } from './combat';
+import { getActiveAbilities, getPieceDef } from './characters';
+import {
+  damageBoss,
+  damageMinion,
+  eliminateChessPiece,
+  isImmuneToSlowAndTraps,
+} from './combat';
+import {
+  createStandardFactionPieces,
+  createUnitPiece,
+  resolvePieceUnitId,
+} from './factions';
+import {
+  executeCorpseLure,
+  tickMadnessEndOfTurn,
+} from './factions/madnessLogic';
+import { promoteScoutToSpy, tickTurretsForTeam } from './factions/tf2Logic';
 import { getLegalMoves, isKingThreatened } from './moves';
 import {
   ActionResult,
+  BoardSize,
   BossId,
+  ChessMatchOptions,
+  DEFAULT_MATCH_MODIFIERS,
+  FactionId,
   GameAction,
   GameEvent,
   GameMode,
   GameState,
+  MatchModifiers,
   Piece,
-  PieceType,
+  Pos,
   Team,
 } from './types';
 
-function createStandardChessPieces(): Piece[] {
-  const backRank: PieceType[] = [
-    'rook',
-    'knight',
-    'bishop',
-    'queen',
-    'king',
-    'bishop',
-    'knight',
-    'rook',
-  ];
-  const pieces: Piece[] = [];
+export type BoardEventTurnHook = (
+  state: GameState,
+  endingTeam: Team,
+  nextTeam: Team,
+  events: GameEvent[]
+) => void;
 
-  const makePiece = (team: Team, type: PieceType, row: number, col: number, idx: number): Piece => {
-    const def = CHARACTER_CATALOG[type];
-    return {
-      id: `${team}-${type}-${idx}`,
-      type,
-      team,
-      pos: { row, col },
-      hp: def.raidHp,
-      maxHp: def.raidHp,
-      attack: def.raidAttack,
-      cooldowns: {},
-      frozenTurns: 0,
-      passiveUsed: false,
-      hasMoved: false,
-      hasActedThisTurn: false,
-      sandevistanActive: false,
-      sandevistanMovesLeft: 0,
-    };
-  };
+export type ZoneStepHook = (
+  state: GameState,
+  piece: Piece,
+  pos: Pos,
+  events: GameEvent[]
+) => void;
 
-  for (let c = 0; c < 8; c++) {
-    pieces.push(makePiece('black', backRank[c], 0, c, c));
-    pieces.push(makePiece('black', 'pawn', 1, c, c));
-    pieces.push(makePiece('white', 'pawn', 6, c, c));
-    pieces.push(makePiece('white', backRank[c], 7, c, c));
+let boardEventTurnHook: BoardEventTurnHook | null = null;
+let zoneStepHook: ZoneStepHook | null = null;
+
+export function registerBoardEventHooks(
+  turnHook: BoardEventTurnHook,
+  stepHook: ZoneStepHook
+): void {
+  boardEventTurnHook = turnHook;
+  zoneStepHook = stepHook;
+}
+
+/**
+ * Checks whether `team` has ANY legal move or usable active ability (softlock protection!).
+ */
+export function hasAnyLegalAction(state: GameState, team: Team = state.activeTeam): boolean {
+  if (state.winner) return false;
+  if (state.mode === 'boss_raid') return true;
+  if (state.activeTeam !== team) return false;
+
+  for (const piece of state.pieces) {
+    if (piece.team !== team) continue;
+    if (state.lockedPieceId && state.lockedPieceId !== piece.id) continue;
+    if (getLegalMoves(state, piece).length > 0) return true;
+    const actives = getActiveAbilities(piece);
+    for (const ab of actives) {
+      if (getAbilityAvailability(state, piece, ab.id).canUse) return true;
+    }
   }
 
-  return pieces;
+  // Neutral corpse lure is also a valid action if a corpse exists
+  if (!state.lockedPieceId && (state.neutrals ?? []).some((n) => n.kind === 'corpse')) {
+    return true;
+  }
+
+  return false;
 }
 
 export function createChessGame(
   mode: Extract<GameMode, 'chess_ai' | 'chess_pvp' | 'chess_online'>,
-  seed = Date.now() >>> 0
+  seedOrOptions: number | ChessMatchOptions = Date.now() >>> 0
 ): GameState {
+  const opts: ChessMatchOptions =
+    typeof seedOrOptions === 'number' ? { seed: seedOrOptions } : seedOrOptions;
+
+  const boardSize: BoardSize = opts.customSetup?.boardSize ?? opts.boardSize ?? 8;
+  const whiteFaction: FactionId = opts.whiteFaction ?? 'crossover';
+  const blackFaction: FactionId = opts.blackFaction ?? 'crossover';
+  const modifiers: MatchModifiers = {
+    ...DEFAULT_MATCH_MODIFIERS,
+    ...(opts.modifiers ?? {}),
+  };
+  const safeSeed = (opts.seed ?? Date.now()) >>> 0 || 1337;
+
+  let pieces: Piece[];
+  if (opts.customSetup && opts.customSetup.pieces.length > 0) {
+    pieces = opts.customSetup.pieces.map((item, idx) =>
+      createUnitPiece({
+        id: `${item.team}-${item.unitId}-${idx}`,
+        team: item.team,
+        unitId: item.unitId,
+        pos: item.pos,
+        twoLives: modifiers.twoLives,
+      })
+    );
+  } else {
+    pieces = createStandardFactionPieces(
+      boardSize,
+      whiteFaction,
+      blackFaction,
+      modifiers.twoLives
+    );
+  }
+
+  const initialNeutrals = (opts.customSetup?.neutrals ?? []).map((n, idx) => ({
+    id: `neutral-${n.kind}-${idx}`,
+    kind: n.kind,
+    name: n.kind === 'corpse' ? 'Нейтральный Труп' : 'Курица',
+    pos: { ...n.pos },
+    turnsRemaining: n.kind === 'corpse' ? 3 : 5,
+    hp: 1,
+    maxHp: 1,
+  }));
+
+  const eventPeriod =
+    modifiers.randomEvents === 'every_2'
+      ? 2
+      : modifiers.randomEvents === 'every_3'
+        ? 3
+        : 0;
+
   const state: GameState = {
     mode,
+    boardSize,
+    factions: { white: whiteFaction, black: blackFaction },
+    modifiers,
     turnNumber: 1,
     activeTeam: 'white',
-    pieces: createStandardChessPieces(),
+    pieces,
     obstacles: [],
+    zones: [],
+    neutrals: initialNeutrals,
+    pendingRevives: [],
+    fallenPieces: [],
     minions: [],
     boss: null,
     actionPoints: 1,
     maxActionPoints: 1,
     lockedPieceId: null,
     inCheckTeam: null,
+    lastMove: null,
     winner: null,
     winReason: null,
     log: [],
     stats: { turns: 1, damageDealt: 0, abilitiesUsed: 0, enemiesDefeated: 0 },
-    rngState: seed || 1337,
-    nextIdCounter: 1,
+    rngSeed: safeSeed,
+    rngState: safeSeed,
+    nextIdCounter: 100,
+    turnsUntilNextEvent: eventPeriod,
+    lastEventId: null,
+    fogTurns: 0,
+    extraTurnTeam: null,
+    consecutiveLosses: { white: 0, black: 0 },
   };
 
   addLog(
     state,
     mode === 'chess_ai'
-      ? 'Началась партия: Кроссовер-шахматы (Игрок vs ИИ). Уничтожьте вражеского Короля!'
+      ? `Началась партия (${boardSize}×${boardSize}): Игрок vs ИИ. Уничтожьте вражеского Короля!`
       : mode === 'chess_online'
-        ? 'Началась онлайн-партия P2P! Белые ходят первыми — уничтожьте вражеского Короля!'
-        : 'Началась партия: Кроссовер-шахматы (2 игрока). Ход Белых!',
+        ? `Началась онлайн-партия P2P (${boardSize}×${boardSize})! Белые ходят первыми.`
+        : `Началась партия (${boardSize}×${boardSize}, 2 игрока). Ход Белых!`,
     'info'
   );
   return state;
@@ -110,24 +207,39 @@ export function createChessGame(
 
 export function createBossGame(bossId: BossId, seed = Date.now() >>> 0): GameState {
   const boss = createInitialBoss(bossId);
+  const safeSeed = seed >>> 0 || 4242;
   const state: GameState = {
     mode: 'boss_raid',
+    boardSize: 8,
+    factions: { white: 'crossover', black: 'crossover' },
+    modifiers: { ...DEFAULT_MATCH_MODIFIERS },
     turnNumber: 1,
     activeTeam: 'white',
     pieces: createBossRaidSquad(),
     obstacles: [],
+    zones: [],
+    neutrals: [],
+    pendingRevives: [],
+    fallenPieces: [],
     minions: [],
     boss,
     actionPoints: 2,
     maxActionPoints: 2,
     lockedPieceId: null,
     inCheckTeam: null,
+    lastMove: null,
     winner: null,
     winReason: null,
     log: [],
     stats: { turns: 1, damageDealt: 0, abilitiesUsed: 0, enemiesDefeated: 0 },
-    rngState: seed || 4242,
+    rngSeed: safeSeed,
+    rngState: safeSeed,
     nextIdCounter: 1,
+    turnsUntilNextEvent: 0,
+    lastEventId: null,
+    fogTurns: 0,
+    extraTurnTeam: null,
+    consecutiveLosses: { white: 0, black: 0 },
   };
 
   seedInitialBossTelegraphs(state);
@@ -151,21 +263,41 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
   const events: GameEvent[] = [];
 
   if (action.type === 'END_TURN') {
-    // Allow ending turn in Boss Raid (or finishing remaining Sandevistan action early)
     if (state.mode === 'boss_raid') {
       clearSandevistanLock(state);
       finishBossRaidRound(state, events);
       return { state, events, valid: true };
     }
 
-    // In Chess, allow ending turn early ONLY if Sandevistan still has its optional 2nd action
-    if (state.lockedPieceId) {
+    // In Chess: allow END_TURN during multi-move lock OR when side has 0 legal actions (softlock guard!)
+    if (state.lockedPieceId || !hasAnyLegalAction(state, state.activeTeam)) {
+      if (!state.lockedPieceId) {
+        addLog(
+          state,
+          `${state.activeTeam === 'white' ? 'Белые' : 'Чёрные'} пропустили ход (нет доступных действий).`,
+          'warning'
+        );
+      }
       clearSandevistanLock(state);
       finishChessTurn(state, events);
+      updateCheckStatus(state);
       return { state, events, valid: true };
     }
 
     return { state: prevState, events: [], valid: false };
+  }
+
+  if (action.type === 'LURE_CORPSE') {
+    if (state.mode === 'boss_raid' || state.lockedPieceId) {
+      return { state: prevState, events: [], valid: false };
+    }
+    const ok = executeCorpseLure(state, action.neutralId, action.to, events);
+    if (!ok) return { state: prevState, events: [], valid: false };
+    if (!state.winner) {
+      finishChessTurn(state, events);
+    }
+    updateCheckStatus(state);
+    return { state, events, valid: true };
   }
 
   if (action.type === 'USE_ABILITY') {
@@ -177,7 +309,8 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
       piece,
       action.abilityId,
       action.target,
-      events
+      events,
+      action.secondaryTarget
     );
     if (!ok) return { state: prevState, events: [], valid: false };
 
@@ -204,12 +337,21 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
     }
 
     const from = { ...piece.pos };
+    const unitId = resolvePieceUnitId(piece);
+    const boardSize = getBoardSize(state);
+
+    // Madness Rules "Fury" activates automatic 2-move chain on first move!
+    if (piece.furyActive && !piece.sandevistanActive) {
+      piece.furyActive = false;
+      piece.sandevistanActive = true;
+      piece.sandevistanMovesLeft = 2;
+      state.lockedPieceId = piece.id;
+    }
+
     const isSandevistanMove = piece.sandevistanActive && piece.sandevistanMovesLeft > 0;
-    const isSecondFreeSandevistan =
-      isSandevistanMove && piece.sandevistanMovesLeft === 1;
+    const isSecondFreeSandevistan = isSandevistanMove && piece.sandevistanMovesLeft === 1;
 
     if (state.mode === 'boss_raid' && isBossAt(state.boss, action.to)) {
-      // Bounce-back attack against Boss! Hero lunges onto boss cell, deals damage, bounces back to origin!
       piece.hasMoved = true;
       events.push({
         type: 'bounce_attack',
@@ -218,16 +360,16 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         target: { ...action.to },
         sandevistan: isSandevistanMove,
       });
-      const def = CHARACTER_CATALOG[piece.type];
+      const def = getPieceDef(piece);
       damageBoss(state, piece.attack, action.to, def.name, events);
     } else if (state.mode === 'boss_raid' && getMinionAt(state, action.to)) {
-      // Attack minion: if killed, occupy cell; if survives, bounce back!
       const minion = getMinionAt(state, action.to)!;
-      const def = CHARACTER_CATALOG[piece.type];
+      const def = getPieceDef(piece);
       piece.hasMoved = true;
       const killed = damageMinion(state, minion, piece.attack, def.name, events);
       if (killed) {
         piece.pos = { ...action.to };
+        state.lastMove = { from, to: { ...action.to }, kind: 'capture', pieceId: piece.id };
         events.push({
           type: 'move',
           pieceId: piece.id,
@@ -245,57 +387,299 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         });
       }
     } else {
-      // Standard move or Crossover Chess capture
+      // Standard / Faction Chess move & combat
+      const wasHypnotized = Boolean(piece.hypnotizedDir);
+      const hypnotizerId = piece.hypnotizedBy;
+      piece.hypnotizedDir = null;
+      piece.hypnotizedBy = null;
+
+      const isRangedCapture =
+        chosenMove.isAttack &&
+        (unitId === 'tf2_sniper' || unitId === 'mc_sanford');
+
+      const obstacleTarget = getObstacleAt(state, action.to);
+      const neutralTarget = getNeutralAt(state, action.to);
       const victim = getPieceAt(state, action.to);
-      if (victim && victim.team !== piece.team) {
-        events.push({ type: 'sound', sfx: 'capture' });
-        eliminateChessPiece(state, victim, piece, events);
+
+      let bouncedBack = false;
+      let capturedEnemy = false;
+
+      if (obstacleTarget && obstacleTarget.kind === 'turret') {
+        state.obstacles = state.obstacles.filter((o) => o.id !== obstacleTarget.id);
+        events.push(
+          { type: 'vfx_burst', kind: 'hit', pos: { ...action.to } },
+          { type: 'floating_text', pos: { ...action.to }, text: 'ТУРЕЛЬ СБИТА!', color: 'amber' },
+          { type: 'sound', sfx: 'capture' }
+        );
+        addLog(state, `${getPieceDef(piece).name} уничтожил вражескую турель!`, 'damage');
+        if (isRangedCapture) bouncedBack = true;
+      } else if (neutralTarget) {
+        state.neutrals = state.neutrals.filter((n) => n.id !== neutralTarget.id);
+        events.push(
+          { type: 'vfx_burst', kind: 'hit', pos: { ...action.to } },
+          { type: 'sound', sfx: 'capture' }
+        );
+        addLog(state, `${getPieceDef(piece).name} убрал: ${neutralTarget.name}!`, 'info');
+      } else if (victim) {
+        // Phobos Hypnosis friendly-fire check!
+        if (wasHypnotized && victim.team === piece.team) {
+          events.push({ type: 'sound', sfx: 'capture' });
+          const killedAlly = eliminateChessPiece(
+            state,
+            victim,
+            piece,
+            events,
+            'Гипноз Фобоса'
+          );
+          if (!killedAlly) bouncedBack = true;
+          const phobos = hypnotizerId
+            ? state.pieces.find((p) => p.id === hypnotizerId)
+            : undefined;
+          if (phobos && !state.winner) {
+            piece.originalTeam = piece.team;
+            piece.team = phobos.team;
+            piece.mindControlledBy = phobos.team;
+            piece.mindControlTurns = 1;
+            events.push({
+              type: 'floating_text',
+              pos: { ...action.to },
+              text: 'ПОД КОНТРОЛЕМ ФОБОСА!',
+              color: 'violet',
+            });
+            addLog(
+              state,
+              `${getPieceDef(piece).name} ударил союзника под гипнозом и перешёл к Фобосу на 1 ход!`,
+              'warning'
+            );
+          }
+        } else if (victim.team !== piece.team) {
+          events.push({ type: 'sound', sfx: isRangedCapture ? 'laser' : 'capture' });
+          if (isRangedCapture) {
+            events.push({
+              type: 'vfx_beam',
+              kind: unitId === 'mc_sanford' ? 'harpoon' : 'laser',
+              from,
+              to: { ...action.to },
+            });
+          }
+          const eliminated = eliminateChessPiece(
+            state,
+            victim,
+            piece,
+            events,
+            unitId === 'tf2_sniper'
+              ? 'Выстрел Снайпера'
+              : unitId === 'mc_sanford'
+                ? 'Гарпун Сэнфорда'
+                : undefined,
+            { attackerOrigin: from }
+          );
+          capturedEnemy = eliminated;
+          if (isRangedCapture) {
+            bouncedBack = true; // Sniper & Sanford shoot without moving onto enemy tile!
+          } else if (
+            !eliminated &&
+            state.pieces.some((p) => p.id === victim.id && samePos(p.pos, action.to))
+          ) {
+            bouncedBack = true;
+            events.push({
+              type: 'bounce_attack',
+              pieceId: piece.id,
+              from,
+              target: { ...action.to },
+              sandevistan: isSandevistanMove,
+            });
+          }
+        }
       } else {
         events.push({ type: 'sound', sfx: isSandevistanMove ? 'sandevistan' : 'move' });
         if (state.mode !== 'boss_raid') {
           const teamLabel = piece.team === 'white' ? 'Белые' : 'Чёрные';
-          const def = CHARACTER_CATALOG[piece.type];
+          const def = getPieceDef(piece);
           addLog(
             state,
-            `${teamLabel}: ${def.name} ${formatCoord(from)} → ${formatCoord(action.to)}${isSandevistanMove ? ' (Сандевистан)' : ''}`,
+            `${teamLabel}: ${def.name} ${formatCoord(from, boardSize)} → ${formatCoord(action.to, boardSize)}${isSandevistanMove ? ' (Ускорение)' : ''}`,
             isSandevistanMove ? 'ability' : 'info'
           );
         }
       }
 
-      piece.pos = { ...action.to };
+      // Move piece unless ranged/bounced or already destroyed by own capture blast
+      const stillExists = state.pieces.some((p) => p.id === piece.id);
+      if (stillExists && !bouncedBack) {
+        piece.pos = { ...action.to };
+      }
+
+      // Update facing vector
       piece.hasMoved = true;
-      events.push({
-        type: 'move',
-        pieceId: piece.id,
+      piece.facing = normalizeFacing(
+        from,
+        action.to,
+        piece.facing ?? { row: piece.team === 'white' ? -1 : 1, col: 0 }
+      );
+      state.lastMove = {
         from,
         to: { ...action.to },
-        sandevistan: isSandevistanMove,
-      });
+        kind: chosenMove.isAttack ? 'capture' : 'move',
+        pieceId: piece.id,
+      };
+      if (!bouncedBack && stillExists) {
+        events.push({
+          type: 'move',
+          pieceId: piece.id,
+          from,
+          to: { ...action.to },
+          sandevistan: isSandevistanMove,
+        });
+      }
 
-      // Pawn promotion in Crossover Chess -> becomes Superman (Queen)!
-      if (
-        state.mode !== 'boss_raid' &&
-        piece.type === 'pawn' &&
-        ((piece.team === 'white' && piece.pos.row === 0) ||
-          (piece.team === 'black' && piece.pos.row === 7))
-      ) {
-        piece.type = 'queen';
-        piece.cooldowns = {};
-        piece.sandevistanActive = false;
-        piece.sandevistanMovesLeft = 0;
-        if (state.lockedPieceId === piece.id) {
-          state.lockedPieceId = null;
+      // Faction post-move / post-capture passives:
+      if (stillExists && !state.winner) {
+        // TF2 Heavy Spin-up: moved to empty tile -> spun up next turn; attacked -> clears spin-up
+        if (unitId === 'tf2_heavy') {
+          piece.heavySpunUp = !chosenMove.isAttack;
         }
-        events.push(
-          { type: 'floating_text', pos: { ...piece.pos }, text: 'СУПЕРМЕН!', color: 'amber' },
-          { type: 'vfx_burst', kind: 'revive', pos: { ...piece.pos } }
-        );
-        addLog(
-          state,
-          `Дэвид Мартинес дошёл до конца доски и превратился в Супермена (${formatCoord(piece.pos)})!`,
-          'ability'
-        );
+        // TF2 Sniper: anchored buff consumed after shooting/moving
+        if (unitId === 'tf2_sniper' && piece.sniperAnchored) {
+          piece.sniperAnchored = false;
+        }
+        // TF2 Demoman: stickyJump consumed on jump; capture triggers self-detonation!
+        if (unitId === 'tf2_demoman') {
+          if (piece.stickyJumpReady) {
+            piece.stickyJumpReady = false;
+          }
+          if (capturedEnemy) {
+            const blastOrigin = { ...piece.pos };
+            const blastVictims = state.pieces.filter(
+              (p) => p.id !== piece.id && chebyshevDist(p.pos, blastOrigin) <= 1
+            );
+            state.pieces = state.pieces.filter((p) => p.id !== piece.id);
+            events.push(
+              { type: 'vfx_burst', kind: 'phase2', pos: blastOrigin },
+              { type: 'floating_text', pos: blastOrigin, text: 'ПОДРЫВ!', color: 'red' },
+              { type: 'sound', sfx: 'bossRoar' }
+            );
+            addLog(state, 'Подрывник сдетонировал при взятии, накрыв радиус 1!', 'warning');
+            for (const bv of blastVictims) {
+              if (state.winner) break;
+              const alive = state.pieces.find((p) => p.id === bv.id);
+              if (alive) {
+                eliminateChessPiece(state, alive, piece, events, 'Подрыв Подрывника', {
+                  isExplosion: true,
+                  isIndirect: true,
+                });
+              }
+            }
+          }
+        }
+        // Madness Hank: Adrenaline (+1 jump range for 1 turn after capture)
+        if (unitId === 'mc_hank') {
+          piece.adrenalineActive = capturedEnemy;
+          if (capturedEnemy) {
+            events.push({
+              type: 'floating_text',
+              pos: { ...piece.pos },
+              text: 'АДРЕНАЛИН!',
+              color: 'red',
+            });
+          }
+        }
+        // Madness Deimos: Recoil passive (steps 1 tile back after capturing if free!)
+        if (unitId === 'mc_deimos' && capturedEnemy && !bouncedBack) {
+          const backDr = Math.sign(from.row - action.to.row);
+          const backDc = Math.sign(from.col - action.to.col);
+          const recoilPos = { row: piece.pos.row + backDr, col: piece.pos.col + backDc };
+          if (isCellFree(state, recoilPos)) {
+            piece.pos = recoilPos;
+            events.push({
+              type: 'floating_text',
+              pos: recoilPos,
+              text: 'ОТСКОК!',
+              color: 'cyan',
+            });
+          }
+        }
+
+        // Zone step-on triggers (Web, Bloodstain, Portals, Mines, Gifts, Turret Crates)
+        const alivePiece = state.pieces.find((p) => p.id === piece.id);
+        if (alivePiece && !bouncedBack) {
+          const steppedWeb = (state.zones ?? []).some(
+            (z) => z.kind === 'web' && samePos(z.pos, alivePiece.pos) && z.owner !== alivePiece.team
+          );
+          if (steppedWeb && !isImmuneToSlowAndTraps(alivePiece)) {
+            alivePiece.webbedStage = 1;
+            events.push({
+              type: 'floating_text',
+              pos: { ...alivePiece.pos },
+              text: 'В ПАУТИНЕ!',
+              color: 'white',
+            });
+            addLog(state, `${getPieceDef(alivePiece).name} застрял в паутине на 1 ход!`, 'warning');
+          }
+
+          const steppedBlood = (state.zones ?? []).some(
+            (z) => z.kind === 'blood' && samePos(z.pos, alivePiece.pos)
+          );
+          if (steppedBlood && !isImmuneToSlowAndTraps(alivePiece)) {
+            alivePiece.bloodTrappedTurns = 2; // lasts through their next turn
+          }
+
+          zoneStepHook?.(state, alivePiece, alivePiece.pos, events);
+        }
+
+        // Pawn Promotions across all 3 factions!
+        const promoPiece = state.pieces.find((p) => p.id === piece.id);
+        if (
+          promoPiece &&
+          state.mode !== 'boss_raid' &&
+          ((promoPiece.team === 'white' && promoPiece.pos.row === 0) ||
+            (promoPiece.team === 'black' && promoPiece.pos.row === boardSize - 1))
+        ) {
+          const pUnit = resolvePieceUnitId(promoPiece);
+          if (pUnit === 'david') {
+            promoPiece.type = 'queen';
+            promoPiece.unitId = 'superman';
+            promoPiece.cooldowns = {};
+            promoPiece.sandevistanActive = false;
+            promoPiece.sandevistanMovesLeft = 0;
+            if (state.lockedPieceId === promoPiece.id) state.lockedPieceId = null;
+            events.push(
+              { type: 'floating_text', pos: { ...promoPiece.pos }, text: 'СУПЕРМЕН!', color: 'amber' },
+              { type: 'vfx_burst', kind: 'revive', pos: { ...promoPiece.pos } }
+            );
+            addLog(
+              state,
+              `Дэвид Мартинес дошёл до конца доски и превратился в Супермена (${formatCoord(promoPiece.pos, boardSize)})!`,
+              'ability'
+            );
+          } else if (pUnit === 'tf2_scout') {
+            promoteScoutToSpy(state, promoPiece, events);
+          } else if (pUnit === 'mc_grunt') {
+            const targetPromo = action.promotionUnitId === 'mc_tricky' ? 'mc_tricky' : 'mc_grunt_bat';
+            promoPiece.unitId = targetPromo;
+            promoPiece.type = targetPromo === 'mc_tricky' ? 'queen' : 'pawn';
+            promoPiece.cooldowns = {};
+            if (targetPromo === 'mc_tricky') {
+              promoPiece.trickyPhase = 'clown';
+              promoPiece.trickyReviveUsed = false;
+            }
+            events.push(
+              {
+                type: 'floating_text',
+                pos: { ...promoPiece.pos },
+                text: targetPromo === 'mc_tricky' ? 'ТРИКИ!' : 'С БИТОЙ!',
+                color: 'red',
+              },
+              { type: 'vfx_burst', kind: 'revive', pos: { ...promoPiece.pos } },
+              { type: 'sound', sfx: 'revive' }
+            );
+            addLog(
+              state,
+              `Грайндхед превратился в ${targetPromo === 'mc_tricky' ? 'Трики' : 'Грайндхеда с битой'}!`,
+              'ability'
+            );
+          }
+        }
       }
     }
 
@@ -303,20 +687,16 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
       return { state, events, valid: true };
     }
 
-    // Handle Sandevistan multi-action progression vs normal action end
+    // Handle Sandevistan / Fury / Holiday multi-action progression vs normal action end
     if (isSandevistanMove) {
       piece.sandevistanMovesLeft = Math.max(0, piece.sandevistanMovesLeft - 1);
 
       if (piece.sandevistanMovesLeft > 0) {
-        // First of the 2 Sandevistan actions completed!
         if (state.mode === 'boss_raid') {
-          // 1st move consumes 1 normal AP; 2nd move will be FREE (0 AP)!
           state.actionPoints = Math.max(0, state.actionPoints - 1);
-          // Keep piece usable for its 2nd free action
           piece.hasActedThisTurn = false;
           state.lockedPieceId = piece.id;
 
-          // If David has no legal moves left after 1st move, close Sandevistan cleanly
           if (getLegalMoves(state, piece).length === 0) {
             piece.sandevistanActive = false;
             piece.sandevistanMovesLeft = 0;
@@ -327,7 +707,6 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
             }
           }
         } else {
-          // Crossover Chess: turn stays with the same player for David's 2nd move!
           state.lockedPieceId = piece.id;
           if (getLegalMoves(state, piece).length === 0) {
             piece.sandevistanActive = false;
@@ -337,7 +716,6 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           }
         }
       } else {
-        // Second (final) Sandevistan action completed!
         piece.sandevistanActive = false;
         piece.sandevistanMovesLeft = 0;
         state.lockedPieceId = null;
@@ -364,8 +742,8 @@ export function applyResign(prevState: GameState, resigningTeam: Team): ActionRe
 
   const state = cloneState(prevState);
   const winnerTeam: Team = resigningTeam === 'white' ? 'black' : 'white';
-  const resignLabel = resigningTeam === 'white' ? 'Белые (Неон-Циан)' : 'Чёрные (Неон-Алые)';
-  const winnerLabel = winnerTeam === 'white' ? 'Белые (Неон-Циан)' : 'Чёрные (Неон-Алые)';
+  const resignLabel = resigningTeam === 'white' ? 'Белые' : 'Чёрные';
+  const winnerLabel = winnerTeam === 'white' ? 'Белые' : 'Чёрные';
 
   state.winner = winnerTeam;
   state.lockedPieceId = null;
@@ -419,16 +797,47 @@ function tickPieceCooldowns(piece: Piece): void {
     }
   }
   piece.cooldowns = next;
+  if (piece.kryptonPassiveCd && piece.kryptonPassiveCd > 0) {
+    piece.kryptonPassiveCd -= 1;
+  }
+  if (piece.sithArmorCd && piece.sithArmorCd > 0) {
+    piece.sithArmorCd -= 1;
+  }
 }
 
-function finishChessTurn(state: GameState, _events: GameEvent[]): void {
+function finishChessTurn(state: GameState, events: GameEvent[]): void {
   const endingTeam = state.activeTeam;
-  const nextTeam: Team = endingTeam === 'white' ? 'black' : 'white';
 
-  // Unfreeze endingTeam pieces (their 1-turn freeze has now been served!)
+  // Run Engineer auto-turrets for endingTeam before switching turn!
+  tickTurretsForTeam(state, endingTeam, events);
+  if (state.winner) return;
+
+  // Handle "Double Turn" Random Event!
+  let nextTeam: Team = endingTeam === 'white' ? 'black' : 'white';
+  if (state.extraTurnTeam === endingTeam) {
+    state.extraTurnTeam = null;
+    nextTeam = endingTeam;
+    addLog(
+      state,
+      `${endingTeam === 'white' ? 'Белые' : 'Чёрные'} используют Двойной ход!`,
+      'ability'
+    );
+  }
+
+  // Tick Madness end-of-turn mechanics (Tricky pushback/revives, Bomber mines, Corpses, Webs)
+  tickMadnessEndOfTurn(state, endingTeam, nextTeam, events);
+  if (state.winner) return;
+
+  // Clear 1-turn statuses for endingTeam
   for (const p of state.pieces) {
-    if (p.team === endingTeam && p.frozenTurns > 0) {
-      p.frozenTurns -= 1;
+    if (p.team === endingTeam) {
+      if (p.frozenTurns > 0) p.frozenTurns -= 1;
+      if (p.stunnedTurns && p.stunnedTurns > 0) p.stunnedTurns -= 1;
+      if (p.reloadTurns && p.reloadTurns > 0) p.reloadTurns -= 1;
+      if (p.noAttackTurns && p.noAttackTurns > 0) p.noAttackTurns -= 1;
+      if (p.bloodTrappedTurns && p.bloodTrappedTurns > 0) p.bloodTrappedTurns -= 1;
+      if (p.invulnerableTurns && p.invulnerableTurns > 0) p.invulnerableTurns -= 1;
+      p.trickyToggledThisTurn = false;
     }
     p.sandevistanActive = false;
     p.sandevistanMovesLeft = 0;
@@ -436,29 +845,42 @@ function finishChessTurn(state: GameState, _events: GameEvent[]): void {
 
   state.lockedPieceId = null;
   state.activeTeam = nextTeam;
-  if (nextTeam === 'white') {
+  if (nextTeam === 'white' && endingTeam === 'black') {
     state.turnNumber += 1;
     state.stats.turns = state.turnNumber;
+    if (state.fogTurns > 0) state.fogTurns -= 1;
   }
 
-  // Tick down all independent cooldowns & obstacles owned by nextTeam at start of their turn
+  // Tick down cooldowns, disguise, obstacles & zones for nextTeam
   for (const p of state.pieces) {
     if (p.team === nextTeam) {
       tickPieceCooldowns(p);
+      if (p.disguisedTurns && p.disguisedTurns > 0) {
+        p.disguisedTurns -= 1;
+      }
     }
   }
 
   state.obstacles = state.obstacles
     .map((o) => (o.owner === nextTeam ? { ...o, turnsRemaining: o.turnsRemaining - 1 } : o))
     .filter((o) => o.turnsRemaining > 0);
+
+  state.zones = (state.zones ?? [])
+    .map((z) =>
+      z.owner === nextTeam || (z.owner === 'neutral' && nextTeam === 'white' && endingTeam === 'black')
+        ? { ...z, turnsRemaining: z.turnsRemaining - 1 }
+        : z
+    )
+    .filter((z) => z.turnsRemaining > 0 || z.kind === 'fire_telegraph');
+
+  // Trigger deterministic Random Board Events hook (Phase 5!)
+  boardEventTurnHook?.(state, endingTeam, nextTeam, events);
 }
 
 function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
-  // Run Boss turn (telegraph resolution, minions, boss movement, next telegraphs)
   executeBossTurn(state, events);
   if (state.winner) return;
 
-  // Start next player round
   state.turnNumber += 1;
   state.stats.turns = state.turnNumber;
   state.actionPoints = state.maxActionPoints;
@@ -470,12 +892,16 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
     p.sandevistanMovesLeft = 0;
     tickPieceCooldowns(p);
     if (p.frozenTurns > 0) p.frozenTurns -= 1;
+    if (p.stunnedTurns && p.stunnedTurns > 0) p.stunnedTurns -= 1;
   }
 
-  // Tick down player obsidian blocks
   state.obstacles = state.obstacles
     .map((o) => ({ ...o, turnsRemaining: o.turnsRemaining - 1 }))
     .filter((o) => o.turnsRemaining > 0);
+
+  state.zones = (state.zones ?? [])
+    .map((z) => ({ ...z, turnsRemaining: z.turnsRemaining - 1 }))
+    .filter((z) => z.turnsRemaining > 0);
 }
 
 function updateCheckStatus(state: GameState): void {
