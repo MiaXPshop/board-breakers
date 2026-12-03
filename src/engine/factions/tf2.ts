@@ -18,6 +18,7 @@ export const TF2_UNITS: Record<
     name: 'Скаут',
     universe: 'Team Fortress 2',
     accentHex: '#38bdf8',
+    movementNote: 'Ходит на 1 клетку вперёд, бьёт по диагонали вперёд; на краю доски превращается в Шпиона.',
     abilities: [
       {
         id: 'tf2_double_dash',
@@ -46,7 +47,21 @@ export const TF2_UNITS: Record<
     name: 'Шпион',
     universe: 'Team Fortress 2',
     accentHex: '#6366f1',
+    movementNote: 'Ходит на 1 клетку в любом направлении; бьёт только врагов, стоящих спиной или боком.',
     abilities: [
+      {
+        id: 'tf2_backstab',
+        name: 'Удар в спину',
+        type: 'passive',
+        cooldown: 0,
+        range: 1,
+        accentHex: '#a855f7',
+        shortDesc: 'Бьёт только фигуры, стоящие спиной или боком (учитывается направление взгляда).',
+        chessDesc:
+          'Пассивка: ходит на 1 клетку в любом направлении, но может атаковать только цели, повёрнутые к нему спиной или боком (направление взгляда хранится по последнему ходу).',
+        bossDesc: 'Удар в спину.',
+        bossDamage: 24,
+      },
       {
         id: 'tf2_disguise',
         name: 'Маскировка',
@@ -61,19 +76,6 @@ export const TF2_UNITS: Record<
         bossDesc: 'Скрывается на 1 ход.',
         bossDamage: 0,
       },
-      {
-        id: 'tf2_backstab',
-        name: 'Удар в спину',
-        type: 'passive',
-        cooldown: 0,
-        range: 1,
-        accentHex: '#a855f7',
-        shortDesc: 'Бьёт только фигуры, стоящие спиной или боком.',
-        chessDesc:
-          'Пассивка: ходит на 1 клетку в любом направлении, но может атаковать только цели, повёрнутые к нему спиной или боком (направление взгляда хранится по последнему ходу).',
-        bossDesc: 'Удар в спину.',
-        bossDamage: 24,
-      },
     ],
     raidHp: 35,
     raidAttack: 24,
@@ -87,6 +89,7 @@ export const TF2_UNITS: Record<
     name: 'Инженер',
     universe: 'Team Fortress 2',
     accentHex: '#f59e0b',
+    movementNote: 'Ходит как ладья, но не может проходить сквозь собственные турели.',
     abilities: [
       {
         id: 'tf2_build_turret',
@@ -114,6 +117,7 @@ export const TF2_UNITS: Record<
     name: 'Подрывник',
     universe: 'Team Fortress 2',
     accentHex: '#f97316',
+    movementNote: 'Ходит как конь; при взятии врага или собственной гибели подрывает радиус 1 (включая союзников).',
     abilities: [
       {
         id: 'tf2_sticky_jump',
@@ -139,7 +143,7 @@ export const TF2_UNITS: Record<
         accentHex: '#ef4444',
         shortDesc: 'Взрывает все фигуры в радиусе 1 (вкл. свои) и погибает сам.',
         chessDesc:
-          'Активка / Пассивка: при взятии или ручной активации подрывает все фигуры в радиусе 1 (включая союзников!) и уничтожается сам.',
+          'Ручной подрыв: мгновенно взрывает все фигуры в радиусе 1 (включая союзников!) и уничтожается сам.',
         bossDesc: 'Взрыв по площади.',
         bossDamage: 26,
       },
@@ -156,6 +160,7 @@ export const TF2_UNITS: Record<
     name: 'Снайпер',
     universe: 'Team Fortress 2',
     accentHex: '#eab308',
+    movementNote: 'Ходит по диагонали (как слон), но бьёт только по прямой на дистанции 2–4 клетки без перемещения (не в упор).',
     abilities: [
       {
         id: 'tf2_anchor_scope',
@@ -184,6 +189,7 @@ export const TF2_UNITS: Record<
     name: 'Медик',
     universe: 'Team Fortress 2',
     accentHex: '#10b981',
+    movementNote: 'Ходит как ферзь, но не может бить врагов обычным ходом (убивает только Убер-зарядом).',
     abilities: [
       {
         id: 'tf2_swap',
@@ -226,7 +232,21 @@ export const TF2_UNITS: Record<
     name: 'Пулемётчик',
     universe: 'Team Fortress 2',
     accentHex: '#dc2626',
+    movementNote: 'Ходит на 1 клетку вперёд или вбок (не назад); после перемещения на след. ход может только атаковать.',
     abilities: [
+      {
+        id: 'tf2_spin_up',
+        name: 'Раскрутка',
+        type: 'passive',
+        cooldown: 0,
+        range: 1,
+        accentHex: '#f59e0b',
+        shortDesc: 'Не ходит назад; после перемещения на след. ход может только атаковать или стрелять.',
+        chessDesc:
+          'Пассивка: ходит на 1 клетку (не назад). После перемещения на следующем ходу раскручивает миниган — не может двигаться, но может атаковать или стрелять.',
+        bossDesc: 'Тяжёлый огонь с места.',
+        bossDamage: 0,
+      },
       {
         id: 'tf2_minigun',
         name: 'Миниган',
@@ -239,19 +259,6 @@ export const TF2_UNITS: Record<
           'Очередь из минигана по прямой (8 направлений, до 2 клеток) без перемещения. КД: 2 хода.',
         bossDesc: 'Очередь из минигана.',
         bossDamage: 22,
-      },
-      {
-        id: 'tf2_spin_up',
-        name: 'Раскрутка',
-        type: 'passive',
-        cooldown: 0,
-        range: 1,
-        accentHex: '#f59e0b',
-        shortDesc: 'Не ходит назад; после перемещения на след. ход может только атаковать.',
-        chessDesc:
-          'Пассивка: ходит на 1 клетку (не назад). После перемещения на следующем ходу раскручивает миниган — не может двигаться, но может атаковать или стрелять.',
-        bossDesc: 'Тяжёлый огонь с места.',
-        bossDamage: 0,
       },
     ],
     raidHp: 65,

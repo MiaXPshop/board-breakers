@@ -75,6 +75,8 @@ export type AbilityId =
   | 'tf2_spin_up'
   | 'tf2_minigun'
   // Madness Combat Base
+  | 'mc_grunt_charge'
+  | 'mc_grunt_bat_strike'
   | 'mc_ram'
   | 'mc_adrenaline'
   | 'mc_hook_jump'
@@ -91,6 +93,7 @@ export type AbilityId =
   | 'mc_collapse_web'
   | 'mc_chain_lightning'
   | 'mc_hypnosis'
+  | 'mc_gol3m_plating'
   | 'mc_gol3m_fortify'
   | 'mc_gol3m_release'
   | 'mc_atp_aim'
@@ -214,7 +217,9 @@ export interface Piece {
   sniperAimLine?: { dir: Pos; cells: Pos[] } | null; // A.T.P. Sniper sight line
   reloadTurns?: number; // A.T.P. Sniper miss reload penalty
   bloodTrappedTurns?: number; // Madness Rules bloodstain (cannot retreat)
-  furyActive?: boolean; // Madness Rules Fury (double move for 1 turn)
+  furyActive?: boolean; // Madness Rules Fury or Holiday (pending 2-move chain for 1 turn)
+  extraMovesLeft?: number; // Remaining chained moves for non-Sandevistan sources (Holiday / Madness Rage)
+  extraMoveSource?: 'event_holiday' | 'madness_rage' | null;
   kryptonPassiveCd?: number; // Superman Kryptonian Resilience 4-turn passive CD
   sithArmorCd?: number; // Vader Sith Armor 3-turn passive CD
 }
@@ -461,6 +466,12 @@ export interface BattleStats {
   enemiesDefeated: number;
 }
 
+export type ExtraActionSource =
+  | 'sandevistan'
+  | 'event_double_turn'
+  | 'event_holiday'
+  | 'madness_rage';
+
 export interface GameState {
   mode: GameMode;
   boardSize: BoardSize;
@@ -479,6 +490,7 @@ export interface GameState {
   actionPoints: number;
   maxActionPoints: number;
   lockedPieceId: string | null;
+  extraActionSource: ExtraActionSource | null;
   inCheckTeam: Team | null;
   lastMove: LastMoveInfo | null;
   winner: 'white' | 'black' | 'boss' | null;

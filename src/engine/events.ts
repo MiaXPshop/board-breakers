@@ -221,10 +221,11 @@ export function triggerRandomEventById(
 
     case 'double_turn': {
       state.extraTurnTeam = activeTeam;
+      state.extraActionSource = 'event_double_turn';
       const anchor = state.pieces.find((p) => p.team === activeTeam)?.pos ?? { row: 0, col: 0 };
       events.push(
-        { type: 'floating_text', pos: anchor, text: 'ДВОЙНОЙ ХОД!', color: 'lime' },
-        { type: 'sound', sfx: 'sandevistan' }
+        { type: 'floating_text', pos: anchor, text: 'ДВОЙНОЙ ХОД!', color: 'cyan' },
+        { type: 'sound', sfx: 'shadowStep' }
       );
       addLog(
         state,
@@ -345,10 +346,12 @@ export function triggerRandomEventById(
       const lucky = pickRandom(state, allies);
       lucky.invulnerableTurns = 2; // protects through opponent's upcoming reply
       lucky.furyActive = true; // grants 2 consecutive moves on this turn!
+      lucky.extraMoveSource = 'event_holiday';
+      state.extraActionSource = 'event_holiday';
       events.push(
         { type: 'vfx_burst', kind: 'revive', pos: { ...lucky.pos } },
         { type: 'floating_text', pos: { ...lucky.pos }, text: 'ПРАЗДНИК! 🛡×2', color: 'amber' },
-        { type: 'sound', sfx: 'revive' }
+        { type: 'sound', sfx: 'shadowStep' }
       );
       addLog(
         state,

@@ -5,6 +5,7 @@ import { BoardConstructorModal } from './components/BoardConstructorModal';
 import { ActiveLungeAnim, ChessBoard } from './components/ChessBoard';
 import { FloatingPopup } from './components/FloatingNumbers';
 import { GameOverModal, OnlineRematchProps } from './components/GameOverModal';
+import { HowToPlayModal } from './components/HowToPlayGuide';
 import { MainMenu } from './components/MainMenu';
 import {
   MobileBossStrip,
@@ -104,6 +105,7 @@ export const App: React.FC = () => {
   const [inspectedEntity, setInspectedEntity] = useState<HoveredEntity | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [constructorOpen, setConstructorOpen] = useState(false);
   const [whiteFaction, setWhiteFaction] = useState<FactionId>('crossover');
   const [blackFaction, setBlackFaction] = useState<FactionId>('crossover');
@@ -1396,6 +1398,7 @@ export const App: React.FC = () => {
           onOpenConstructor={() => setConstructorOpen(true)}
           onStartBoss={startBossMatch}
           onOpenStats={handleOpenStats}
+          onOpenHowToPlay={() => setHowToPlayOpen(true)}
         />
         {lobbyOpen && (
           <OnlineLobbyModal
@@ -1411,6 +1414,7 @@ export const App: React.FC = () => {
           />
         )}
         <StatsModal open={statsOpen} onClose={handleCloseStats} />
+        <HowToPlayModal open={howToPlayOpen} onClose={() => setHowToPlayOpen(false)} />
         <BoardConstructorModal
           open={constructorOpen}
           initialModifiers={modifiers}

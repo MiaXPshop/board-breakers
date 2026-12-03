@@ -255,6 +255,7 @@ export function eliminateChessPiece(
   state.pieces = state.pieces.filter((p) => p.id !== victim.id);
   if (state.lockedPieceId === victim.id) {
     state.lockedPieceId = null;
+    state.extraActionSource = null;
   }
   state.stats.enemiesDefeated += 1;
 
@@ -475,10 +476,15 @@ export function eliminateChessPiece(
     );
     if (furyCandidate) {
       furyCandidate.furyActive = true;
+      furyCandidate.extraMoveSource = 'madness_rage';
+      if (furyCandidate.team === state.activeTeam) {
+        state.extraActionSource = 'madness_rage';
+      }
       state.consecutiveLosses[victim.team] = 0;
       events.push(
-        { type: 'vfx_burst', kind: 'sandevistan', pos: { ...furyCandidate.pos } },
-        { type: 'floating_text', pos: { ...furyCandidate.pos }, text: 'ЯРОСТЬ! ×2', color: 'red' }
+        { type: 'vfx_burst', kind: 'phase2', pos: { ...furyCandidate.pos } },
+        { type: 'floating_text', pos: { ...furyCandidate.pos }, text: 'ЯРОСТЬ! ×2', color: 'red' },
+        { type: 'sound', sfx: 'bossRoar' }
       );
       addLog(
         state,

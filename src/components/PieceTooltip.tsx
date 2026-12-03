@@ -1,8 +1,13 @@
 import React from 'react';
 import { getAbilityCooldown, getPieceDef } from '../engine/characters';
+import {
+  formatActiveCooldownBadge,
+  getPassiveBadgeStatus,
+  getPieceStatusChips,
+} from '../engine/statusMeta';
 import { BossState, Minion, Obstacle, Piece } from '../engine/types';
 import { useIsTouchDevice } from '../platform/device';
-import { Crown, Shield, Snowflake, Sparkles, Swords, Zap } from 'lucide-react';
+import { Crown, Shield, Sparkles, Swords } from 'lucide-react';
 
 export type HoveredEntity =
   | { kind: 'piece'; piece: Piece; isBossMode: boolean }
@@ -13,6 +18,16 @@ export type HoveredEntity =
 interface PieceTooltipProps {
   entity: HoveredEntity | null;
 }
+
+const CHIP_TONE_CLASSES: Record<string, string> = {
+  lime: 'bg-lime-500/20 text-lime-300 ring-1 ring-lime-400/40',
+  amber: 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40',
+  rose: 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/40',
+  sky: 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40',
+  violet: 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/40',
+  emerald: 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40',
+  slate: 'bg-slate-700/60 text-slate-200 ring-1 ring-slate-500/40',
+};
 
 /**
  * Clean fixed-position tactical inspector tooltip strip right beneath the board
@@ -41,11 +56,13 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
   if (entity.kind === 'piece') {
     const { piece, isBossMode } = entity;
     const def = getPieceDef(piece);
+    const statusChips = getPieceStatusChips(piece);
     const isMulti = def.abilities.length > 1;
+
     return (
       <div className="flex min-h-[62px] flex-col justify-center gap-1.5 rounded-xl border border-cyan-500/35 bg-slate-900/95 px-3.5 py-2 shadow-[0_0_20px_rgba(34,211,238,0.12)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-bold text-white">{def.name}</span>
             <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-cyan-300">
               {def.chessRoleRu}
@@ -65,58 +82,81 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
                 <Swords className="h-3.5 w-3.5" /> {piece.attack} АТК
               </span>
             )}
-            {piece.frozenTurns > 0 && (
-              <span className="inline-flex items-center gap-1 rounded bg-sky-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-sky-300">
-                <Snowflake className="h-3 w-3" /> Заморожен
+            {statusChips.map((chip) => (
+              <span
+                key={chip.id}
+                title={chip.description}
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                  CHIP_TONE_CLASSES[chip.tone] ?? CHIP_TONE_CLASSES.slate
+                }`}
+              >
+                <span>{chip.icon}</span>
+                <span>{chip.label}</span>
               </span>
-            )}
-            {piece.sandevistanActive && (
-              <span className="inline-flex items-center gap-1 rounded bg-lime-500/20 px-1.5 py-0.5 text-[11px] font-bold text-lime-300">
-                <Zap className="h-3 w-3" /> Сандевистан ({piece.sandevistanMovesLeft} ход.)
-              </span>
-            )}
+            ))}
           </div>
 
-          {!isMulti && def.abilities[0] && (
-            <div className="flex items-center gap-1.5 text-xs text-slate-300">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-              <span>
-                <strong className="text-amber-300">{def.abilities[0].name}</strong>
-                {(() => {
-                  const ab = def.abilities[0];
-                  const cd = getAbilityCooldown(piece, ab.id);
-                  return ab.type === 'active'
-                    ? cd > 0
-                      ? ` (КД: ${cd})`
-                      : ' (Готова)'
-                    : piece.passiveUsed
-                      ? ' (Потрачена)'
-                      : ' (Активна)';
-                })()}
-                : {def.abilities[0].shortDesc}
-              </span>
-            </div>
-          )}
+          {!isMulti && def.abilities[0] && (() => {
+            const ab = def.abilities[0];
+            const isPassive = ab.type === 'passive';
+            const cd = getAbilityCooldown(piece, ab.id);
+            const badgeText = isPassive
+              ? getPassiveBadgeStatus(piece, ab).label
+              : cd > 0
+                ? `КД: ${cd}`
+                : `Готова • ${formatActiveCooldownBadge(ab.cooldown)}`;
+            return (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+                <Sparkles
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    isPassive ? 'text-amber-400' : 'text-cyan-400'
+                  }`}
+                />
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase ${
+                    isPassive
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-cyan-500/20 text-cyan-200'
+                  }`}
+                >
+                  {badgeText}
+                </span>
+                <span>
+                  <strong className={isPassive ? 'text-amber-300' : 'text-white'}>
+                    {ab.name}:
+                  </strong>{' '}
+                  {ab.shortDesc}
+                </span>
+              </div>
+            );
+          })()}
         </div>
 
-        {/* Multi-ability summary strip (e.g. Michael Myers with 3 abilities!) */}
+        {/* Multi-ability summary strip (passive ALWAYS first, distinct ПАССИВ / КД badges) */}
         {isMulti && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300">
             {def.abilities.map((ab) => {
+              const isPassive = ab.type === 'passive';
               const cd = getAbilityCooldown(piece, ab.id);
-              const statusText =
-                ab.type === 'passive'
-                  ? piece.passiveUsed
-                    ? 'Потрачена'
-                    : 'Активна'
-                  : cd > 0
-                    ? `КД: ${cd}`
-                    : 'Готова';
+              const statusText = isPassive
+                ? getPassiveBadgeStatus(piece, ab).label
+                : cd > 0
+                  ? `КД: ${cd}`
+                  : `Готова (${formatActiveCooldownBadge(ab.cooldown)})`;
               return (
                 <span key={ab.id} className="inline-flex items-center gap-1">
-                  <Sparkles className="h-3 w-3 shrink-0 text-amber-400" />
-                  <strong className="text-amber-300">{ab.name}</strong>
-                  <span className="text-slate-400">({statusText})</span>
+                  <span
+                    className={`rounded px-1 py-0.5 text-[9px] font-black uppercase ${
+                      isPassive
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : cd > 0
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'bg-emerald-500/20 text-emerald-300'
+                    }`}
+                  >
+                    {statusText}
+                  </span>
+                  <strong className={isPassive ? 'text-amber-200' : 'text-white'}>{ab.name}</strong>
                 </span>
               );
             })}
@@ -165,16 +205,21 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
     );
   }
 
+  const isTurret = entity.obstacle.kind === 'turret';
   return (
     <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-500/40 bg-slate-900/95 px-3.5 py-2 text-xs">
       <div className="flex items-center gap-2">
-        <span className="font-bold text-purple-300">Блок обсидиана (Стив)</span>
+        <span className={`font-bold ${isTurret ? 'text-amber-300' : 'text-purple-300'}`}>
+          {isTurret ? 'Авто-турель (Инженер / Ящик)' : 'Блок обсидиана (Стив)'}
+        </span>
         <span className="rounded bg-purple-900/60 px-1.5 py-0.5 text-purple-200">
           Осталось ходов: {entity.obstacle.turnsRemaining}
         </span>
       </div>
       <span className="text-slate-300">
-        Непроходимая преграда: блокирует движение, лучи, миньонов и останавливает рывок Глаза Ктулху.
+        {isTurret
+          ? 'В конце хода владельца автоматически стреляет по врагу на расстоянии 1 по прямой. Враг может её разрушить взятием.'
+          : 'Непроходимая преграда: блокирует движение, лучи, миньонов и останавливает рывок Глаза Ктулху.'}
       </span>
     </div>
   );

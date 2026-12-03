@@ -177,6 +177,7 @@ export function createChessGame(
     actionPoints: 1,
     maxActionPoints: 1,
     lockedPieceId: null,
+    extraActionSource: null,
     inCheckTeam: null,
     lastMove: null,
     winner: null,
@@ -226,6 +227,7 @@ export function createBossGame(bossId: BossId, seed = Date.now() >>> 0): GameSta
     actionPoints: 2,
     maxActionPoints: 2,
     lockedPieceId: null,
+    extraActionSource: null,
     inCheckTeam: null,
     lastMove: null,
     winner: null,
@@ -340,15 +342,18 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
     const unitId = resolvePieceUnitId(piece);
     const boardSize = getBoardSize(state);
 
-    // Madness Rules "Fury" activates automatic 2-move chain on first move!
-    if (piece.furyActive && !piece.sandevistanActive) {
+    // Madness Rules "Fury" or "Holiday" event activates automatic 2-move chain on first move (NEVER Sandevistan!)
+    if (piece.furyActive && !piece.sandevistanActive && !(piece.extraMovesLeft && piece.extraMovesLeft > 0)) {
+      const src = piece.extraMoveSource ?? 'madness_rage';
       piece.furyActive = false;
-      piece.sandevistanActive = true;
-      piece.sandevistanMovesLeft = 2;
+      piece.extraMovesLeft = 2;
+      piece.extraMoveSource = src;
       state.lockedPieceId = piece.id;
+      state.extraActionSource = src;
     }
 
     const isSandevistanMove = piece.sandevistanActive && piece.sandevistanMovesLeft > 0;
+    const isGenericExtraMove = !isSandevistanMove && (piece.extraMovesLeft ?? 0) > 0;
     const isSecondFreeSandevistan = isSandevistanMove && piece.sandevistanMovesLeft === 1;
 
     if (state.mode === 'boss_raid' && isBossAt(state.boss, action.to)) {
@@ -496,10 +501,17 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         if (state.mode !== 'boss_raid') {
           const teamLabel = piece.team === 'white' ? 'Белые' : 'Чёрные';
           const def = getPieceDef(piece);
+          const extraSuffix = isSandevistanMove
+            ? ' (Сандевистан)'
+            : isGenericExtraMove
+              ? piece.extraMoveSource === 'event_holiday'
+                ? ' (Праздник ×2)'
+                : ' (Ярость ×2)'
+              : '';
           addLog(
             state,
-            `${teamLabel}: ${def.name} ${formatCoord(from, boardSize)} → ${formatCoord(action.to, boardSize)}${isSandevistanMove ? ' (Ускорение)' : ''}`,
-            isSandevistanMove ? 'ability' : 'info'
+            `${teamLabel}: ${def.name} ${formatCoord(from, boardSize)} → ${formatCoord(action.to, boardSize)}${extraSuffix}`,
+            isSandevistanMove || isGenericExtraMove ? 'ability' : 'info'
           );
         }
       }
@@ -642,7 +654,10 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
             promoPiece.cooldowns = {};
             promoPiece.sandevistanActive = false;
             promoPiece.sandevistanMovesLeft = 0;
-            if (state.lockedPieceId === promoPiece.id) state.lockedPieceId = null;
+            if (state.lockedPieceId === promoPiece.id) {
+              state.lockedPieceId = null;
+              state.extraActionSource = null;
+            }
             events.push(
               { type: 'floating_text', pos: { ...promoPiece.pos }, text: 'СУПЕРМЕН!', color: 'amber' },
               { type: 'vfx_burst', kind: 'revive', pos: { ...promoPiece.pos } }
@@ -687,7 +702,7 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
       return { state, events, valid: true };
     }
 
-    // Handle Sandevistan / Fury / Holiday multi-action progression vs normal action end
+    // Handle Sandevistan vs Holiday/Madness Rage multi-action progression vs normal action end
     if (isSandevistanMove) {
       piece.sandevistanMovesLeft = Math.max(0, piece.sandevistanMovesLeft - 1);
 
@@ -696,22 +711,26 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           state.actionPoints = Math.max(0, state.actionPoints - 1);
           piece.hasActedThisTurn = false;
           state.lockedPieceId = piece.id;
+          state.extraActionSource = 'sandevistan';
 
           if (getLegalMoves(state, piece).length === 0) {
             piece.sandevistanActive = false;
             piece.sandevistanMovesLeft = 0;
             piece.hasActedThisTurn = true;
             state.lockedPieceId = null;
+            state.extraActionSource = null;
             if (state.actionPoints <= 0) {
               finishBossRaidRound(state, events);
             }
           }
         } else {
           state.lockedPieceId = piece.id;
+          state.extraActionSource = 'sandevistan';
           if (getLegalMoves(state, piece).length === 0) {
             piece.sandevistanActive = false;
             piece.sandevistanMovesLeft = 0;
             state.lockedPieceId = null;
+            state.extraActionSource = null;
             finishChessTurn(state, events);
           }
         }
@@ -719,7 +738,28 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         piece.sandevistanActive = false;
         piece.sandevistanMovesLeft = 0;
         state.lockedPieceId = null;
+        state.extraActionSource = null;
         handleActionCompleted(state, piece, isSecondFreeSandevistan, events);
+      }
+    } else if (isGenericExtraMove) {
+      piece.extraMovesLeft = Math.max(0, (piece.extraMovesLeft ?? 1) - 1);
+      const src = piece.extraMoveSource ?? 'madness_rage';
+      if (piece.extraMovesLeft > 0) {
+        state.lockedPieceId = piece.id;
+        state.extraActionSource = src;
+        if (getLegalMoves(state, piece).length === 0) {
+          piece.extraMovesLeft = 0;
+          piece.extraMoveSource = null;
+          state.lockedPieceId = null;
+          state.extraActionSource = null;
+          finishChessTurn(state, events);
+        }
+      } else {
+        piece.extraMovesLeft = 0;
+        piece.extraMoveSource = null;
+        state.lockedPieceId = null;
+        state.extraActionSource = null;
+        handleActionCompleted(state, piece, false, events);
       }
     } else {
       handleActionCompleted(state, piece, false, events);
@@ -747,6 +787,7 @@ export function applyResign(prevState: GameState, resigningTeam: Team): ActionRe
 
   state.winner = winnerTeam;
   state.lockedPieceId = null;
+  state.extraActionSource = null;
   state.winReason = `${resignLabel} сдались! Победа присуждена: ${winnerLabel}.`;
 
   addLog(state, state.winReason, 'victory');
@@ -784,9 +825,12 @@ function clearSandevistanLock(state: GameState): void {
   if (p) {
     p.sandevistanActive = false;
     p.sandevistanMovesLeft = 0;
+    p.extraMovesLeft = 0;
+    p.extraMoveSource = null;
     p.hasActedThisTurn = true;
   }
   state.lockedPieceId = null;
+  state.extraActionSource = null;
 }
 
 function tickPieceCooldowns(piece: Piece): void {
@@ -814,12 +858,14 @@ function finishChessTurn(state: GameState, events: GameEvent[]): void {
 
   // Handle "Double Turn" Random Event!
   let nextTeam: Team = endingTeam === 'white' ? 'black' : 'white';
+  let usedDoubleTurn = false;
   if (state.extraTurnTeam === endingTeam) {
     state.extraTurnTeam = null;
     nextTeam = endingTeam;
+    usedDoubleTurn = true;
     addLog(
       state,
-      `${endingTeam === 'white' ? 'Белые' : 'Чёрные'} используют Двойной ход!`,
+      `${endingTeam === 'white' ? 'Белые' : 'Чёрные'} используют Событие «Двойной ход»!`,
       'ability'
     );
   }
@@ -838,13 +884,26 @@ function finishChessTurn(state: GameState, events: GameEvent[]): void {
       if (p.bloodTrappedTurns && p.bloodTrappedTurns > 0) p.bloodTrappedTurns -= 1;
       if (p.invulnerableTurns && p.invulnerableTurns > 0) p.invulnerableTurns -= 1;
       p.trickyToggledThisTurn = false;
+      if (!usedDoubleTurn) {
+        p.furyActive = false;
+        p.extraMoveSource = null;
+      }
     }
     p.sandevistanActive = false;
     p.sandevistanMovesLeft = 0;
+    p.extraMovesLeft = 0;
   }
 
   state.lockedPieceId = null;
   state.activeTeam = nextTeam;
+  if (usedDoubleTurn) {
+    state.extraActionSource = 'event_double_turn';
+  } else {
+    const pendingFuryPiece = state.pieces.find((p) => p.team === nextTeam && p.furyActive);
+    state.extraActionSource = pendingFuryPiece
+      ? (pendingFuryPiece.extraMoveSource ?? 'madness_rage')
+      : null;
+  }
   if (nextTeam === 'white' && endingTeam === 'black') {
     state.turnNumber += 1;
     state.stats.turns = state.turnNumber;
@@ -885,6 +944,7 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
   state.stats.turns = state.turnNumber;
   state.actionPoints = state.maxActionPoints;
   state.lockedPieceId = null;
+  state.extraActionSource = null;
 
   for (const p of state.pieces) {
     p.hasActedThisTurn = false;

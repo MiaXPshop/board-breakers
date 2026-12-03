@@ -251,6 +251,40 @@ export function isValidGameAction(val: unknown): val is GameAction {
   return false;
 }
 
+const VALID_EXTRA_ACTION_SOURCES = new Set([
+  'sandevistan',
+  'event_double_turn',
+  'event_holiday',
+  'madness_rage',
+]);
+
+const VALID_PIECE_EXTRA_MOVE_SOURCES = new Set(['event_holiday', 'madness_rage']);
+
+function isValidExtraActionSource(val: unknown): boolean {
+  return val === undefined || val === null || (typeof val === 'string' && VALID_EXTRA_ACTION_SOURCES.has(val));
+}
+
+function isValidPieceExtraFields(piece: unknown): boolean {
+  if (!isRecord(piece)) return false;
+  if (
+    piece.extraMovesLeft !== undefined &&
+    (typeof piece.extraMovesLeft !== 'number' ||
+      !Number.isInteger(piece.extraMovesLeft) ||
+      piece.extraMovesLeft < 0)
+  ) {
+    return false;
+  }
+  if (
+    piece.extraMoveSource !== undefined &&
+    piece.extraMoveSource !== null &&
+    (typeof piece.extraMoveSource !== 'string' ||
+      !VALID_PIECE_EXTRA_MOVE_SOURCES.has(piece.extraMoveSource))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function isValidGameStateShape(val: unknown): val is GameState {
   if (!isRecord(val)) return false;
   return (
@@ -263,9 +297,11 @@ function isValidGameStateShape(val: unknown): val is GameState {
     val.turnNumber >= 1 &&
     isValidTeam(val.activeTeam) &&
     Array.isArray(val.pieces) &&
+    val.pieces.every(isValidPieceExtraFields) &&
     Array.isArray(val.obstacles) &&
     Array.isArray(val.log) &&
-    isRecord(val.stats)
+    isRecord(val.stats) &&
+    isValidExtraActionSource(val.extraActionSource)
   );
 }
 

@@ -488,6 +488,7 @@ export function executeAbilityOnState(
     piece.sandevistanActive = true;
     piece.sandevistanMovesLeft = 2;
     state.lockedPieceId = piece.id;
+    state.extraActionSource = 'sandevistan';
     state.stats.abilitiesUsed += 1;
 
     events.push(

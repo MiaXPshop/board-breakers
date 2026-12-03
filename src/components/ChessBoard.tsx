@@ -604,11 +604,15 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     className={`relative flex h-[88%] w-[88%] items-center justify-center rounded-full transition-transform duration-150 ${
                       isLunging ? 'animate-piece-lunge' : ''
                     } ${isTeleportPop ? 'animate-teleport-pop' : ''} ${
-                      piece.sandevistanActive || piece.furyActive
+                      piece.sandevistanActive
                         ? 'sandevistan-active-ring scale-105'
-                        : isSelected
-                          ? 'scale-105'
-                          : ''
+                        : piece.furyActive || (piece.extraMovesLeft ?? 0) > 0
+                          ? piece.extraMoveSource === 'event_holiday'
+                            ? 'ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.7)] scale-105'
+                            : 'ring-2 ring-rose-500 shadow-[0_0_12px_rgba(244,63,94,0.7)] scale-105'
+                          : isSelected
+                            ? 'scale-105'
+                            : ''
                     } ${
                       isBossMode && piece.hasActedThisTurn && !piece.sandevistanActive
                         ? 'opacity-65 saturate-50'
@@ -653,8 +657,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </div>
                     )}
 
-                    {/* Sandevistan / Fury Active Counter */}
-                    {(piece.sandevistanActive || piece.furyActive) && (
+                    {/* Sandevistan Active Counter (David ONLY) */}
+                    {piece.sandevistanActive && (
                       <div
                         className={`absolute -left-1 -top-1 flex items-center gap-0.5 rounded-full bg-lime-400 font-black text-slate-950 shadow ${
                           isDense ? 'px-0.5 py-0 text-[7px]' : 'px-1 py-0.5 text-[9px]'
@@ -664,6 +668,21 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         {piece.sandevistanMovesLeft || 2}
                       </div>
                     )}
+
+                    {/* Holiday / Madness Rage ×2 Counter (distinct visual, NEVER Sandevistan!) */}
+                    {!piece.sandevistanActive &&
+                      (piece.furyActive || (piece.extraMovesLeft ?? 0) > 0) && (
+                        <div
+                          className={`absolute -left-1 -top-1 flex items-center gap-0.5 rounded-full font-black shadow ${
+                            piece.extraMoveSource === 'event_holiday'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-rose-500 text-white'
+                          } ${isDense ? 'px-0.5 py-0 text-[7px]' : 'px-1 py-0.5 text-[8.5px]'}`}
+                        >
+                          <span>{piece.extraMoveSource === 'event_holiday' ? '🎉' : '🔥'}</span>
+                          <span>{piece.extraMovesLeft && piece.extraMovesLeft > 0 ? piece.extraMovesLeft : 2}</span>
+                        </div>
+                      )}
 
                     {/* Disguise / Invulnerable / Armor micro-indicators */}
                     {piece.invulnerableTurns && piece.invulnerableTurns > 0 && (

@@ -1,0 +1,440 @@
+import React, { useState } from 'react';
+import { RANDOM_EVENT_GUIDE_ITEMS } from '../engine/statusMeta';
+import { hapticFeedback, useBackHandler } from '../platform/device';
+import {
+  BookOpen,
+  Grid3X3,
+  ShieldAlert,
+  Skull,
+  Sparkles,
+  Swords,
+  X,
+  Zap,
+} from 'lucide-react';
+
+export type GuideTabId = 'basics' | 'factions' | 'events' | 'boss' | 'constructor_p2p';
+
+interface HowToPlayGuideProps {
+  initialTab?: GuideTabId;
+  compact?: boolean;
+}
+
+const GUIDE_TABS: ReadonlyArray<{ id: GuideTabId; label: string; shortLabel: string }> = [
+  { id: 'basics', label: 'Основы', shortLabel: 'Основы' },
+  { id: 'factions', label: 'Фракции', shortLabel: 'Фракции' },
+  { id: 'events', label: 'События (14)', shortLabel: 'События' },
+  { id: 'boss', label: 'Босс-рейд', shortLabel: 'Боссы' },
+  { id: 'constructor_p2p', label: 'Конструктор и P2P', shortLabel: 'P2P / Ред.' },
+];
+
+export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
+  initialTab = 'basics',
+  compact = false,
+}) => {
+  const [tab, setTab] = useState<GuideTabId>(initialTab);
+
+  return (
+    <div data-testid="how-to-play-guide" className="space-y-3">
+      {/* Structured 5-Section Tab Bar */}
+      <div className="flex flex-wrap gap-1 rounded-xl border border-bb-border bg-bb-inset p-1">
+        {GUIDE_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            data-testid={`guide-tab-${t.id}`}
+            onClick={() => {
+              hapticFeedback('tap');
+              setTab(t.id);
+            }}
+            className={`min-h-[30px] flex-1 rounded-lg px-2 py-1 text-[10.5px] font-black transition cursor-pointer whitespace-nowrap ${
+              tab === t.id
+                ? 'bg-bb-accent text-white shadow-sm'
+                : 'text-bb-muted hover:text-bb-text'
+            }`}
+          >
+            {compact ? t.shortLabel : t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Section 1: Basics & Controls */}
+      {tab === 'basics' && (
+        <div className="space-y-2.5 text-[11.5px] leading-relaxed text-bb-muted">
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-black text-bb-text">
+              <Swords className="h-3.5 w-3.5 text-bb-accent" />
+              Цель и ход партии
+            </div>
+            <p className="mt-1">
+              Уничтожьте вражеского <strong className="text-bb-text">Короля</strong> (Майкл Майерс,
+              Пулемётчик или Джебус). Вместо обычного хода любая фигура может применить активную
+              способность — у каждой свой независимый таймер перезарядки (<strong className="text-bb-text">КД</strong>).
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="text-xs font-black text-bb-text">Расшифровка цветов подсветки</div>
+            <ul className="mt-1.5 space-y-1">
+              <li>
+                <span className="font-bold text-emerald-400">● Изумрудные точки</span> — доступные
+                обычные ходы выбранной фигуры.
+              </li>
+              <li>
+                <span className="font-bold text-rose-400">◎ Алые кольца</span> — клетки, где можно
+                взять врага, нейтрала или вражескую турель.
+              </li>
+              <li>
+                <span className="font-bold text-amber-300">✦ Фиолетово-янтарные метки</span> — цели
+                выбранной активной способности.
+              </li>
+              <li>
+                <span className="font-bold text-sky-400">■ Подсветка последнего хода</span> — откуда и
+                куда пошла последняя фигура соперника.
+              </li>
+              <li>
+                <span className="font-bold text-red-400">▤ Красные штрихованные клетки</span> —
+                телеграфы атак босса, линия прицела Снайпера A.T.P. или скорый Пожар.
+              </li>
+              <li>
+                <span className="font-bold text-orange-300">🔥 🕸 🩸 💣 🌀</span> — активные зоны на
+                клетках (Адское пламя, Паутина, Кровь, Мина, Портал).
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5 space-y-1">
+            <div className="text-xs font-black text-bb-text">Управление и защита от софтлока</div>
+            <p>
+              <strong className="text-bb-text">На ПК:</strong> наведите на любую фигуру/объект для
+              инспектора внизу доски; клавиши <code className="rounded bg-bb-card px-1 text-bb-accent">Q</code>{' '}
+              /{' '}
+              <code className="rounded bg-bb-card px-1 text-bb-accent">E</code> активируют 1-ю и 2-ю
+              способности, <code className="rounded bg-bb-card px-1 text-bb-accent">Esc</code> — отмена.
+            </p>
+            <p>
+              <strong className="text-bb-text">На телефоне / APK:</strong> тап по своей фигуре — ход и
+              способности; тап по врагу, боссу или обсидиану — мгновенный осмотр в нижнем слоте без
+              сдвига доски.
+            </p>
+            <p>
+              <strong className="text-amber-300">Пропустить ход:</strong> если все ваши фигуры
+              обездвижены (паутина, заморозка, оглушение, раскрутка Heavy) и доступных абилок нет,
+              появится безопасная кнопка <strong className="text-bb-text">«Пропустить ход»</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Section 2: Factions & Signature Mechanics */}
+      {tab === 'factions' && (
+        <div className="space-y-2.5 text-[11.5px] leading-relaxed text-bb-muted">
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-black text-sky-400">
+              <Sparkles className="h-3.5 w-3.5" />
+              1. Кроссовер (1 пассивка + 2 активки у каждого)
+            </div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                <strong className="text-bb-text">Супермен:</strong> Криптонская стойкость (блок контроля
+                раз в 4х) + Лазер из глаз + Ледяное дыхание.
+              </li>
+              <li>
+                <strong className="text-bb-text">Майкл Майерс:</strong> Неубиваемый (1× спасение) +
+                Шаг из тени (телепорт на 2) + Тихий удар.
+              </li>
+              <li>
+                <strong className="text-bb-text">Скорпион:</strong> Адское пламя после убийства +
+                Гарпун (притяжение) + Огненный телепорт.
+              </li>
+              <li>
+                <strong className="text-bb-text">Стив:</strong> Алмазная броня (иммунитет к отталкиванию
+                и непрямым взрывам) + Блок обсидиана + Взрыв ТНТ.
+              </li>
+              <li>
+                <strong className="text-bb-text">Дарт Вейдер:</strong> Броня ситха (поглощение удара раз
+                в 3х) + Удушье Силой + Бросок меча.
+              </li>
+              <li>
+                <strong className="text-bb-text">Дэвид Мартинес:</strong> Кибер-импланты (иммунитет к
+                паутине и крови) + Сандевистан (×2 действия) + Выстрел из пушки.
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="text-xs font-black text-amber-400">2. Наёмники TF2</div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                <strong className="text-bb-text">Скаут → Шпион:</strong> Скаут ходит на 1 вперёд и делает
+                Двойной рывок; на краю становится Шпионом. Шпион бьёт <strong className="text-bb-text">только в спину или бок</strong> (учитывается направление последнего хода цели) и умеет уходить в Маскировку.
+              </li>
+              <li>
+                <strong className="text-bb-text">Инженер:</strong> ставит разрушаемую авто-Турель
+                (стреляет на 1 клетку по прямой в конце хода), не проходит сквозь свои турели.
+              </li>
+              <li>
+                <strong className="text-bb-text">Подрывник:</strong> 1×/бой Липучий прыжок (3+1); при
+                взятии, гибели или ручном Подрыве взрывает радиус 1 (включая союзников!).
+              </li>
+              <li>
+                <strong className="text-bb-text">Снайпер:</strong> ходит по диагонали, стреляет по
+                прямой на 2–4 клетки (не в упор); «Засесть» даёт выстрел до края доски.
+              </li>
+              <li>
+                <strong className="text-bb-text">Медик:</strong> ходит как ферзь без обычного взятия,
+                меняет местами 2 союзников (Перестановка) и убивает вплотную Убер-зарядом.
+              </li>
+              <li>
+                <strong className="text-bb-text">Пулемётчик (Король):</strong> не ходит назад; после
+                перемещения входит в <strong className="text-bb-text">Раскрутку</strong> (след. ход —
+                только атака или Миниган на 2 клетки).
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="text-xs font-black text-rose-400">
+              3. Madness Combat + 9 спецбойцов и Труп
+            </div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                <strong className="text-bb-text">Грайндхед:</strong> ходит на 1–2 вперёд, бьёт строго
+                прямо вперёд; на краю выбирает превращение — <strong className="text-bb-text">Грайндхед с битой</strong> (бьёт прямо и по диагоналям) или <strong className="text-bb-text">Трики</strong>.
+              </li>
+              <li>
+                <strong className="text-bb-text">Основа:</strong> Танк (таран, не ходит назад, пробивает
+                Голиафа), Хэнк (Адреналин +1 к прыжку, оглушает Короля), Сэнфорд (гарпун на 2 + Крюк),
+                Деймос (не бьёт в упор, C4, Отскок), Джебус (Спасение, Воскрешение пешки, избегает Хэнка).
+              </li>
+              <li>
+                <strong className="text-bb-text">Спецбойцы (Конструктор):</strong>{' '}
+                <em>Трики</em> (бесплатная смена фаз Клоун⇄Демон), <em>Аудитор</em> (Метки долга и
+                переманивание), <em>Паук</em> (4 паутины + Схлопнуть сеть), <em>Спарк</em> (Цепная молния
+                — замыкание рядом со Спарком не тратит заряд!), <em>Фобос</em> (2-шаговый Гипноз — удар по
+                своему даёт контроль), <em>Голиаф GOL3M</em> (пробивают только Танк, Хэнк и взрывы +
+                1–3 Брони), <em>Снайпер A.T.P.</em> (красная линия + перезарядка при промахе),{' '}
+                <em>Камикадзе</em> (таймер-мины), <em>Клоун-миньон</em> (аура запрета отхода и стан при
+                гибели).
+              </li>
+              <li>
+                <strong className="text-bb-text">Нейтральный Труп:</strong> живёт 3 хода, бродит случайно
+                и атакует вплотную; клик по Трупу → клик по соседней клетке позволяет приманить его
+                (шанс 50/50 по общему PRNG).
+              </li>
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* Section 3: Modifiers & 14 Random Events */}
+      {tab === 'events' && (
+        <div className="space-y-2.5 text-[11.5px] leading-relaxed text-bb-muted">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-xl border border-rose-500/35 bg-rose-950/15 p-2.5">
+              <div className="text-xs font-black text-rose-300">♥ Модификатор «2 жизни»</div>
+              <p className="mt-1">
+                Каждая фигура выходит на доску с <strong className="text-bb-text">2 сердцами</strong>.
+                1-й удар снимает 1 жизнь и отбрасывает атакующего обратно; 2-й удар уничтожает фигуру.
+              </p>
+            </div>
+            <div className="rounded-xl border border-red-500/35 bg-red-950/15 p-2.5">
+              <div className="text-xs font-black text-red-300">🩸 «Правила Маднесса»</div>
+              <p className="mt-1">
+                Павшие оставляют <strong className="text-bb-text">пятна крови</strong> (запрещают
+                отступать 1 ход) и поднимают <strong className="text-bb-text">Нейтральный Труп</strong>.
+                После <strong className="text-bb-text">3+ потерь подряд</strong> ваш Конь или Хэнк
+                получает <strong className="text-rose-300">Ярость Маднесса</strong> (2 хода подряд!).
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-black text-amber-300">
+              <Zap className="h-3.5 w-3.5" />
+              Все 14 случайных событий (каждые 3 или 2 раунда)
+            </div>
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {RANDOM_EVENT_GUIDE_ITEMS.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="rounded-lg border border-bb-border/80 bg-bb-card px-2 py-1.5"
+                >
+                  <div className="text-[11px] font-black text-bb-text">
+                    {ev.icon} {ev.name}
+                  </div>
+                  <div className="mt-0.5 text-[10.5px] leading-snug text-bb-muted">{ev.desc}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Section 4: Boss Raid */}
+      {tab === 'boss' && (
+        <div className="space-y-2.5 text-[11.5px] leading-relaxed text-bb-muted">
+          <div className="rounded-xl border border-amber-500/35 bg-amber-950/15 p-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+              <ShieldAlert className="h-3.5 w-3.5" />
+              Правила Босс-рейда
+            </div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                У отряда из 7 героев Кроссовера <strong className="text-bb-text">2 ОД за раунд</strong>{' '}
+                (макс. 1 действие на героя, кроме Сандевистана Дэвида — 2-е действие бесплатно!).
+              </li>
+              <li>
+                При атаке босса герой наносит урон и <strong className="text-bb-text">отскакивает назад</strong>{' '}
+                на свою клетку. Все новые пассивки и 2-е активки героев работают и против боссов!
+              </li>
+              <li>
+                <strong className="text-amber-300">Защищай Короля!</strong> Если погибает Майкл Майерс
+                (после траты «Неубиваемого») — немедленное поражение.
+              </li>
+            </ul>
+          </div>
+
+          <div className="grid gap-2">
+            <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-black text-rose-300">
+                <Skull className="h-3.5 w-3.5" /> Глаз Ктулху (2×2 • 160 HP)
+              </div>
+              <p className="mt-1">
+                Призывает Слуг (15 HP), на ≤50% HP переходит в Фазу 2 и совершает смертельный рывок по
+                всей линии — его останавливает <strong className="text-bb-text">Обсидиан Стива</strong>!
+              </p>
+            </div>
+            <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+              <div className="text-xs font-black text-orange-300">Стена Плоти (8×1 • 190 HP)</div>
+              <p className="mt-1">
+                Сдвигается вниз на 1 ряд каждые 2 хода (8-й ряд = поражение) и бьёт лазерами. Стив с{' '}
+                <strong className="text-bb-text">Алмазной бронёй</strong> игнорирует отталкивание Стены.
+              </p>
+            </div>
+            <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+              <div className="text-xs font-black text-sky-300">Санс (1×1 • 1 HP • 5 Уворотов)</div>
+              <p className="mt-1">
+                Первые 5 попаданий сбивают заряды Уворота, 6-й удар побеждает. Телеграфирует перекрёстные
+                Гастер-бластеры; <strong className="text-bb-text">Сандевистан</strong> и{' '}
+                <strong className="text-bb-text">Тихий удар</strong> отлично сбивают увороты.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Section 5: Constructor & Online P2P v2 */}
+      {tab === 'constructor_p2p' && (
+        <div className="space-y-2.5 text-[11.5px] leading-relaxed text-bb-muted">
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+              <Grid3X3 className="h-3.5 w-3.5" />
+              Открытый Конструктор доски (6×6 – 12×12)
+            </div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                Выберите размер поля (<strong className="text-bb-text">6×6, 8×8, 10×10 или 12×12</strong>),
+                смешивайте любые фракции, 9 спецбойцов Madness и нейтралов (Труп, Курица).
+              </li>
+              <li>
+                Доступны 3 готовых пресета: <strong className="text-bb-text">«Классика»</strong>,{' '}
+                <strong className="text-bb-text">«TF2 vs Madness»</strong> и{' '}
+                <strong className="text-bb-text">«Полный хаос» (10×10)</strong>.
+              </li>
+              <li>
+                Для запуска на доске должен стоять хотя бы <strong className="text-bb-text">1 Король Белых</strong>{' '}
+                и <strong className="text-bb-text">1 Король Чёрных</strong> (Майерс, Пулемётчик или Джебус).
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/15 p-2.5">
+            <div className="text-xs font-black text-emerald-300">Онлайн P2P v2 (без сервера)</div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                Хост создаёт комнату и отправляет другу 5-значный код или пригласительную ссылку{' '}
+                <code className="rounded bg-bb-card px-1 text-emerald-300">?room=КОД</code>.
+              </li>
+              <li>
+                <strong className="text-bb-text">Проверка версий:</strong> протокол v2 сверяет версии
+                обоих клиентов при подключении и защищает от рассинхрона со старыми сборками.
+              </li>
+              <li>
+                <strong className="text-bb-text">Общий PRNG:</strong> Хост передаёт единый{' '}
+                <code className="rounded bg-bb-card px-1 text-bb-text">rngSeed</code> — все 14 событий,
+                броски приманки Трупа и телепорты на обоих устройствах совпадают на 100%. Поддерживаются
+                Конструктор и реванш со сменой цветов!
+              </li>
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface HowToPlayModalProps {
+  open: boolean;
+  initialTab?: GuideTabId;
+  onClose: () => void;
+}
+
+export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
+  open,
+  initialTab = 'basics',
+  onClose,
+}) => {
+  useBackHandler(open, onClose, 35);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-2.5 backdrop-blur-md sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          hapticFeedback('tap');
+          onClose();
+        }
+      }}
+    >
+      <div
+        data-testid="how-to-play-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Справочник: Как играть"
+        className="arcade-scroll max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto rounded-3xl border border-bb-border bg-bb-card p-4 shadow-2xl sm:p-6"
+      >
+        <div className="mb-4 flex items-center justify-between gap-2 border-b border-bb-border pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-bb-accent/15 text-bb-accent ring-1 ring-bb-accent/40">
+              <BookOpen className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-black text-bb-text sm:text-lg">
+                Как играть в Board Breakers
+              </h2>
+              <p className="text-[11px] text-bb-muted">
+                Полный справочник механик, фракций, 14 событий, боссов и P2P v2
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="close-how-to-play-btn"
+            aria-label="Закрыть справочник"
+            onClick={() => {
+              hapticFeedback('tap');
+              onClose();
+            }}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-bb-border bg-bb-inset text-bb-muted transition hover:border-bb-accent hover:text-bb-text cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <HowToPlayGuide initialTab={initialTab} />
+      </div>
+    </div>
+  );
+};

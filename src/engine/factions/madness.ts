@@ -27,7 +27,23 @@ export const MADNESS_UNITS: Record<
     name: 'Грайндхед',
     universe: 'Madness Combat',
     accentHex: '#94a3b8',
-    abilities: [],
+    movementNote: 'Ходит на 1–2 клетки вперёд, бьёт строго прямо вперёд; на краю доски превращается в Грайндхеда с битой или Трики.',
+    abilities: [
+      {
+        id: 'mc_grunt_charge',
+        name: 'Напролом',
+        type: 'passive',
+        cooldown: 0,
+        range: 2,
+        accentHex: '#94a3b8',
+        shortDesc:
+          'Ходит на 1–2 вперёд, бьёт строго прямо вперёд; на последней линии превращается в Грайндхеда с битой или Трики.',
+        chessDesc:
+          'Пассивка: в отличие от классической пешки, Грайндхед всегда может шагнуть на 1–2 клетки вперёд и бьёт врага строго прямо перед собой. Дойдя до края доски, выбирает превращение: Грайндхед с битой или Трики!',
+        bossDesc: 'Удар прямо вперёд.',
+        bossDamage: 12,
+      },
+    ],
     raidHp: 28,
     raidAttack: 12,
     aiValue: 110,
@@ -41,7 +57,22 @@ export const MADNESS_UNITS: Record<
     name: 'Грайндхед с битой',
     universe: 'Madness Combat',
     accentHex: '#cbd5e1',
-    abilities: [],
+    movementNote: 'Ходит на 1–2 клетки вперёд, бьёт и прямо вперёд, и по диагонали вперёд.',
+    abilities: [
+      {
+        id: 'mc_grunt_bat_strike',
+        name: 'Бита',
+        type: 'passive',
+        cooldown: 0,
+        range: 2,
+        accentHex: '#cbd5e1',
+        shortDesc: 'Улучшенная пешка: бьёт и прямо вперёд, и по диагонали вперёд.',
+        chessDesc:
+          'Пассивка: улучшенный Грайндхед с битой ходит на 1–2 клетки вперёд и поражает врагов сразу в 3 клетках перед собой — прямо вперёд и по обеим передним диагоналям.',
+        bossDesc: 'Размашистый удар битой.',
+        bossDamage: 16,
+      },
+    ],
     raidHp: 34,
     raidAttack: 16,
     aiValue: 220,
@@ -54,6 +85,7 @@ export const MADNESS_UNITS: Record<
     name: 'Танк (MAG Agent)',
     universe: 'Madness Combat',
     accentHex: '#64748b',
+    movementNote: 'Ходит по прямой вперёд и вбок (не назад); пробивает броню Голиафа.',
     abilities: [
       {
         id: 'mc_ram',
@@ -62,7 +94,7 @@ export const MADNESS_UNITS: Record<
         cooldown: 0,
         range: 12,
         accentHex: '#94a3b8',
-        shortDesc: 'Не ходит назад; таранит первую вражескую фигуру на прямой.',
+        shortDesc: 'Не ходит назад; таранит первую вражескую фигуру на прямой и пробивает Голиафа.',
         chessDesc:
           'Пассивка: ходит по прямой на любое расстояние вперёд и вбок (не назад); снимает первую вражескую фигуру на пути и останавливается на её клетке. Пробивает броню Голиафа!',
         bossDesc: 'Тяжёлый таран.',
@@ -81,6 +113,7 @@ export const MADNESS_UNITS: Record<
     name: 'Хэнк',
     universe: 'Madness Combat',
     accentHex: '#ef4444',
+    movementNote: 'Прыгает буквой «Г» (+1 к дальности после взятия); Короля оглушает вместо убийства; пробивает Голиафа.',
     abilities: [
       {
         id: 'mc_adrenaline',
@@ -108,6 +141,7 @@ export const MADNESS_UNITS: Record<
     name: 'Сэнфорд',
     universe: 'Madness Combat',
     accentHex: '#f59e0b',
+    movementNote: 'Ходит по диагонали, бьёт гарпуном строго по прямой ровно на 2 клетки без перемещения (не в упор).',
     abilities: [
       {
         id: 'mc_hook_jump',
@@ -116,7 +150,7 @@ export const MADNESS_UNITS: Record<
         cooldown: 3,
         range: 4,
         accentHex: '#f59e0b',
-        shortDesc: 'Перепрыгивает через 1 фигуру по диагонали.',
+        shortDesc: 'Перепрыгивает ровно через 1 фигуру по диагонали.',
         chessDesc:
           'Ходит по диагонали, бьёт гарпуном по прямой ровно на 2 клетки (не в упор). Активка «Крюк» позволяет перепрыгнуть ровно через одну фигуру по диагонали. КД: 3 хода.',
         bossDesc: 'Диагональный прыжок крюком.',
@@ -135,7 +169,21 @@ export const MADNESS_UNITS: Record<
     name: 'Деймос',
     universe: 'Madness Combat',
     accentHex: '#3b82f6',
+    movementNote: 'Ходит как ферзь, но не может бить врага вплотную (на соседней клетке); после атаки отскакивает назад.',
     abilities: [
+      {
+        id: 'mc_recoil',
+        name: 'Отскок',
+        type: 'passive',
+        cooldown: 0,
+        range: 1,
+        accentHex: '#60a5fa',
+        shortDesc: 'Не бьёт вплотную; после успешного взятия отходит на 1 клетку назад.',
+        chessDesc:
+          'Пассивка: Деймос не атакует соседние клетки, а после успешного взятия автоматически отскакивает на 1 клетку назад (если клетка свободна).',
+        bossDesc: 'Тактический отход после удара.',
+        bossDamage: 0,
+      },
       {
         id: 'mc_c4_blast',
         name: 'Подрыв C4',
@@ -145,22 +193,9 @@ export const MADNESS_UNITS: Record<
         accentHex: '#f97316',
         shortDesc: 'Уничтожает цель на расстоянии 2 по прямой без движения.',
         chessDesc:
-          'Ходит как ферзь, но не бьёт вплотную. «Подрыв C4» взрывает врага ровно в 2 клетках по прямой без перемещения. КД: 3 хода.',
+          'Взрывает заряд C4 на враге ровно в 2 клетках по прямой без перемещения. КД: 3 хода.',
         bossDesc: 'Дистанционный взрыв C4.',
         bossDamage: 24,
-      },
-      {
-        id: 'mc_recoil',
-        name: 'Отскок',
-        type: 'passive',
-        cooldown: 0,
-        range: 1,
-        accentHex: '#60a5fa',
-        shortDesc: 'После атаки отходит на 1 клетку назад.',
-        chessDesc:
-          'Пассивка: после успешного взятия Деймос автоматически отскакивает на 1 клетку назад (если клетка свободна).',
-        bossDesc: 'Тактический отход после удара.',
-        bossDamage: 0,
       },
     ],
     raidHp: 42,
@@ -176,20 +211,8 @@ export const MADNESS_UNITS: Record<
     name: 'Джебус',
     universe: 'Madness Combat',
     accentHex: '#facc15',
+    movementNote: 'Ходит как король, но не может сам шагнуть на соседнюю с Хэнком клетку.',
     abilities: [
-      {
-        id: 'mc_resurrect',
-        name: 'Воскрешение',
-        type: 'active',
-        cooldown: 5,
-        range: 12,
-        accentHex: '#facc15',
-        shortDesc: 'Возвращает снятую пешку на выбранную пустую клетку.',
-        chessDesc:
-          'Воскрешает павшую пешку вашей стороны на выбранную свободную клетку доски. КД: 5 ходов.',
-        bossDesc: 'Воскрешает союзника.',
-        bossDamage: 0,
-      },
       {
         id: 'mc_salvation',
         name: 'Спасение',
@@ -201,6 +224,19 @@ export const MADNESS_UNITS: Record<
         chessDesc:
           'Пассивка: 1 раз за бой отменяет смертельный удар и телепортируется на свободную клетку. Не может сам шагнуть на соседнюю с Хэнком клетку.',
         bossDesc: 'Спасение от смерти.',
+        bossDamage: 0,
+      },
+      {
+        id: 'mc_resurrect',
+        name: 'Воскрешение',
+        type: 'active',
+        cooldown: 5,
+        range: 12,
+        accentHex: '#facc15',
+        shortDesc: 'Возвращает снятую пешку на выбранную пустую клетку.',
+        chessDesc:
+          'Воскрешает павшую пешку вашей стороны на выбранную свободную клетку доски. КД: 5 ходов.',
+        bossDesc: 'Воскрешает союзника.',
         bossDamage: 0,
       },
     ],
@@ -220,7 +256,21 @@ export const MADNESS_UNITS: Record<
     name: 'Трики',
     universe: 'Madness Combat',
     accentHex: '#dc2626',
+    movementNote: 'Клоун: ходит как король, не бьёт; Демон: не ходит, но бьёт как ферзь на 2 клетки.',
     abilities: [
+      {
+        id: 'mc_tricky_phase',
+        name: 'Невероятность',
+        type: 'passive',
+        cooldown: 0,
+        range: 2,
+        accentHex: '#f97316',
+        shortDesc: 'Клоун отталкивает врагов и возрождается через 2 хода; Демон бьёт на 2 клетки.',
+        chessDesc:
+          'Пассивка: в фазе «Клоун» соседние враги отступают на 1 клетку в конце хода, а при гибели Трики 1 раз возрождается через 2 хода. В фазе «Демон» бьёт по 8 направлениям на 2 клетки, но не возрождается.',
+        bossDesc: 'Фазы Клоуна и Демона.',
+        bossDamage: 24,
+      },
       {
         id: 'mc_tricky_toggle',
         name: 'Смена фазы',
@@ -234,19 +284,6 @@ export const MADNESS_UNITS: Record<
           'Бесплатно 1 раз за ход (до атаки) меняет фазу: «Клоун» (не бьёт, отталкивает соседей, 1 раз возрождается через 2 хода) ⇄ «Демон» (не ходит, бьёт как ферзь до 2 клеток, умирает навсегда).',
         bossDesc: 'Переключение фаз.',
         bossDamage: 0,
-      },
-      {
-        id: 'mc_tricky_phase',
-        name: 'Невероятность',
-        type: 'passive',
-        cooldown: 0,
-        range: 2,
-        accentHex: '#f97316',
-        shortDesc: 'Клоун отталкивает врагов и возрождается через 2 хода; Демон бьёт на 2 клетки.',
-        chessDesc:
-          'Пассивка: в фазе «Клоун» соседние враги отступают на 1 клетку в конце хода, а при гибели Трики возрождается через 2 хода. В фазе «Демон» бьёт по 8 направлениям на 2 клетки, но не возрождается.',
-        bossDesc: 'Фазы Клоуна и Демона.',
-        bossDamage: 24,
       },
     ],
     raidHp: 50,
@@ -262,6 +299,7 @@ export const MADNESS_UNITS: Record<
     name: 'Аудитор',
     universe: 'Madness Combat',
     accentHex: '#b91c1c',
+    movementNote: 'Ходит на 1 клетку в любом направлении, обычными ходами не бьёт.',
     abilities: [
       {
         id: 'mc_debt_mark',
@@ -303,6 +341,7 @@ export const MADNESS_UNITS: Record<
     name: 'Паук',
     universe: 'Madness Combat',
     accentHex: '#a1a1aa',
+    movementNote: 'Ходит по диагонали до 2 клеток, обычными ходами не бьёт.',
     abilities: [
       {
         id: 'mc_spin_web',
@@ -345,6 +384,7 @@ export const MADNESS_UNITS: Record<
     name: 'Спарк',
     universe: 'Madness Combat',
     accentHex: '#38bdf8',
+    movementNote: 'Ходит по диагонали (как слон), наносит удары через Цепную молнию (2 заряда).',
     abilities: [
       {
         id: 'mc_chain_lightning',
@@ -355,7 +395,7 @@ export const MADNESS_UNITS: Record<
         accentHex: '#38bdf8',
         shortDesc: '2 заряда: бьёт до 3 врагов по цепочке; замыкание рядом со Спарком не тратит заряд.',
         chessDesc:
-          'Имеет 2 заряда. Бьёт врага в радиусе 2 и перескакивает ещё до 2 соседних врагов того же цвета (до 3 целей). Если последняя цель стоит рядом со Спарком — заряд сохраняется!',
+          'Имеет 2 заряда. Бьёт врага в радиусе 2 и перескакивает ещё до 2 соседних врагов того же цвета (до 3 целей). Если звено цепи замыкается рядом со Спарком — заряд сохраняется!',
         bossDesc: 'Электрический разряд.',
         bossDamage: 22,
       },
@@ -373,6 +413,7 @@ export const MADNESS_UNITS: Record<
     name: 'Фобос',
     universe: 'Madness Combat',
     accentHex: '#a855f7',
+    movementNote: 'Ходит по диагонали (как слон), навязывает врагам вектор хода через Гипноз.',
     abilities: [
       {
         id: 'mc_hypnosis',
@@ -402,7 +443,21 @@ export const MADNESS_UNITS: Record<
     name: 'Голиаф (GOL3M)',
     universe: 'Madness Combat',
     accentHex: '#78716c',
+    movementNote: 'Ходит только на 1 клетку вперёд; неуязвим для обычных атак (пробивают Танк, Хэнк и взрывы).',
     abilities: [
+      {
+        id: 'mc_gol3m_plating',
+        name: 'Броня Голиафа',
+        type: 'passive',
+        cooldown: 0,
+        range: 0,
+        accentHex: '#a8a29e',
+        shortDesc: 'Неуязвим для обычных атак; уязвим только к Танку, Хэнку и взрывам.',
+        chessDesc:
+          'Пассивка: тяжёлая броня GOL3M блокирует все обычные атаки и способности. Пробить Голиафа способны только Танк (MAG Agent), Хэнк и любые взрывы.',
+        bossDesc: 'Тяжёлая броня.',
+        bossDamage: 0,
+      },
       {
         id: 'mc_gol3m_fortify',
         name: 'Копить броню',
@@ -411,9 +466,9 @@ export const MADNESS_UNITS: Record<
         cooldown: 0,
         range: 0,
         accentHex: '#a8a29e',
-        shortDesc: 'Стоя на месте копит Броню (до 3); уязвим только к Танку, Хэнку и взрывам.',
+        shortDesc: 'Стоя на месте накапливает заряд Брони (до 3 стаков).',
         chessDesc:
-          'Ходит на 1 вперёд, неуязвим для обычных атак (уязвим только к Танку, Хэнку и взрывам). Стоя на месте копит Броню (до 3 зарядов).',
+          'Стоя на месте, Голиаф накапливает заряд Брони (макс. 3 стака), усиливающий «Сброс брони».',
         bossDesc: 'Усиление брони.',
         bossDamage: 0,
       },
@@ -444,6 +499,7 @@ export const MADNESS_UNITS: Record<
     name: 'Снайпер A.T.P.',
     universe: 'Madness Combat',
     accentHex: '#facc15',
+    movementNote: 'Ходит на 1 клетку по диагонали; атакует только по предварительно отмеченной красной линии.',
     abilities: [
       {
         id: 'mc_atp_aim',
@@ -486,6 +542,7 @@ export const MADNESS_UNITS: Record<
     name: 'Камикадзе',
     universe: 'Madness Combat',
     accentHex: '#fb923c',
+    movementNote: 'Ходит как конь; взрыв собственных мин не вредит союзникам, если Камикадзе стоит на мине.',
     abilities: [
       {
         id: 'mc_place_mine',
@@ -528,20 +585,8 @@ export const MADNESS_UNITS: Record<
     name: 'Клоун-миньон',
     universe: 'Madness Combat',
     accentHex: '#ec4899',
+    movementNote: 'Ходит как конь; враги на соседних клетках не могут уйти обычным шагом (только атаковать).',
     abilities: [
-      {
-        id: 'mc_juggle',
-        name: 'Жонглирование',
-        type: 'active',
-        cooldown: 3,
-        range: 2,
-        accentHex: '#ec4899',
-        shortDesc: 'Меняется местами со своей фигурой в радиусе 2 (кроме короля).',
-        chessDesc:
-          'Мгновенно меняется местами с любой союзной фигурой (кроме короля) в радиусе 2 клеток. КД: 3 хода.',
-        bossDesc: 'Обмен позициями.',
-        bossDamage: 0,
-      },
       {
         id: 'mc_clown_aura',
         name: 'Клоунский хаос',
@@ -553,6 +598,19 @@ export const MADNESS_UNITS: Record<
         chessDesc:
           'Пассивка: враги на соседних клетках могут только атаковать (обычные шаги заблокированы). При гибели оглушает всех вокруг на 1 ход.',
         bossDesc: 'Аура хаоса.',
+        bossDamage: 0,
+      },
+      {
+        id: 'mc_juggle',
+        name: 'Жонглирование',
+        type: 'active',
+        cooldown: 3,
+        range: 2,
+        accentHex: '#ec4899',
+        shortDesc: 'Меняется местами со своей фигурой в радиусе 2 (кроме короля).',
+        chessDesc:
+          'Мгновенно меняется местами с любой союзной фигурой (кроме короля) в радиусе 2 клеток. КД: 3 хода.',
+        bossDesc: 'Обмен позициями.',
         bossDamage: 0,
       },
     ],

@@ -115,7 +115,11 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          if ! ./gradlew assembleRelease; then
+            echo "::warning::Gradle assembleRelease failed (possible network or Maven Central 429 error) — retrying in 15s..."
+            sleep 15
+            ./gradlew assembleRelease
+          fi
           cp app/build/outputs/apk/release/app-release.apk "../${APK_FILENAME}"
 
       - name: Clean up temporary keystore
@@ -129,7 +133,11 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          if ! ./gradlew assembleDebug; then
+            echo "::warning::Gradle assembleDebug failed (possible network or Maven Central 429 error) — retrying in 15s..."
+            sleep 15
+            ./gradlew assembleDebug
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk "../${APK_FILENAME}"
 
       - name: Upload APK artifact

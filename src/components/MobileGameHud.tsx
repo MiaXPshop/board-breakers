@@ -6,6 +6,13 @@ import {
   getPieceDef,
 } from '../engine/characters';
 import { hasAnyLegalAction } from '../engine/gameReducer';
+import {
+  MODIFIER_TOOLTIPS,
+  formatActiveCooldownBadge,
+  getExtraActionBannerInfo,
+  getPassiveBadgeStatus,
+  getPieceStatusChips,
+} from '../engine/statusMeta';
 import { AbilityId, GameState, Piece } from '../engine/types';
 import {
   canNativeShare,
@@ -36,6 +43,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { HoveredEntity } from './PieceTooltip';
+import { HowToPlayGuide } from './HowToPlayGuide';
+import { InfoTooltip } from './InfoTooltip';
 import { OnlineHudInfo } from './Sidebar';
 import { BossSprite } from './svg/BossIcons';
 import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from './svg/CharacterIcons';
@@ -269,20 +278,53 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                     </div>
                   </div>
                   <div className="space-y-1 border-t border-slate-800 pt-1.5">
+                    {def.movementNote && (
+                      <div className="text-[10.5px] leading-snug text-slate-300">
+                        <strong className="text-cyan-300">Ход:</strong> {def.movementNote}
+                      </div>
+                    )}
+                    {(() => {
+                      const chips = getPieceStatusChips(piece);
+                      if (chips.length === 0) return null;
+                      return (
+                        <div className="flex flex-wrap gap-1 pb-0.5">
+                          {chips.map((c) => (
+                            <InfoTooltip
+                              key={c.id}
+                              title={`${c.icon} ${c.label}`}
+                              ariaLabel={`Статус: ${c.label}`}
+                              content={c.description}
+                              className="rounded-md border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-200"
+                            >
+                              <span>{c.icon}</span>
+                              <span>{c.label}</span>
+                            </InfoTooltip>
+                          ))}
+                        </div>
+                      );
+                    })()}
                     {def.abilities.map((ab) => {
+                      const isPassive = ab.type === 'passive';
                       const cd = getAbilityCooldown(piece, ab.id);
-                      const statusLabel =
-                        ab.type === 'passive'
-                          ? piece.passiveUsed
-                            ? 'Потрачена'
-                            : 'Активна'
-                          : cd > 0
-                            ? `КД ${cd}`
-                            : 'Готова';
+                      const statusLabel = isPassive
+                        ? getPassiveBadgeStatus(piece, ab).label
+                        : cd > 0
+                          ? `КД ${cd}`
+                          : `Готова • ${formatActiveCooldownBadge(ab.cooldown)}`;
                       return (
                         <div key={ab.id} className="text-[11px] leading-snug text-slate-300">
-                          <strong className="text-amber-300">{ab.name}</strong>{' '}
-                          <span className="text-slate-400">({statusLabel}):</span>{' '}
+                          <span
+                            className={`mr-1 inline-block rounded px-1 py-0.5 text-[9px] font-black uppercase ${
+                              isPassive
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-cyan-500/20 text-cyan-200'
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                          <strong className={isPassive ? 'text-amber-300' : 'text-white'}>
+                            {ab.name}:
+                          </strong>{' '}
                           {isBossMode ? ab.bossDesc : ab.chessDesc}
                         </div>
                       );
@@ -390,6 +432,10 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
   const selectedDef = selectedPiece ? getPieceDef(selectedPiece) : null;
   const activeAbilities = selectedPiece ? getActiveAbilities(selectedPiece) : [];
   const passiveAbility = selectedDef?.abilities.find((a) => a.type === 'passive') ?? null;
+  const passiveBadge =
+    selectedPiece && passiveAbility ? getPassiveBadgeStatus(selectedPiece, passiveAbility) : null;
+  const selectedStatusChips = selectedPiece ? getPieceStatusChips(selectedPiece) : [];
+  const extraActionBanner = getExtraActionBannerInfo(state);
 
   return (
     <div
@@ -429,14 +475,31 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                 🌫 {state.fogTurns}х
               </span>
             )}
+            <InfoTooltip
+              testId="help-mobile-modifiers"
+              title="Активные модификаторы"
+              ariaLabel="Подробнее о модификаторах"
+              content="♥ 2 жизни — 1-й удар отбрасывает атакующего и снимает жизнь. 🩸 Маднесс — пятна крови, Ярость (×2 ход за 3+ потери) и Труп. ⚡ — ходов до события. 🌫 — Туман войны."
+            />
           </div>
         )}
 
-      {/* Active Status Alerts (Check / Sandevistan / P2P pending) */}
-      {state.lockedPieceId && (
-        <div className="mb-2 flex items-center gap-1.5 rounded-xl border border-lime-400/50 bg-lime-500/15 px-2.5 py-1.5 text-[11px] font-bold text-lime-200">
-          <Zap className="h-3.5 w-3.5 shrink-0 text-lime-300" />
-          <span>САНДЕВИСТАН! Выполните ускоренные действия Дэвидом.</span>
+      {/* Honest Extra-Action Banner (Sandevistan vs Double Turn vs Holiday vs Madness Rage) */}
+      {extraActionBanner && (
+        <div
+          data-testid={`mobile-extra-action-banner-${extraActionBanner.source}`}
+          className={`mb-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+            extraActionBanner.tone === 'lime'
+              ? 'border-lime-400/50 bg-lime-500/15 text-lime-200'
+              : extraActionBanner.tone === 'amber'
+                ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                : extraActionBanner.tone === 'rose'
+                  ? 'border-rose-500/55 bg-rose-500/15 text-rose-200'
+                  : 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+          }`}
+        >
+          <div className="font-black leading-snug">{extraActionBanner.title}</div>
+          <div className="mt-0.5 text-[10px] opacity-90">{extraActionBanner.subtitle}</div>
         </div>
       )}
       {!isBossMode && state.inCheckTeam && !state.winner && (
@@ -476,15 +539,17 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                   <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
                     {selectedDef.chessRoleRu}
                   </span>
-                  {passiveAbility && (
+                  {passiveAbility && passiveBadge && (
                     <span
-                      className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
-                        selectedPiece.passiveUsed
+                      className={`rounded-full px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                        passiveBadge.isDepleted
                           ? 'bg-slate-800 text-slate-400'
-                          : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/35'
+                          : passiveBadge.isOnCooldown
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/35'
                       }`}
                     >
-                      {selectedPiece.passiveUsed ? `${passiveAbility.name} (потр.)` : passiveAbility.name}
+                      ПАССИВ: {passiveAbility.name}
                     </span>
                   )}
                 </div>
@@ -502,20 +567,47 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
             </div>
 
             {canEndTurn && (
-              <button
-                type="button"
-                data-testid="mobile-end-turn-btn"
-                onClick={() => {
-                  hapticFeedback('tap');
-                  onEndTurn();
-                }}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-3 py-2 text-[11px] font-black text-cyan-200 transition active:scale-95 cursor-pointer"
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                <span>{noLegalActions ? 'Пропустить' : 'Завершить'}</span>
-              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  data-testid="mobile-end-turn-btn"
+                  onClick={() => {
+                    hapticFeedback('tap');
+                    onEndTurn();
+                  }}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-3 py-2 text-[11px] font-black text-cyan-200 transition active:scale-95 cursor-pointer"
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                  <span>{noLegalActions ? 'Пропустить' : 'Завершить'}</span>
+                </button>
+                {noLegalActions && (
+                  <InfoTooltip
+                    testId="help-mobile-softlock-skip"
+                    title="Пропуск хода"
+                    ariaLabel="Почему можно пропустить ход"
+                    content={MODIFIER_TOOLTIPS.softlockSkip}
+                  />
+                )}
+              </div>
             )}
           </div>
+
+          {selectedStatusChips.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {selectedStatusChips.map((chip) => (
+                <InfoTooltip
+                  key={chip.id}
+                  title={`${chip.icon} ${chip.label}`}
+                  ariaLabel={`Статус: ${chip.label}`}
+                  content={chip.description}
+                  className="rounded-md border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-200"
+                >
+                  <span>{chip.icon}</span>
+                  <span>{chip.label}</span>
+                </InfoTooltip>
+              ))}
+            </div>
+          )}
 
           {/* Active Abilities — large thumb-friendly >= 44px buttons (2-col grid for Myers!) */}
           <div
@@ -802,55 +894,8 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="space-y-2.5 pb-2 text-xs leading-relaxed text-slate-300">
-                  <div>
-                    <strong className="text-cyan-300">Подсветка клеток:</strong>{' '}
-                    <span className="text-emerald-300">изумрудные</span> — обычные ходы и атаки;{' '}
-                    <span className="text-amber-300">фиолетово-янтарные</span> — цели способности;{' '}
-                    <span className="text-rose-400">красные полосы</span> — опасная зона удара босса.
-                  </div>
-                  <div>
-                    <strong className="text-cyan-300">Осмотр:</strong> нажмите на вражескую фигуру,
-                    босса, миньона или обсидиан, чтобы открыть карточку со статами и способностями.
-                  </div>
-                  {isBossMode ? (
-                    <ul className="list-disc space-y-1.5 pl-4">
-                      <li>
-                        <strong>2 ОД за раунд</strong> (макс. 1 действие на героя, кроме{' '}
-                        <strong className="text-lime-300">Сандевистана Дэвида</strong> — 2-е
-                        действие бесплатно!).
-                      </li>
-                      <li>
-                        При атаке босса герой бьёт и <strong>отскакивает обратно</strong> на свою
-                        клетку.
-                      </li>
-                      <li>
-                        <strong className="text-amber-300">Защищай Короля (Майерса)!</strong>{' '}
-                        Используйте <strong>Шаг из тени</strong> для выхода из телеграфов и{' '}
-                        <strong>Тихий удар</strong> для 24 урона + 10 хила.
-                      </li>
-                      <li>
-                        <strong>Блок обсидиана Стива</strong> останавливает рывок Глаза Ктулху и
-                        перекрывает лазеры.
-                      </li>
-                    </ul>
-                  ) : (
-                    <ul className="list-disc space-y-1.5 pl-4">
-                      <li>
-                        Классические шахматные ходы + <strong>уникальные способности</strong> с
-                        независимыми КД.
-                      </li>
-                      <li>
-                        Победа наступает при <strong>захвате вражеского Короля</strong>: Майерс 1
-                        раз переживает смертельный удар, уходит <strong>Шагом из тени</strong> и
-                        бьёт рядом <strong>Тихим ударом</strong>.
-                      </li>
-                      <li>
-                        <strong>Дэвид Мартинес</strong> под Сандевистаном совершает 2 действия
-                        подряд за один ход.
-                      </li>
-                    </ul>
-                  )}
+                <div className="pb-2">
+                  <HowToPlayGuide compact initialTab={isBossMode ? 'boss' : 'basics'} />
                 </div>
               )}
             </div>

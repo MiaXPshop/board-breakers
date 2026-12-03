@@ -21,6 +21,7 @@ import {
   Share2,
   Wifi,
 } from 'lucide-react';
+import { InfoTooltip } from './InfoTooltip';
 
 interface OnlineLobbyModalProps {
   initialTab?: 'create' | 'join';
@@ -129,9 +130,17 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               <Wifi className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-base font-black tracking-wide text-white sm:text-lg">
-                Онлайн по коду (P2P)
-              </h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="truncate text-base font-black tracking-wide text-white sm:text-lg">
+                  Онлайн по коду (P2P)
+                </h2>
+                <InfoTooltip
+                  testId="help-online-p2p"
+                  title="Онлайн P2P v2"
+                  ariaLabel="Подробнее о P2P v2"
+                  content="Прямое соединение без сервера. Протокол v2 автоматически проверяет совпадение версий игры у обоих игроков и передаёт общий rngSeed — случайные события, телепорты и Труп работают 100% синхронно."
+                />
+              </div>
               <p className="text-[11px] text-slate-400">
                 Прямое WebRTC-соединение через PeerJS без сервера
               </p>

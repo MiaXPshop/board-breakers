@@ -6,6 +6,13 @@ import {
   getPieceDef,
 } from '../engine/characters';
 import { hasAnyLegalAction } from '../engine/gameReducer';
+import {
+  MODIFIER_TOOLTIPS,
+  formatActiveCooldownBadge,
+  getExtraActionBannerInfo,
+  getPassiveBadgeStatus,
+  getPieceStatusChips,
+} from '../engine/statusMeta';
 import { AbilityId, GameState, Piece, Team } from '../engine/types';
 import { P2PConnectionStatus } from '../network/p2p';
 import { PeerRole } from '../network/protocol';
@@ -27,6 +34,8 @@ import {
   WifiOff,
   Zap,
 } from 'lucide-react';
+import { HowToPlayGuide } from './HowToPlayGuide';
+import { InfoTooltip } from './InfoTooltip';
 import { BossSprite } from './svg/BossIcons';
 import { CharacterIcon } from './svg/CharacterIcons';
 
@@ -78,6 +87,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const selectedDef = selectedPiece ? getPieceDef(selectedPiece) : null;
   const activeAbilitiesForPiece = selectedPiece ? getActiveAbilities(selectedPiece) : [];
+  const selectedStatusChips = selectedPiece ? getPieceStatusChips(selectedPiece) : [];
+  const extraActionBanner = getExtraActionBannerInfo(state);
 
   const onlineInputLocked = Boolean(
     onlineInfo && (!onlineInfo.isMyTurn || onlineInfo.isActionPending || onlineInfo.status !== 'connected')
@@ -163,14 +174,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           {canEndTurn && (
-            <button
-              type="button"
-              onClick={onEndTurn}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/30 active:scale-95 cursor-pointer"
-            >
-              <SkipForward className="h-3.5 w-3.5" />
-              {noLegalActions ? 'Пропустить ход' : 'Завершить ход'}
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onEndTurn}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/30 active:scale-95 cursor-pointer"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                {noLegalActions ? 'Пропустить ход' : 'Завершить ход'}
+              </button>
+              {noLegalActions && (
+                <InfoTooltip
+                  testId="help-softlock-skip"
+                  title="Пропуск хода (защита от софтлока)"
+                  ariaLabel="Почему можно пропустить ход"
+                  content={MODIFIER_TOOLTIPS.softlockSkip}
+                />
+              )}
+            </div>
           )}
         </div>
 
@@ -260,16 +281,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   🌫 Туман ({state.fogTurns}х)
                 </span>
               )}
+              <InfoTooltip
+                testId="help-sidebar-modifiers"
+                title="Активные модификаторы"
+                ariaLabel="Подробнее об активных модификаторах"
+                content="♥ 2 жизни — 1-й удар отбрасывает атакующего и снимает жизнь. 🩸 Маднесс — пятна крови, Ярость (×2 ход за 3+ потери подряд) и Труп. ⚡ Событие — счётчик раундов до следующего из 14 событий. 🌫 Туман скрывает врагов дальше 2 клеток."
+              />
             </div>
           )}
 
-        {/* Sandevistan active status pill */}
-        {state.lockedPieceId && (
-          <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-lime-400/50 bg-lime-500/15 px-3 py-1.5 text-xs font-bold text-lime-200">
-            <Zap className="h-4 w-4 text-lime-300" />
-            <span>
-              САНДЕВИСТАН АКТИВЕН! Совершите ускоренные действия Дэвидом Мартинесом.
-            </span>
+        {/* Honest Extra-Action Banner (Sandevistan vs Double Turn vs Holiday vs Madness Rage) */}
+        {extraActionBanner && (
+          <div
+            data-testid={`extra-action-banner-${extraActionBanner.source}`}
+            className={`mt-2.5 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+              extraActionBanner.tone === 'lime'
+                ? 'border-lime-400/50 bg-lime-500/15 text-lime-200'
+                : extraActionBanner.tone === 'amber'
+                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                  : extraActionBanner.tone === 'rose'
+                    ? 'border-rose-500/55 bg-rose-500/15 text-rose-200'
+                    : 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+            }`}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="font-black leading-snug">{extraActionBanner.title}</div>
+              <div className="mt-0.5 text-[11px] opacity-90">{extraActionBanner.subtitle}</div>
+            </div>
           </div>
         )}
 
@@ -449,11 +487,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
 
-            {/* Abilities list (supports passive + multiple independent active abilities!) */}
+            {/* Special Movement Rule & Active Status Chips with Tooltips */}
+            {selectedDef.movementNote && (
+              <div className="mt-2.5 rounded-xl border border-slate-700/80 bg-slate-950/75 px-2.5 py-1.5 text-[11px] leading-snug text-slate-300">
+                <strong className="text-cyan-300">Особый ход:</strong> {selectedDef.movementNote}
+              </div>
+            )}
+
+            {selectedStatusChips.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {selectedStatusChips.map((chip) => (
+                  <InfoTooltip
+                    key={chip.id}
+                    title={`${chip.icon} ${chip.label}`}
+                    ariaLabel={`Статус: ${chip.label}`}
+                    content={chip.description}
+                    className="rounded-lg border-slate-700 bg-slate-950/90 px-2 py-0.5 text-[10px] font-bold text-slate-200"
+                  >
+                    <span>{chip.icon}</span>
+                    <span>{chip.label}</span>
+                  </InfoTooltip>
+                ))}
+              </div>
+            )}
+
+            {/* Abilities list (passive ALWAYS first, distinct ПАССИВ vs КД badges) */}
             <div className="mt-3 space-y-2.5">
               {selectedDef.abilities.map((ab) => {
+                const isPassive = ab.type === 'passive';
                 const cd = getAbilityCooldown(selectedPiece, ab.id);
                 const avail = getAbilityAvailability(state, selectedPiece, ab.id);
+                const passiveMeta = isPassive ? getPassiveBadgeStatus(selectedPiece, ab) : null;
                 const isTargetingThis = activeAbilityId === ab.id;
                 const activeSlotIdx = activeAbilitiesForPiece.findIndex((a) => a.id === ab.id);
                 const hotkey = activeSlotIdx === 0 ? 'Q' : activeSlotIdx === 1 ? 'E' : null;
@@ -473,36 +537,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className={`rounded-xl border p-2.5 transition-colors ${
                       isTargetingThis
                         ? 'border-amber-400/70 bg-amber-950/25'
-                        : 'border-slate-700/80 bg-slate-950/75'
+                        : isPassive
+                          ? 'border-amber-500/35 bg-amber-950/15'
+                          : 'border-slate-700/80 bg-slate-950/75'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                      <div
+                        className={`flex items-center gap-1.5 text-xs font-black ${
+                          isPassive ? 'text-amber-300' : 'text-white'
+                        }`}
+                      >
                         {ab.id === 'sandevistan' ? (
                           <Zap className="h-3.5 w-3.5 text-lime-300" />
                         ) : (
-                          <Sparkles className="h-3.5 w-3.5" />
+                          <Sparkles
+                            className={`h-3.5 w-3.5 ${
+                              isPassive ? 'text-amber-300' : 'text-cyan-300'
+                            }`}
+                          />
                         )}
                         {ab.name}
                       </div>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          ab.type === 'passive'
-                            ? selectedPiece.passiveUsed
+                        className={`rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase ${
+                          isPassive
+                            ? passiveMeta?.isDepleted
                               ? 'bg-slate-800 text-slate-400'
-                              : 'bg-amber-500/20 text-amber-300'
+                              : passiveMeta?.isOnCooldown
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40'
                             : cd > 0
                               ? 'bg-rose-500/20 text-rose-300'
-                              : 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/35'
                         }`}
                       >
-                        {ab.type === 'passive'
-                          ? selectedPiece.passiveUsed
-                            ? 'Потрачена'
-                            : 'Пассивка'
+                        {isPassive
+                          ? passiveMeta?.label ?? 'ПАССИВ'
                           : cd > 0
                             ? `КД: ${cd} ход.`
-                            : `Готова (КД ${ab.cooldown})`}
+                            : `Готова • ${formatActiveCooldownBadge(ab.cooldown)}`}
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
@@ -599,42 +673,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         {guideOpen && (
-          <div className="border-t border-slate-800 px-3.5 py-3 text-[11px] leading-relaxed text-slate-300 space-y-2">
-            <div>
-              <strong className="text-cyan-300">Цвета подсветки:</strong>{' '}
-              <span className="text-emerald-300">изумрудные</span> — обычные ходы и атаки;{' '}
-              <span className="text-amber-300">фиолетово-янтарные</span> — цели способности;{' '}
-              <span className="text-rose-400">красные полосы</span> — телеграф атаки босса в следующий ход.
-            </div>
-            {isBossMode ? (
-              <ul className="list-disc pl-4 space-y-1">
-                <li>
-                  У отряда <strong>2 ОД за раунд</strong> (макс. 1 действие на героя, кроме{' '}
-                  <strong className="text-lime-300">Сандевистана Дэвида</strong> — он даёт 2 действия подряд, 2-е бесплатно!).
-                </li>
-                <li>
-                  При ходе на клетку босса герой наносит удар и <strong>отскакивает обратно</strong> на исходную клетку.
-                </li>
-                <li>
-                  <strong className="text-amber-300">Защищай Короля (Майкла Майерса)!</strong> Его гибель (или приход Стены Плоти на 8-й ряд) = поражение. Используйте его <strong>Шаг из тени (Q)</strong> для выхода из телеграфов и <strong>Тихий удар (E)</strong> для 24 урона + 10 хила!
-                </li>
-                <li>
-                  Ставьте <strong>Блок обсидиана Стива</strong>, чтобы остановить рывок Глаза Ктулху или перекрыть лазер.
-                </li>
-              </ul>
-            ) : (
-              <ul className="list-disc pl-4 space-y-1">
-                <li>
-                  Классические ходы фигур + <strong>уникальные способности</strong> с независимыми КД (горячие клавиши <code>Q</code> / <code>E</code>, отмена — <code>Esc</code>).
-                </li>
-                <li>
-                  Победа наступает при <strong>уничтожении вражеского Короля</strong>: Майкл Майерс 1 раз переживает смертельный удар, умеет уходить от шаха <strong>Шагом из тени (Q)</strong> и бить рядом <strong>Тихим ударом (E)</strong> без перемещения!
-                </li>
-                <li>
-                  <strong>Дэвид Мартинес</strong> под Сандевистаном делает 2 хода/взятия подряд за один ход.
-                </li>
-              </ul>
-            )}
+          <div className="arcade-scroll max-h-[380px] overflow-y-auto border-t border-slate-800 px-3 py-3">
+            <HowToPlayGuide compact initialTab={isBossMode ? 'boss' : 'basics'} />
           </div>
         )}
       </div>

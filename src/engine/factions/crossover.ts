@@ -26,6 +26,7 @@ export interface UnitDefinition {
   name: string;
   universe: string;
   accentHex: string;
+  movementNote?: string;
   abilities: AbilityDefinition[];
   raidHp: number;
   raidAttack: number;
@@ -45,6 +46,20 @@ export const CROSSOVER_UNITS: Record<
     universe: 'DC Comics',
     accentHex: '#ef4444',
     abilities: [
+      {
+        id: 'kryptonian_resilience',
+        name: 'Криптонская стойкость',
+        type: 'passive',
+        cooldown: 4,
+        range: 0,
+        accentHex: '#60a5fa',
+        shortDesc: 'Раз в 4 хода блокирует заморозку/оглушение и снижает урон босса на 40%.',
+        chessDesc:
+          'Пассивка: раз в 4 хода автоматически блокирует попытку заморозить или оглушить Супермена.',
+        bossDesc:
+          'Пассивка: раз в 4 хода снижает входящий урон босса на 40% и блокирует эффекты контроля.',
+        bossDamage: 0,
+      },
       {
         id: 'heat_vision',
         name: 'Лазер из глаз',
@@ -72,20 +87,6 @@ export const CROSSOVER_UNITS: Record<
         bossDesc:
           'Замораживает Слугу Ктулху и наносит 12 урона боссу или миньону в радиусе 2 клеток. КД: 3 хода.',
         bossDamage: 12,
-      },
-      {
-        id: 'kryptonian_resilience',
-        name: 'Криптонская стойкость',
-        type: 'passive',
-        cooldown: 4,
-        range: 0,
-        accentHex: '#60a5fa',
-        shortDesc: 'Раз в 4 хода блокирует заморозку/оглушение и снижает урон босса на 40%.',
-        chessDesc:
-          'Пассивка: раз в 4 хода автоматически блокирует попытку заморозить или оглушить Супермена.',
-        bossDesc:
-          'Пассивка: раз в 4 хода снижает входящий урон босса на 40% и блокирует эффекты контроля.',
-        bossDamage: 0,
       },
     ],
     raidHp: 45,
@@ -160,6 +161,20 @@ export const CROSSOVER_UNITS: Record<
     accentHex: '#f97316',
     abilities: [
       {
+        id: 'hellfire_trail',
+        name: 'Адское пламя',
+        type: 'passive',
+        cooldown: 0,
+        range: 1,
+        accentHex: '#ea580c',
+        shortDesc: 'Клетка, с которой он убил врага, 1 ход горит и блокирует вход врагов.',
+        chessDesc:
+          'Пассивка: при уничтожении врага клетка, с которой атаковал Скорпион, на 1 ход вспыхивает пламенем (непроходима для врагов).',
+        bossDesc:
+          'Пассивка: после убийства миньона оставляет огненную клетку на 1 ход, обжигающую врагов.',
+        bossDamage: 8,
+      },
+      {
         id: 'get_over_here',
         name: 'Get Over Here',
         type: 'active',
@@ -187,20 +202,6 @@ export const CROSSOVER_UNITS: Record<
           'Телепортируется на свободную клетку рядом с боссом или миньоном в радиусе 3 — идеально для обхода телеграфов. КД: 4 хода.',
         bossDamage: 0,
       },
-      {
-        id: 'hellfire_trail',
-        name: 'Адское пламя',
-        type: 'passive',
-        cooldown: 0,
-        range: 1,
-        accentHex: '#ea580c',
-        shortDesc: 'Клетка, с которой он убил врага, 1 ход горит и блокирует вход врагов.',
-        chessDesc:
-          'Пассивка: при уничтожении врага клетка, с которой атаковал Скорпион, на 1 ход вспыхивает пламенем (непроходима для врагов).',
-        bossDesc:
-          'Пассивка: после убийства миньона оставляет огненную клетку на 1 ход, обжигающую врагов.',
-        bossDamage: 8,
-      },
     ],
     raidHp: 45,
     raidAttack: 20,
@@ -215,6 +216,20 @@ export const CROSSOVER_UNITS: Record<
     universe: 'Minecraft',
     accentHex: '#a855f7',
     abilities: [
+      {
+        id: 'diamond_armor',
+        name: 'Алмазная броня',
+        type: 'passive',
+        cooldown: 0,
+        range: 0,
+        accentHex: '#22d3ee',
+        shortDesc: 'Иммунитет к отталкиванию и непрямым взрывам.',
+        chessDesc:
+          'Пассивка: Стив не подвержен отталкиванию (Гарпун, Вихрь, Потоп, Голиаф) и непрямым взрывам (мины, ТНТ, Подрывник).',
+        bossDesc:
+          'Пассивка: Стив не отбрасывается Стеной Плоти и защищён от непрямых взрывов.',
+        bossDamage: 0,
+      },
       {
         id: 'obsidian_block',
         name: 'Блок обсидиана',
@@ -244,20 +259,6 @@ export const CROSSOVER_UNITS: Record<
           'Подрывает ТНТ вокруг себя (радиус 1): 22 урона боссу/миньонам и очищает мешающие препятствия. КД: 4 хода.',
         bossDamage: 22,
       },
-      {
-        id: 'diamond_armor',
-        name: 'Алмазная броня',
-        type: 'passive',
-        cooldown: 0,
-        range: 0,
-        accentHex: '#22d3ee',
-        shortDesc: 'Иммунитет к отталкиванию и непрямым взрывам.',
-        chessDesc:
-          'Пассивка: Стив не подвержен отталкиванию (Гарпун, Вихрь, Потоп, Голиаф) и непрямым взрывам (мины, ТНТ, Подрывник).',
-        bossDesc:
-          'Пассивка: Стив не отбрасывается Стеной Плоти и защищён от непрямых взрывов.',
-        bossDamage: 0,
-      },
     ],
     raidHp: 55,
     raidAttack: 18,
@@ -272,6 +273,20 @@ export const CROSSOVER_UNITS: Record<
     universe: 'Star Wars',
     accentHex: '#ec4899',
     abilities: [
+      {
+        id: 'sith_armor',
+        name: 'Броня ситха',
+        type: 'passive',
+        cooldown: 3,
+        range: 0,
+        accentHex: '#a855f7',
+        shortDesc: 'Раз в 3 хода поглощает первый нелетальный удар / снижает урон босса на 50%.',
+        chessDesc:
+          'Пассивка: раз в 3 хода поглощает первый нелетальный урон (в т.ч. потерю 1-й жизни в режиме «2 жизни» или непрямой урон).',
+        bossDesc:
+          'Пассивка: раз в 3 хода снижает входящий урон от босса или миньона на 50%.',
+        bossDamage: 0,
+      },
       {
         id: 'force_choke',
         name: 'Удушье Силой',
@@ -300,20 +315,6 @@ export const CROSSOVER_UNITS: Record<
           'Бросает световой меч по прямой (до 3 клеток): 20 урона боссу или миньону. КД: 3 хода.',
         bossDamage: 20,
       },
-      {
-        id: 'sith_armor',
-        name: 'Броня ситха',
-        type: 'passive',
-        cooldown: 3,
-        range: 0,
-        accentHex: '#a855f7',
-        shortDesc: 'Раз в 3 хода поглощает первый нелетальный удар / снижает урон босса на 50%.',
-        chessDesc:
-          'Пассивка: раз в 3 хода поглощает первый нелетальный урон (в т.ч. потерю 1-й жизни в режиме «2 жизни» или непрямой урон).',
-        bossDesc:
-          'Пассивка: раз в 3 хода снижает входящий урон от босса или миньона на 50%.',
-        bossDamage: 0,
-      },
     ],
     raidHp: 40,
     raidAttack: 18,
@@ -328,6 +329,20 @@ export const CROSSOVER_UNITS: Record<
     universe: 'Cyberpunk: Edgerunners',
     accentHex: '#facc15',
     abilities: [
+      {
+        id: 'cyber_implants',
+        name: 'Кибер-импланты',
+        type: 'passive',
+        cooldown: 0,
+        range: 0,
+        accentHex: '#84cc16',
+        shortDesc: 'Иммунитет к паутине, пятнам крови и замедлениям.',
+        chessDesc:
+          'Пассивка: импланты дают полный иммунитет к паутине Паука, пятнам крови и эффектам замедления.',
+        bossDesc:
+          'Пассивка: иммунитет к замедлениям и дебаффам передвижения.',
+        bossDamage: 0,
+      },
       {
         id: 'sandevistan',
         name: 'Сандевистан',
@@ -356,20 +371,6 @@ export const CROSSOVER_UNITS: Record<
         bossDesc:
           'Наносит 16 урона боссу или миньону по прямой в радиусе 2 клеток без перемещения. КД: 3 хода.',
         bossDamage: 16,
-      },
-      {
-        id: 'cyber_implants',
-        name: 'Кибер-импланты',
-        type: 'passive',
-        cooldown: 0,
-        range: 0,
-        accentHex: '#84cc16',
-        shortDesc: 'Иммунитет к паутине, пятнам крови и замедлениям.',
-        chessDesc:
-          'Пассивка: импланты дают полный иммунитет к паутине Паука, пятнам крови и эффектам замедления.',
-        bossDesc:
-          'Пассивка: иммунитет к замедлениям и дебаффам передвижения.',
-        bossDamage: 0,
       },
     ],
     raidHp: 32,

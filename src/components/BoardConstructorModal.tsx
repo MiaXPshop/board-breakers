@@ -7,6 +7,8 @@ import {
   createConstructorPresets,
   isKingUnit,
 } from '../engine/factions';
+import { MODIFIER_TOOLTIPS, formatActiveCooldownBadge } from '../engine/statusMeta';
+import { InfoTooltip } from './InfoTooltip';
 import {
   BoardSize,
   CustomBoardSetup,
@@ -203,6 +205,12 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-bold text-bb-muted">Поле:</span>
+            <InfoTooltip
+              testId="help-constructor-size"
+              title="Размер поля (6×6 – 12×12)"
+              ariaLabel="Подробнее о размерах поля"
+              content="Можно выбрать 6×6 для быстрых дуэлей, классические 8×8 или просторные 10×10 / 12×12 для массовых сражений. При уменьшении размера фигуры за границей автоматически убираются."
+            />
             {BOARD_SIZES.map((sz) => (
               <button
                 key={sz}
@@ -221,6 +229,12 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <InfoTooltip
+              testId="help-constructor-presets"
+              title="Готовые пресеты"
+              ariaLabel="Подробнее о пресетах"
+              content="«Классика» — 8×8 Кроссовер vs Кроссовер. «TF2 vs Madness» — 8×8 столкновение новых фракций. «Полный хаос» — 10×10 со всеми 9 спецбойцами Madness и Нейтральным Трупом в центре."
+            />
             <button
               type="button"
               data-testid="preset-classic"
@@ -465,13 +479,59 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
                   })
                 )}
               </div>
+
+              {/* Selected Brush Details Preview (passive first, distinct ПАССИВ / КД badges) */}
+              {brush.kind === 'unit' && (() => {
+                const selectedDef = UNIT_CATALOG[brush.unitId];
+                return (
+                  <div className="mt-2.5 rounded-xl border border-bb-border bg-bb-card p-2 text-[10.5px]">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-black text-bb-text">{selectedDef.name}</span>
+                      <span className="rounded bg-bb-inset px-1.5 py-0.5 text-[9.5px] font-bold text-bb-accent">
+                        {selectedDef.chessRoleRu}
+                      </span>
+                    </div>
+                    {selectedDef.movementNote && (
+                      <p className="mt-1 leading-snug text-bb-muted">{selectedDef.movementNote}</p>
+                    )}
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {selectedDef.abilities.map((ab) => {
+                        const isPassive = ab.type === 'passive';
+                        return (
+                          <span
+                            key={ab.id}
+                            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold ${
+                              isPassive
+                                ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/35'
+                                : 'bg-bb-accent/15 text-bb-accent ring-1 ring-bb-accent/35'
+                            }`}
+                          >
+                            <span>{ab.name}</span>
+                            <span className="opacity-80">
+                              • {isPassive ? 'ПАССИВ' : formatActiveCooldownBadge(ab.cooldown)}
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Modifiers inside Constructor */}
             <div className="rounded-2xl border border-bb-border bg-bb-inset p-2.5 space-y-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-bb-muted">
-                <Sparkles className="h-3.5 w-3.5 text-bb-accent" />
-                Модификаторы матча
+              <div className="flex items-center justify-between gap-1.5 text-[11px] font-black uppercase tracking-wider text-bb-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-bb-accent" />
+                  Модификаторы матча
+                </span>
+                <InfoTooltip
+                  testId="help-constructor-modifiers"
+                  title="Модификаторы"
+                  ariaLabel="Подробнее о модификаторах в Конструкторе"
+                  content={`${MODIFIER_TOOLTIPS.randomEvents} ${MODIFIER_TOOLTIPS.twoLives} ${MODIFIER_TOOLTIPS.madnessRules}`}
+                />
               </div>
 
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -527,7 +587,17 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
             </div>
 
             {/* Launch Buttons */}
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px] font-bold text-bb-muted">
+                <span>Запуск своей расстановки</span>
+                <InfoTooltip
+                  testId="help-constructor-launch"
+                  title="Проверка Королей и запуск"
+                  ariaLabel="Подробнее о запуске из Конструктора"
+                  content="Для старта на доске должен стоять хотя бы 1 Король Белых и 1 Король Чёрных (Майкл Майерс, Пулемётчик или Джебус). Расстановку можно сразу запустить против ИИ, локально 2P или отправить другу по коду в P2P!"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 data-testid="constructor-play-ai"
@@ -558,6 +628,7 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
                 <Wifi className="h-3.5 w-3.5 shrink-0" />
                 P2P
               </button>
+              </div>
             </div>
           </div>
         </div>

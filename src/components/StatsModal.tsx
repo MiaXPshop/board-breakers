@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { BossSprite } from './svg/BossIcons';
+import { InfoTooltip } from './InfoTooltip';
 
 interface StatsModalProps {
   open: boolean;
@@ -217,7 +218,15 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, onClose }) => {
               <div className="text-xl font-black text-cyan-300">
                 {winRate !== null ? `${winRate}%` : '—'}
               </div>
-              <div className="text-[10px] font-bold uppercase text-slate-400">Винрейт</div>
+              <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-slate-400">
+                <span>Винрейт</span>
+                <InfoTooltip
+                  testId="help-stats-winrate"
+                  title="Как считается винрейт"
+                  ariaLabel="Подробнее о расчёте винрейта"
+                  content="Учитываются партии против ИИ, Онлайн P2P и Босс-рейды. Локальные партии «2 Игрока (PvP)» на одном экране ведутся отдельно и не искажают ваш личный винрейт."
+                />
+              </div>
               <div className="mt-0.5 text-[10px] text-slate-500">ИИ / P2P / Боссы</div>
             </div>
 
