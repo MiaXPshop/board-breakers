@@ -99,14 +99,26 @@ export function playClassicSfx(
       noiseBurst(ctx, destination, t, 0.3, 0.2, 650);
       break;
     case 'sniperShot':
-      noiseBurst(ctx, destination, t, 0.08, 0.2, 3600);
-      tone(ctx, destination, 'square', 1100, 140, t, 0.12, 0.15);
+      // High-caliber crack + chest thump + tight outdoor echo tail
+      noiseBurst(ctx, destination, t, 0.14, 0.24, 4800);
+      tone(ctx, destination, 'sine', 165, 42, t, 0.18, 0.22);
+      tone(ctx, destination, 'square', 1420, 145, t, 0.13, 0.16);
+      noiseBurst(ctx, destination, t + 0.055, 0.2, 0.11, 1400);
       break;
     case 'minigun':
-      [0, 0.065, 0.13, 0.195].forEach((off) => {
-        noiseBurst(ctx, destination, t + off, 0.045, 0.15, 1900);
-        tone(ctx, destination, 'sawtooth', 290, 95, t + off, 0.05, 0.12);
+      // 3-phase rotary minigun: spin-up (0..0.30s) -> continuous hum + 8 heavy shots (0.30..1.04s) -> spin-down (1.04..1.32s)
+      tone(ctx, destination, 'sawtooth', 52, 210, t, 0.3, 0.09);
+      tone(ctx, destination, 'triangle', 104, 420, t, 0.3, 0.06);
+      noiseBurst(ctx, destination, t + 0.04, 0.24, 0.06, 1300);
+      tone(ctx, destination, 'sawtooth', 210, 204, t + 0.3, 0.74, 0.085);
+      tone(ctx, destination, 'triangle', 420, 408, t + 0.3, 0.74, 0.05);
+      [0.3, 0.39, 0.48, 0.57, 0.66, 0.75, 0.84, 0.93].forEach((off) => {
+        noiseBurst(ctx, destination, t + off, 0.06, 0.18, 2500);
+        tone(ctx, destination, 'sawtooth', 300, 74, t + off, 0.065, 0.15);
+        tone(ctx, destination, 'sine', 155, 46, t + off, 0.06, 0.14);
       });
+      tone(ctx, destination, 'sawtooth', 204, 46, t + 1.04, 0.28, 0.08);
+      tone(ctx, destination, 'triangle', 408, 92, t + 1.04, 0.28, 0.045);
       break;
     case 'lightning':
       tone(ctx, destination, 'sawtooth', 1800, 320, t, 0.18, 0.14);

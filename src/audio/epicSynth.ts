@@ -202,16 +202,30 @@ export class EpicSynthEngine {
         break;
 
       case 'sniperShot':
-        this.subPunch(ctx, destination, 190, 52, t, 0.14, 0.34 * scale);
-        this.filteredNoise(ctx, destination, rev, t, 0.12, 0.32 * scale, 'highpass', 2400, 1.0, 0.25);
-        this.distortedSweep(ctx, destination, rev, 'square', 1320, 160, t, 0.14, 0.22 * scale, 50, 0.2);
+        // High-caliber marksman crack + low muzzle punch + reverberant slapback thunder
+        this.subPunch(ctx, destination, 215, 42, t, 0.22, 0.38 * scale);
+        this.filteredNoise(ctx, destination, rev, t, 0.16, 0.36 * scale, 'highpass', 2200, 0.9, 0.3);
+        this.distortedSweep(ctx, destination, rev, 'square', 1550, 145, t, 0.17, 0.26 * scale, 60, 0.25);
+        this.filteredNoise(ctx, destination, rev, t + 0.045, 0.26, 0.22 * scale, 'bandpass', 1150, 1.1, 0.42);
         break;
 
       case 'minigun':
-        [0, 0.075, 0.15, 0.225].forEach((off) => {
-          this.subPunch(ctx, destination, 165, 55, t + off, 0.07, 0.26 * scale);
-          this.filteredNoise(ctx, destination, rev, t + off, 0.055, 0.24 * scale, 'bandpass', 1800, 1.2, 0.15);
+        // 3-phase rotary minigun:
+        // Phase 1 (0..0.30s): electric motor & 6-barrel cluster spin-up
+        this.filteredOsc(ctx, destination, 'sawtooth', 48, 215, t, 0.3, 0.16 * scale, 1400);
+        this.filteredOsc(ctx, destination, 'triangle', 96, 430, t, 0.3, 0.11 * scale, 2200);
+        this.filteredNoise(ctx, destination, rev, t + 0.02, 0.27, 0.12 * scale, 'bandpass', 1500, 1.8, 0.1);
+        // Phase 2 (0.30..1.04s): sustained full-RPM rotary hum + 8 dense heavy gunfire shots
+        this.filteredOsc(ctx, destination, 'sawtooth', 215, 210, t + 0.3, 0.74, 0.15 * scale, 1500);
+        this.filteredOsc(ctx, destination, 'triangle', 430, 420, t + 0.3, 0.74, 0.1 * scale, 2400);
+        [0.3, 0.39, 0.48, 0.57, 0.66, 0.75, 0.84, 0.93].forEach((off) => {
+          this.subPunch(ctx, destination, 185, 48, t + off, 0.08, 0.3 * scale);
+          this.filteredNoise(ctx, destination, rev, t + off, 0.07, 0.28 * scale, 'bandpass', 2100, 1.1, 0.18);
+          this.distortedSweep(ctx, destination, rev, 'sawtooth', 340, 82, t + off, 0.075, 0.18 * scale, 55, 0.12);
         });
+        // Phase 3 (1.04..1.34s): smooth rotary barrel spin-down tail
+        this.filteredOsc(ctx, destination, 'sawtooth', 210, 44, t + 1.04, 0.3, 0.14 * scale, 1200);
+        this.filteredOsc(ctx, destination, 'triangle', 420, 88, t + 1.04, 0.3, 0.09 * scale, 1800);
         break;
 
       case 'lightning':

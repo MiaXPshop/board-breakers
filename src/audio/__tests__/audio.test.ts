@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AUDIO_ASSET_CACHE_VERSION,
   AUDIO_SETTINGS_VERSION,
   AUDIO_STORAGE_KEY,
   DEFAULT_AUDIO_SETTINGS,
   LEGACY_MUTE_KEY,
   StorageLike,
+  appendAudioCacheVersion,
   clampVolume,
   loadAudioSettings,
   resolveAudioAssetUrl,
@@ -150,7 +152,7 @@ describe('Audio System — v2 Defaults, Migration & BASE_URL Portability', () =>
     expect(loadAudioSettings(brokenStore)).toEqual(DEFAULT_AUDIO_SETTINGS);
   });
 
-  it('catalogs all 18 music tracks (6 per mood incl. Brute Force & v1.2.1 Trace Agent / Maximum Overdrive) & 86 studio SFX and resolves BASE_URL cleanly', () => {
+  it('catalogs all 18 music tracks (6 per mood incl. Brute Force & v1.2.1 Trace Agent / Subspace) & 86 studio SFX and resolves BASE_URL cleanly', () => {
     expect(ALL_MUSIC_TRACK_PATHS).toHaveLength(18);
     expect(MUSIC_TRACK_CATALOG.menu).toHaveLength(6);
     expect(MUSIC_TRACK_CATALOG.chess).toHaveLength(6);
@@ -159,7 +161,8 @@ describe('Audio System — v2 Defaults, Migration & BASE_URL Portability', () =>
     expect(MUSIC_TRACK_CATALOG.chess[0].artist).toBe('Vitalezzz');
     expect(MUSIC_TRACK_CATALOG.menu[3].path).toBe('audio/music/menu_4.mp3');
     expect(MUSIC_TRACK_CATALOG.menu[3].title).toBe('Trace Agent');
-    expect(MUSIC_TRACK_CATALOG.menu[4].title).toBe('Maximum Overdrive');
+    expect(MUSIC_TRACK_CATALOG.menu[4].title).toBe('Subspace');
+    expect(MUSIC_TRACK_CATALOG.menu[4].artist).toBe('Vitalezzz');
     expect(MUSIC_TRACK_CATALOG.menu[5].path).toBe('audio/music/menu_6.mp3');
     expect(MUSIC_TRACK_CATALOG.chess[4].path).toBe('audio/music/chess_5.mp3');
     expect(MUSIC_TRACK_CATALOG.boss[5].path).toBe('audio/music/boss_6.mp3');
@@ -182,6 +185,16 @@ describe('Audio System — v2 Defaults, Migration & BASE_URL Portability', () =>
     expect(resolveAudioAssetUrl(SFX_SAMPLE_PATHS.move, '/app/')).toBe('/app/audio/sfx/move_1.mp3');
     expect(resolveAudioAssetUrl(SFX_VARIANT_LAYER_PATHS.harpoon![0]!, '/app/')).toBe(
       '/app/audio/sfx/harpoon_1_layer.mp3'
+    );
+
+    expect(appendAudioCacheVersion('/board-breakers/audio/music/menu_5.mp3')).toBe(
+      `/board-breakers/audio/music/menu_5.mp3?v=${AUDIO_ASSET_CACHE_VERSION}`
+    );
+    expect(appendAudioCacheVersion('./audio/sfx/minigun_1.mp3', '1.2.1-2')).toBe(
+      './audio/sfx/minigun_1.mp3?v=1.2.1-2'
+    );
+    expect(appendAudioCacheVersion('./audio/sfx/minigun_1.mp3?v=1.2.1-2', '1.2.1-2')).toBe(
+      './audio/sfx/minigun_1.mp3?v=1.2.1-2'
     );
   });
 });
@@ -504,17 +517,19 @@ describe('Audio System — Mobile Autoplay Recovery & Persistent Music Deck', ()
     expect(diag.activeTrackPath).toBe('audio/music/menu_1.mp3');
     expect(diag.activeTrackTitle).toBe('Space City');
     expect(diag.activeTrackArtist).toBe('MintoDog');
-    expect(diag.activeAudioSrc).toBe('/board-breakers/audio/music/menu_1.mp3');
+    expect(diag.activeAudioSrc).toBe(
+      `/board-breakers/audio/music/menu_1.mp3?v=${AUDIO_ASSET_CACHE_VERSION}`
+    );
     expect(decks).toHaveLength(1); // single persistent deck reused across all retries
     expect(fallbacks).toEqual([]);
   });
 
-  it('switching from random (menu_4) to Track 1 immediately pauses/resets deck and plays menu_1.mp3 (Space City)', async () => {
+  it('switching from random (menu_4) to Track 1 immediately pauses/resets deck and plays menu_1.mp3 (Space City) with cache-busting query', async () => {
     const decks: MockAudioDeck[] = [];
     const engine = new ArcadeSoundEngine({
       storage: createMemoryStorage(),
       baseUrl: '/board-breakers/',
-      randomFn: () => 0.5, // selects index 3 (menu_4.mp3 = Sector) across 6 tracks initially
+      randomFn: () => 0.5, // selects index 3 (menu_4.mp3 = Trace Agent) across 6 tracks initially
       createAudioElement: () => {
         const d = createMockAudioDeck();
         decks.push(d);
@@ -527,7 +542,7 @@ describe('Audio System — Mobile Autoplay Recovery & Persistent Music Deck', ()
     await flushMicrotasks();
 
     expect(engine.getActiveTrackMeta('menu').path).toBe('audio/music/menu_4.mp3');
-    expect(deck.src).toBe('/board-breakers/audio/music/menu_4.mp3');
+    expect(deck.src).toBe(`/board-breakers/audio/music/menu_4.mp3?v=${AUDIO_ASSET_CACHE_VERSION}`);
     expect(engine.getMusicPlaybackMode()).toBe('audio');
 
     // Simulate track partway through playback, then user clicks "Трек 1"
@@ -542,11 +557,42 @@ describe('Audio System — Mobile Autoplay Recovery & Persistent Music Deck', ()
     expect(chosen.artist).toBe('MintoDog');
     expect(deck.pauseCount).toBeGreaterThan(prevPauses);
     expect(deck.currentTime).toBe(0);
-    expect(deck.src).toBe('/board-breakers/audio/music/menu_1.mp3');
-    expect(engine.getDiagnostics().activeAudioSrc).toBe('/board-breakers/audio/music/menu_1.mp3');
+    expect(deck.src).toBe(`/board-breakers/audio/music/menu_1.mp3?v=${AUDIO_ASSET_CACHE_VERSION}`);
+    expect(engine.getDiagnostics().activeAudioSrc).toBe(
+      `/board-breakers/audio/music/menu_1.mp3?v=${AUDIO_ASSET_CACHE_VERSION}`
+    );
     expect(engine.getDiagnostics().activeTrackPath).toBe('audio/music/menu_1.mp3');
     expect(engine.getMusicPlaybackMode()).toBe('audio');
     expect(decks).toHaveLength(1); // strictly 1 deck -> zero overlap on iOS Safari
+
+    // Switching to menu Track 5 loads Subspace (Vitalezzz) with ?v= cache-busting query
+    const track5 = engine.setTrackChoice('menu', 4);
+    await flushMicrotasks();
+    expect(track5.title).toBe('Subspace');
+    expect(track5.artist).toBe('Vitalezzz');
+    expect(deck.src).toBe(`/board-breakers/audio/music/menu_5.mp3?v=${AUDIO_ASSET_CACHE_VERSION}`);
+  });
+
+  it('appends cache-busting ?v= query when fetching SFX studio MP3 samples', async () => {
+    const requestedUrls: string[] = [];
+    const spyingFetch = (async (input: RequestInfo | URL) => {
+      requestedUrls.push(String(input));
+      return { ok: false, status: 404 } as Response;
+    }) as unknown as typeof fetch;
+
+    const engine = new ArcadeSoundEngine({
+      storage: createMemoryStorage(),
+      baseUrl: '/board-breakers/',
+      fetchImpl: spyingFetch,
+    });
+
+    await engine.loadSfxSampleForTest('minigun', 0);
+    await engine.loadSfxSampleForTest('sniperShot', 1);
+
+    expect(requestedUrls).toEqual([
+      `/board-breakers/audio/sfx/minigun_1.mp3?v=${AUDIO_ASSET_CACHE_VERSION}`,
+      `/board-breakers/audio/sfx/sniperShot_2.mp3?v=${AUDIO_ASSET_CACHE_VERSION}`,
+    ]);
   });
 
   it('ignores MEDIA_ERR_ABORTED (code 1) and only activates fallback on genuine media load errors (code 4)', async () => {

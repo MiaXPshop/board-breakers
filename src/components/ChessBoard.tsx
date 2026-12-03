@@ -36,7 +36,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { BossSprite, GasterBlasterIcon } from './svg/BossIcons';
-import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from './svg/CharacterIcons';
+import {
+  BloodDropIcon,
+  CharacterIcon,
+  ObsidianBlockIcon,
+  ServantIcon,
+} from './svg/CharacterIcons';
 import { FloatingNumbers, FloatingPopup } from './FloatingNumbers';
 import { HoveredEntity } from './PieceTooltip';
 import {
@@ -300,7 +305,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
                 const hasFireTelegraph = zones.some((z) => z.kind === 'fire_telegraph');
                 const hasSniperSight = zones.some((z) => z.kind === 'sniper_sight');
-                const hasBlood = zones.some((z) => z.kind === 'blood');
+                const bloodZones = zones.filter((z) => z.kind === 'blood');
+                const bloodZone =
+                  bloodZones.length > 0
+                    ? bloodZones.reduce((best, cur) =>
+                        cur.turnsRemaining > best.turnsRemaining ? cur : best
+                      )
+                    : undefined;
+                const hasBlood = Boolean(bloodZone);
+                const isBloodOccupied = Boolean(
+                  bloodZone && (piece || obstacle || minion || neutral || bossHere)
+                );
                 const hasHellfire = zones.some((z) => z.kind === 'hellfire' || z.kind === 'fire_active');
                 const hasWeb = zones.some((z) => z.kind === 'web');
                 const hasPortal = zones.some((z) => z.kind === 'portal');
@@ -315,6 +330,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     type="button"
                     data-testid={`cell-${row}-${col}`}
                     data-last-move={isLastMoveFrom ? 'from' : isLastMoveTo ? 'to' : undefined}
+                    data-blood-cell={bloodZone ? (isBloodOccupied ? 'occupied' : 'empty') : undefined}
                     onClick={() => onCellClick(pos)}
                     onMouseEnter={handleEnter}
                     onMouseLeave={() => onHoverEntity(null)}
@@ -355,8 +371,35 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     )}
 
                     {/* Board Zone Overlays (Blood, Web, Hellfire, Mine, Portal, Gift, Black Hole, Sniper Sight) */}
-                    {hasBlood && (
-                      <div className="pointer-events-none absolute inset-0 z-[3] bg-rose-900/40" />
+                    {hasBlood && bloodZone && (
+                      <div
+                        className="pointer-events-none absolute inset-0 z-[3] flex items-center justify-center"
+                        style={{
+                          background: isBloodOccupied
+                            ? 'radial-gradient(circle at center, rgba(225,29,72,0.52) 0%, rgba(153,27,27,0.36) 72%, rgba(127,29,29,0.28) 100%)'
+                            : 'radial-gradient(circle at center, rgba(220,38,38,0.56) 0%, rgba(153,27,27,0.38) 68%, rgba(127,29,29,0.22) 100%)',
+                          boxShadow: isBloodOccupied
+                            ? 'inset 0 0 0 2px rgba(244,63,94,0.92), inset 0 0 12px rgba(225,29,72,0.55)'
+                            : 'inset 0 0 0 2px rgba(244,63,94,0.82), inset 0 0 10px rgba(185,28,28,0.45)',
+                        }}
+                      >
+                        {!isBloodOccupied && (
+                          <>
+                            <BloodDropIcon
+                              className={`${
+                                isDense ? 'h-[60%] w-[60%]' : 'h-[66%] w-[66%]'
+                              } drop-shadow-[0_2px_5px_rgba(0,0,0,0.85)]`}
+                            />
+                            <span
+                              className={`absolute right-0.5 bottom-0.5 rounded bg-rose-950/95 font-black leading-none text-rose-100 ring-1 ring-rose-400/90 shadow-[0_1px_4px_rgba(0,0,0,0.8)] ${
+                                isDense ? 'px-0.5 py-0 text-[6.5px]' : 'px-1 py-0.5 text-[8.5px]'
+                              }`}
+                            >
+                              {bloodZone.turnsRemaining}х
+                            </span>
+                          </>
+                        )}
+                      </div>
                     )}
                     {hasWeb && (
                       <div className="pointer-events-none absolute inset-0 z-[4] border border-dashed border-slate-200/75 bg-slate-200/20" />
@@ -786,8 +829,71 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             })}
           </div>
 
-          {/* Layer 4 (z-25): Legal Attack Rings & Ability Target Reticles (always visible ABOVE pieces & bosses!) */}
+          {/* Layer 4 (z-25): Occupied Blood Corner Badges, Legal Attack Rings & Ability Target Reticles (always visible ABOVE pieces & bosses!) */}
           <div className="pointer-events-none absolute inset-0 z-25">
+            {(() => {
+              // Deduplicate blood zones by cell (keep highest turnsRemaining) so stacked kills never render duplicate badges
+              const bloodByCell = new Map<string, (typeof state.zones)[number]>();
+              for (const z of state.zones ?? []) {
+                if (z.kind !== 'blood') continue;
+                const k = posKey(z.pos);
+                const prev = bloodByCell.get(k);
+                if (!prev || z.turnsRemaining > prev.turnsRemaining) {
+                  bloodByCell.set(k, z);
+                }
+              }
+              return Array.from(bloodByCell.values()).map((z) => {
+                if (state.fogTurns > 0 && !isCellVisibleInFog(z.pos)) {
+                  return null;
+                }
+                const hasPiece = Boolean(getPieceAt(state, z.pos));
+                const hasMinionOrBoss = Boolean(
+                  getMinionAt(state, z.pos) || (isBossMode && isBossAt(state.boss, z.pos))
+                );
+                const hasNeutralOrObstacle = Boolean(
+                  getNeutralAt(state, z.pos) || getObstacleAt(state, z.pos)
+                );
+                if (!hasPiece && !hasMinionOrBoss && !hasNeutralOrObstacle) {
+                  return null;
+                }
+                const { visualRow, visualCol } = visualCoords(z.pos);
+                // Pieces leave bottom-right 100% free; Obstacles & Neutrals put their own turn badge at bottom-right -> use top-left for them!
+                const cornerClass =
+                  !hasPiece && !hasMinionOrBoss && hasNeutralOrObstacle
+                    ? 'top-0.5 left-0.5'
+                    : 'right-0.5 bottom-0.5';
+
+                return (
+                  <div
+                    key={`blood-occ-${posKey(z.pos)}`}
+                    style={{
+                      left: `${visualCol * cellPct}%`,
+                      top: `${visualRow * cellPct}%`,
+                      width: `${cellPct}%`,
+                      height: `${cellPct}%`,
+                    }}
+                    className="absolute"
+                  >
+                    <div
+                      data-testid="blood-corner-badge"
+                      data-blood-pos={`${z.pos.row}-${z.pos.col}`}
+                      title={`Пятно крови («Правила Маднесса»): ещё ${z.turnsRemaining} ход(а) — шаг сюда даёт «Ярость»`}
+                      className={`absolute ${cornerClass} flex items-center gap-0.5 rounded-full bg-rose-950/95 font-black leading-none text-rose-100 ring-1 ring-rose-400 shadow-[0_1px_5px_rgba(0,0,0,0.9)] ${
+                        isDense
+                          ? 'p-0.5'
+                          : 'px-0.5 py-0.5 text-[7px] sm:px-1 sm:py-0.5 sm:text-[8px]'
+                      }`}
+                    >
+                      <BloodDropIcon
+                        className={isDense ? 'h-2 w-2 sm:h-2.5 sm:w-2.5' : 'h-2.5 w-2.5 sm:h-3 sm:w-3'}
+                      />
+                      {!isDense && <span>{z.turnsRemaining}х</span>}
+                    </div>
+                  </div>
+                );
+              });
+            })()}
+
             {!abilityMode &&
               legalMoves
                 .filter((m) => m.isAttack)

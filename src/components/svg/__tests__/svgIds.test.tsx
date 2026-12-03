@@ -5,7 +5,7 @@ import { ALL_UNIT_IDS } from '../../../engine/factions';
 import { BossId, PieceType } from '../../../engine/types';
 import { VfxOverlay } from '../../VfxOverlay';
 import { BossSprite, GasterBlasterIcon } from '../BossIcons';
-import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../CharacterIcons';
+import { BloodDropIcon, CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../CharacterIcons';
 
 function collectSvgIdsAndRefs(markup: string): {
   ids: string[];
@@ -133,6 +133,23 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
     const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
     expect(ids.length).toBe(ALL_UNIT_IDS.length * 2 * 2);
     expect(refs.length).toBe(ALL_UNIT_IDS.length * 2 * 2);
+    expect(duplicates).toEqual([]);
+    expect(unresolvedRefs).toEqual([]);
+  });
+
+  it('generates unique <defs> IDs across multiple simultaneous BloodDropIcon instances on the board', () => {
+    const markup = renderToStaticMarkup(
+      <div>
+        <BloodDropIcon />
+        <BloodDropIcon />
+        <BloodDropIcon />
+        <BloodDropIcon />
+      </div>
+    );
+
+    const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
+    expect(ids.length).toBe(8);
+    expect(refs.length).toBe(8);
     expect(duplicates).toEqual([]);
     expect(unresolvedRefs).toEqual([]);
   });

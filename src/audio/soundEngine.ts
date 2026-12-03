@@ -1,5 +1,6 @@
 import { SfxName } from '../engine/types';
 import {
+  AUDIO_ASSET_CACHE_VERSION,
   AUDIO_SETTINGS_VERSION,
   AUDIO_STORAGE_KEY,
   AudioSettings,
@@ -10,6 +11,7 @@ import {
   StorageLike,
   TrackChoice,
   TrackIndex,
+  appendAudioCacheVersion,
   clampVolume,
   cloneAudioSettings,
   loadAudioSettings,
@@ -59,8 +61,8 @@ export const MUSIC_TRACK_CATALOG: Record<MusicMood, readonly MusicTrackMeta[]> =
     {
       index: 4,
       path: 'audio/music/menu_5.mp3',
-      title: 'Maximum Overdrive',
-      artist: 'Bogart VGM',
+      title: 'Subspace',
+      artist: 'Vitalezzz',
     },
     {
       index: 5,
@@ -464,22 +466,22 @@ const SFX_MIX_PROFILES: Record<SfxName, SfxMixProfile> = {
     silenceThreshold: 0.014,
   },
   sniperShot: {
-    gain: 1.0,
-    reverbSend: 0.16,
-    lowBoostDb: 2.0,
-    highBoostDb: 2.0,
-    maxDurationSec: 1.5,
-    fadeOutSec: 0.18,
-    silenceThreshold: 0.014,
+    gain: 1.22,
+    reverbSend: 0.22,
+    lowBoostDb: 3.6,
+    highBoostDb: 2.6,
+    maxDurationSec: 1.65,
+    fadeOutSec: 0.22,
+    silenceThreshold: 0.016,
   },
   minigun: {
-    gain: 1.0,
-    reverbSend: 0.14,
-    lowBoostDb: 3.0,
-    highBoostDb: 1.5,
-    maxDurationSec: 1.3,
-    fadeOutSec: 0.16,
-    silenceThreshold: 0.014,
+    gain: 1.24,
+    reverbSend: 0.16,
+    lowBoostDb: 3.8,
+    highBoostDb: 2.2,
+    maxDurationSec: 1.85,
+    fadeOutSec: 0.18,
+    silenceThreshold: 0.012,
   },
   lightning: {
     gain: 0.98,
@@ -597,6 +599,7 @@ type SettingsListener = (settings: AudioSettings) => void;
 export interface SoundEngineDeps {
   storage?: StorageLike | null;
   baseUrl?: string;
+  cacheVersion?: string | null;
   fetchImpl?: typeof fetch;
   randomFn?: () => number;
   onFallback?: (kind: 'sfx' | 'music', key: string) => void;
@@ -697,6 +700,7 @@ export class ArcadeSoundEngine {
 
   private storage?: StorageLike | null;
   private baseUrl?: string;
+  private cacheVersion: string | null;
   private fetchImpl?: typeof fetch;
   private randomFn: () => number;
   private onFallback?: (kind: 'sfx' | 'music', key: string) => void;
@@ -705,6 +709,8 @@ export class ArcadeSoundEngine {
   constructor(deps: SoundEngineDeps = {}) {
     this.storage = deps.storage;
     this.baseUrl = deps.baseUrl;
+    this.cacheVersion =
+      deps.cacheVersion === undefined ? AUDIO_ASSET_CACHE_VERSION : deps.cacheVersion;
     this.fetchImpl = deps.fetchImpl;
     this.randomFn = deps.randomFn ?? Math.random;
     this.onFallback = deps.onFallback;
@@ -1208,7 +1214,7 @@ export class ArcadeSoundEngine {
       return false;
     }
     try {
-      const url = resolveAudioAssetUrl(samplePath, this.baseUrl);
+      const url = this.resolveRuntimeAssetUrl(samplePath);
       const res = await fetcher(url);
       if (!res.ok) {
         this.failedSamples.add(samplePath);
@@ -1235,6 +1241,13 @@ export class ArcadeSoundEngine {
 
   public getAssetUrl(relativePath: string): string {
     return resolveAudioAssetUrl(relativePath, this.baseUrl);
+  }
+
+  private resolveRuntimeAssetUrl(relativePath: string): string {
+    return appendAudioCacheVersion(
+      resolveAudioAssetUrl(relativePath, this.baseUrl),
+      this.cacheVersion
+    );
   }
 
   public getDiagnostics(): AudioDiagnostics {
@@ -1528,7 +1541,7 @@ export class ArcadeSoundEngine {
 
     const promise = (async (): Promise<DecodedSfxSample | null> => {
       try {
-        const url = resolveAudioAssetUrl(relativePath, this.baseUrl);
+        const url = this.resolveRuntimeAssetUrl(relativePath);
         const res = await fetcher(url);
         if (!res.ok) {
           this.failedSamples.add(relativePath);
@@ -1779,7 +1792,7 @@ export class ArcadeSoundEngine {
     const mood = this.desiredMood;
     const trackMeta = this.getActiveTrackMeta(mood);
     const targetPath = trackMeta.path;
-    const targetUrl = resolveAudioAssetUrl(targetPath, this.baseUrl);
+    const targetUrl = this.resolveRuntimeAssetUrl(targetPath);
 
     const deck = this.ensureMusicDeck();
 

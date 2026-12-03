@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
@@ -297,12 +298,12 @@ describe('Board Breakers v1.2.1 — VFX/SFX Audit, Menu Tracks 4-5, P2P v3 & SVG
     }
   });
 
-  it('has all 86 studio MP3 SFX files and updated menu_4 / menu_5 tracks physically on disk', () => {
+  it('has all 86 studio MP3 SFX files and updated menu_4 (Trace Agent) / menu_5 (Subspace) tracks physically on disk', () => {
     expect(PROTOCOL_VERSION).toBe(3);
     expect(MUSIC_TRACK_CATALOG.menu[3].title).toBe('Trace Agent');
     expect(MUSIC_TRACK_CATALOG.menu[3].artist).toBe('Vitalezzz');
-    expect(MUSIC_TRACK_CATALOG.menu[4].title).toBe('Maximum Overdrive');
-    expect(MUSIC_TRACK_CATALOG.menu[4].artist).toBe('Bogart VGM');
+    expect(MUSIC_TRACK_CATALOG.menu[4].title).toBe('Subspace');
+    expect(MUSIC_TRACK_CATALOG.menu[4].artist).toBe('Vitalezzz');
 
     const newSfxNames: SfxName[] = [
       'iceFreeze',
@@ -327,8 +328,23 @@ describe('Board Breakers v1.2.1 — VFX/SFX Audit, Menu Tracks 4-5, P2P v3 & SVG
       expect(fs.existsSync(fullPath), `Missing studio SFX asset: ${relPath}`).toBe(true);
       expect(fs.statSync(fullPath).size).toBeGreaterThan(1000);
     }
+    // Verify upgraded firearm SFX (sniperShot_1..3 & 3-phase minigun_1..3) are substantial studio MP3s
+    for (const relPath of [...SFX_VARIANT_PATHS.sniperShot, ...SFX_VARIANT_PATHS.minigun]) {
+      const fullPath = path.join(publicDir, relPath);
+      expect(fs.statSync(fullPath).size, `${relPath} should be >10KB mastered MP3`).toBeGreaterThan(
+        10_000
+      );
+    }
     expect(fs.existsSync(path.join(publicDir, 'audio/music/menu_4.mp3'))).toBe(true);
-    expect(fs.existsSync(path.join(publicDir, 'audio/music/menu_5.mp3'))).toBe(true);
+    const menu5Path = path.join(publicDir, 'audio/music/menu_5.mp3');
+    expect(fs.existsSync(menu5Path)).toBe(true);
+    const menu5Hash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(menu5Path))
+      .digest('hex')
+      .toUpperCase();
+    // Ensure old Maximum Overdrive hash was genuinely replaced
+    expect(menu5Hash).not.toBe('712E2BB855AE9A1FA8966C6DCE2CAE01B6A905A7357B7DEC91F60EBA55C2534E');
   });
 
   it('round-trips NeutralEntity.tamedThisTurn & tamedByTeam cleanly in P2P v3 sync_state', () => {

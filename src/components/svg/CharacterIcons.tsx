@@ -313,3 +313,68 @@ export const ServantIcon: React.FC<{ className?: string }> = ({
     <circle cx="29.5" cy="29.5" r="2" fill="#ffffff" />
   </svg>
 );
+
+/** Пятно / капля крови («Правила Маднесса» — высокий контраст на всех 3 темах доски) */
+export const BloodDropIcon: React.FC<{ className?: string }> = ({
+  className = 'w-full h-full',
+}) => {
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '_');
+  const puddleGradId = `blood-puddle-${reactId}`;
+  const dropGradId = `blood-drop-${reactId}`;
+
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      className={className}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={puddleGradId} cx="50%" cy="55%" r="55%">
+          <stop offset="0%" stopColor="#ef4444" stopOpacity="0.95" />
+          <stop offset="65%" stopColor="#b91c1c" stopOpacity="0.92" />
+          <stop offset="100%" stopColor="#7f1d1d" stopOpacity="0.88" />
+        </radialGradient>
+        <linearGradient id={dropGradId} x1="22" y1="8" x2="44" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ff4d6d" />
+          <stop offset="45%" stopColor="#e11d48" />
+          <stop offset="100%" stopColor="#881337" />
+        </linearGradient>
+      </defs>
+
+      {/* Organic crimson splatter puddle underneath */}
+      <path
+        d="M11 45 C8 38 14 32 22 33 C26 28 38 28 43 33 C51 32 56 38 53 45 C50 53 41 56 32 56 C22 56 14 52 11 45 Z"
+        fill={`url(#${puddleGradId})`}
+        stroke="#450a0a"
+        strokeWidth="2.2"
+      />
+      {/* Micro-splatter droplets around the puddle */}
+      <circle cx="11.5" cy="24.5" r="3.4" fill="#dc2626" stroke="#450a0a" strokeWidth="1.4" />
+      <circle cx="52.5" cy="22" r="2.9" fill="#e11d48" stroke="#450a0a" strokeWidth="1.3" />
+      <circle cx="54.5" cy="51.5" r="2.6" fill="#b91c1c" stroke="#450a0a" strokeWidth="1.2" />
+      <circle cx="14" cy="54" r="2.1" fill="#dc2626" stroke="#450a0a" strokeWidth="1.1" />
+
+      {/* Central glossy blood drop */}
+      <path
+        d="M32 7 C32 7 18 24.5 18 35.5 C18 43.5 24.3 49.8 32 49.8 C39.7 49.8 46 43.5 46 35.5 C46 24.5 32 7 32 7 Z"
+        fill={`url(#${dropGradId})`}
+        stroke="#450a0a"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      {/* Crisp inner highlight rim for visibility on dark Neon tiles */}
+      <path
+        d="M32 10.5 C32 10.5 21 25.5 21 35 C21 41.3 25.9 46.5 32 46.5"
+        stroke="#fda4af"
+        strokeWidth="1.5"
+        strokeOpacity="0.6"
+        strokeLinecap="round"
+      />
+      {/* Glossy specular glint */}
+      <ellipse cx="26.2" cy="31.5" rx="2.6" ry="5.5" transform="rotate(-14 26.2 31.5)" fill="#fff1f2" fillOpacity="0.88" />
+      <circle cx="25.2" cy="39.5" r="1.5" fill="#ffe4e6" fillOpacity="0.85" />
+    </svg>
+  );
+};

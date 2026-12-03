@@ -7,6 +7,7 @@ export type TrackPreferences = Record<MusicMood, TrackChoice>;
 export type SfxVariantMode = 'random' | SfxVariantIndex;
 
 export const AUDIO_SETTINGS_VERSION = 2;
+export const AUDIO_ASSET_CACHE_VERSION = '1.2.1-2';
 
 export interface AudioSettings {
   version: number;
@@ -166,6 +167,20 @@ export function resolveAudioAssetUrl(relativePath: string, baseUrl?: string): st
   const cleanBase = base.endsWith('/') ? base : `${base}/`;
   const cleanPath = relativePath.replace(/^\/+/, '');
   return `${cleanBase}${cleanPath}`;
+}
+
+/**
+ * Appends a lightweight cache-busting query string (`?v=...`) to runtime audio URLs
+ * without mutating clean catalog paths or breaking Vite BASE_URL / Capacitor WebView paths.
+ */
+export function appendAudioCacheVersion(
+  url: string,
+  version: string | null = AUDIO_ASSET_CACHE_VERSION
+): string {
+  if (!version) return url;
+  if (/[?&]v=/.test(url)) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}v=${encodeURIComponent(version)}`;
 }
 
 function safeGetLocalStorage(): StorageLike | null {

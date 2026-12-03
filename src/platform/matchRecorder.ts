@@ -2,7 +2,12 @@ import { registerPlugin } from '@capacitor/core';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BossSprite } from '../components/svg/BossIcons';
-import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../components/svg/CharacterIcons';
+import {
+  BloodDropIcon,
+  CharacterIcon,
+  ObsidianBlockIcon,
+  ServantIcon,
+} from '../components/svg/CharacterIcons';
 import { getBoardSize, getFileLabels, getRankLabels, samePos } from '../engine/board';
 import { getPieceDef } from '../engine/characters';
 import { resolvePieceUnitId } from '../engine/factions';
@@ -199,6 +204,10 @@ function getObsidianSpriteImg(): HTMLImageElement | null {
 
 function getServantSpriteImg(): HTMLImageElement | null {
   return getOrLoadSvgSprite('servant', () => React.createElement(ServantIcon, {}), 96, 96);
+}
+
+function getBloodDropSpriteImg(): HTMLImageElement | null {
+  return getOrLoadSvgSprite('blood_drop', () => React.createElement(BloodDropIcon, {}), 96, 96);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -843,12 +852,53 @@ export class MatchCanvasRecorder {
       turret_crate: { bg: 'rgba(217, 119, 6, 0.38)', icon: '📦' },
       sniper_sight: { bg: 'rgba(239, 68, 68, 0.30)', icon: '🎯' },
     };
+    const bloodImg = getBloodDropSpriteImg();
+    const isCellOccupied = (row: number, col: number): boolean =>
+      state.pieces.some((p) => p.pos.row === row && p.pos.col === col) ||
+      state.obstacles.some((o) => o.pos.row === row && o.pos.col === col) ||
+      state.minions.some((m) => m.pos.row === row && m.pos.col === col) ||
+      (state.neutrals ?? []).some((n) => n.pos.row === row && n.pos.col === col);
+
     for (const z of state.zones ?? []) {
       const zv = zoneVisual[z.kind];
       if (!zv) continue;
       const { vRow, vCol } = toVisual(z.pos.row, z.pos.col);
       const x = boardPadLeft + vCol * cell;
       const y = boardTop + vRow * cell;
+      if (z.kind === 'blood') {
+        const occupied = isCellOccupied(z.pos.row, z.pos.col);
+        ctx.fillStyle = occupied ? 'rgba(190, 18, 60, 0.44)' : 'rgba(220, 38, 38, 0.48)';
+        ctx.fillRect(x, y, cell, cell);
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+        if (!occupied) {
+          if (bloodImg) {
+            const bsz = cell * 0.64;
+            ctx.drawImage(bloodImg, x + (cell - bsz) / 2, y + (cell - bsz) / 2, bsz, bsz);
+          } else {
+            ctx.font = `${Math.max(12, Math.round(cell * 0.42))}px system-ui, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🩸', x + cell / 2, y + cell / 2);
+          }
+          // Remaining turns badge in bottom-right
+          const bw = Math.max(18, cell * 0.32);
+          const bh = Math.max(12, cell * 0.2);
+          ctx.fillStyle = 'rgba(76, 5, 25, 0.94)';
+          drawRoundedRect(ctx, x + cell - bw - 2, y + cell - bh - 2, bw, bh, 4);
+          ctx.fill();
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = '#ffe4e6';
+          ctx.font = `bold ${Math.max(8, Math.round(cell * 0.14))}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${z.turnsRemaining}х`, x + cell - bw / 2 - 2, y + cell - bh / 2 - 2);
+        }
+        continue;
+      }
       ctx.fillStyle = zv.bg;
       ctx.fillRect(x, y, cell, cell);
       ctx.font = `${Math.max(12, Math.round(cell * 0.34))}px system-ui, sans-serif`;
@@ -1043,6 +1093,52 @@ export class MatchCanvasRecorder {
         ctx.beginPath();
         ctx.arc(cx, cy, cell * 0.42, 0, Math.PI * 2);
         ctx.stroke();
+      }
+    }
+
+    // 8B. Occupied Blood Cell Corner Badges (deduplicated per cell, drawn ABOVE pieces)
+    const occupiedBloodByCell = new Map<string, (typeof state.zones)[number]>();
+    for (const z of state.zones ?? []) {
+      if (z.kind !== 'blood' || !isCellOccupied(z.pos.row, z.pos.col)) continue;
+      const key = `${z.pos.row},${z.pos.col}`;
+      const prev = occupiedBloodByCell.get(key);
+      if (!prev || z.turnsRemaining > prev.turnsRemaining) {
+        occupiedBloodByCell.set(key, z);
+      }
+    }
+    for (const z of occupiedBloodByCell.values()) {
+      const { vRow, vCol } = toVisual(z.pos.row, z.pos.col);
+      const x = boardPadLeft + vCol * cell;
+      const y = boardTop + vRow * cell;
+      const isDenseBoard = boardSize >= 10;
+      const pillW = isDenseBoard ? Math.max(14, cell * 0.28) : Math.max(26, cell * 0.42);
+      const pillH = Math.max(13, cell * 0.22);
+      const px = x + cell - pillW - 2;
+      const py = y + cell - pillH - 2;
+
+      ctx.fillStyle = 'rgba(76, 5, 25, 0.96)';
+      drawRoundedRect(ctx, px, py, pillW, pillH, pillH / 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      const iconSz = pillH * 0.78;
+      if (bloodImg) {
+        ctx.drawImage(
+          bloodImg,
+          isDenseBoard ? px + (pillW - iconSz) / 2 : px + 3,
+          py + (pillH - iconSz) / 2,
+          iconSz,
+          iconSz
+        );
+      }
+      if (!isDenseBoard) {
+        ctx.fillStyle = '#ffe4e6';
+        ctx.font = `bold ${Math.max(8, Math.round(cell * 0.13))}px system-ui, sans-serif`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${z.turnsRemaining}х`, px + pillW - 3, py + pillH / 2);
       }
     }
 
