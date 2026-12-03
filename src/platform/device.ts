@@ -25,10 +25,20 @@ export interface SharePayload {
 
 export type ShareResult = 'shared' | 'copied' | 'cancelled' | 'failed';
 
+export interface WakeLockSentinelLike {
+  readonly released?: boolean;
+  release: () => Promise<void>;
+  addEventListener?: (type: 'release', listener: () => void) => void;
+  removeEventListener?: (type: 'release', listener: () => void) => void;
+}
+
 export interface NavigatorLike {
   share?: (data: SharePayload) => Promise<void>;
   clipboard?: { writeText: (text: string) => Promise<void> };
   vibrate?: (pattern: number | number[]) => boolean;
+  wakeLock?: {
+    request: (type: 'screen') => Promise<WakeLockSentinelLike>;
+  };
 }
 
 export interface NativePlatformAdapters {
@@ -476,4 +486,163 @@ export function useBackHandler(
       return true;
     }, priority);
   }, [active, onBack, priority]);
+}
+
+// ---------------------------------------------------------------------------
+// Screen Wake Lock API (keeps screen awake in Web browsers + WebView fallback)
+// ---------------------------------------------------------------------------
+
+export interface ScreenWakeLockController {
+  isSupported: () => boolean;
+  isActive: () => boolean;
+  acquire: () => Promise<boolean>;
+  release: () => Promise<void>;
+  dispose: () => void;
+}
+
+export interface ScreenWakeLockDeps {
+  nav?: NavigatorLike;
+  doc?: { hidden?: boolean; visibilityState?: string };
+  win?: {
+    addEventListener: (type: string, listener: () => void, options?: boolean | AddEventListenerOptions) => void;
+    removeEventListener: (type: string, listener: () => void, options?: boolean | EventListenerOptions) => void;
+  };
+  lifecycleSubscribe?: (onBackground: () => void, onForeground: () => void) => () => void;
+}
+
+export function createScreenWakeLockController(
+  deps?: ScreenWakeLockDeps
+): ScreenWakeLockController {
+  const nav = deps && 'nav' in deps ? deps.nav : defaultNavigator();
+  const doc = deps && 'doc' in deps ? deps.doc : typeof document !== 'undefined' ? document : undefined;
+  const win = deps && 'win' in deps ? deps.win : typeof window !== 'undefined' ? window : undefined;
+
+  let sentinel: WakeLockSentinelLike | null = null;
+  let pendingRequest: Promise<boolean> | null = null;
+  let disposed = false;
+  let inBackground = Boolean(doc && (doc.hidden || doc.visibilityState === 'hidden'));
+  let gestureAttached = false;
+
+  const isSupported = (): boolean =>
+    Boolean(nav?.wakeLock && typeof nav.wakeLock.request === 'function');
+
+  const isActive = (): boolean => Boolean(sentinel && !sentinel.released);
+
+  const onSentinelRelease = () => {
+    sentinel = null;
+  };
+
+  const detachGestureRetry = () => {
+    if (!gestureAttached || !win) return;
+    gestureAttached = false;
+    win.removeEventListener('pointerdown', handleGestureRetry, true);
+    win.removeEventListener('touchend', handleGestureRetry, true);
+    win.removeEventListener('keydown', handleGestureRetry, true);
+  };
+
+  const handleGestureRetry = () => {
+    if (disposed || inBackground || isActive()) {
+      detachGestureRetry();
+      return;
+    }
+    void acquire();
+  };
+
+  const attachGestureRetry = () => {
+    if (gestureAttached || disposed || !win || !isSupported()) return;
+    gestureAttached = true;
+    win.addEventListener('pointerdown', handleGestureRetry, true);
+    win.addEventListener('touchend', handleGestureRetry, true);
+    win.addEventListener('keydown', handleGestureRetry, true);
+  };
+
+  const acquire = async (): Promise<boolean> => {
+    if (disposed || !isSupported() || inBackground) return false;
+    if (doc && (doc.hidden || doc.visibilityState === 'hidden')) return false;
+    if (isActive()) {
+      detachGestureRetry();
+      return true;
+    }
+    if (pendingRequest) return pendingRequest;
+
+    pendingRequest = (async () => {
+      try {
+        const next = await nav!.wakeLock!.request('screen');
+        if (disposed || inBackground) {
+          await next.release().catch(() => {});
+          return false;
+        }
+        sentinel = next;
+        next.addEventListener?.('release', onSentinelRelease);
+        detachGestureRetry();
+        return true;
+      } catch {
+        // Browser may require user gesture or block wake lock on low battery -> retry on next gesture
+        attachGestureRetry();
+        return false;
+      } finally {
+        pendingRequest = null;
+      }
+    })();
+
+    return pendingRequest;
+  };
+
+  const release = async (): Promise<void> => {
+    const current = sentinel;
+    sentinel = null;
+    if (!current) return;
+    try {
+      current.removeEventListener?.('release', onSentinelRelease);
+      if (!current.released) {
+        await current.release();
+      }
+    } catch {
+      // Ignore release errors when browser already dropped wake lock
+    }
+  };
+
+  const subscribe = deps?.lifecycleSubscribe ?? subscribeAppLifecycle;
+  const unsubscribeLifecycle = isSupported()
+    ? subscribe(
+        () => {
+          inBackground = true;
+          void release();
+        },
+        () => {
+          inBackground = false;
+          void acquire();
+        }
+      )
+    : () => {};
+
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    detachGestureRetry();
+    unsubscribeLifecycle();
+    void release();
+  };
+
+  return {
+    isSupported,
+    isActive,
+    acquire,
+    release,
+    dispose,
+  };
+}
+
+let globalWakeLockController: ScreenWakeLockController | null = null;
+
+/**
+ * Idempotently initializes Screen Wake Lock so the display stays awake during matches
+ * on both Web (mobile/desktop browsers) and WebView, re-acquiring automatically on foreground.
+ */
+export function initScreenWakeLock(): ScreenWakeLockController {
+  if (!globalWakeLockController) {
+    globalWakeLockController = createScreenWakeLockController();
+    void globalWakeLockController.acquire();
+  }
+  return globalWakeLockController;
 }

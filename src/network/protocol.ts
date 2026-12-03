@@ -285,6 +285,39 @@ function isValidPieceExtraFields(piece: unknown): boolean {
   return true;
 }
 
+function isValidTeamMatchStats(val: unknown): boolean {
+  if (!isRecord(val)) return false;
+  return (
+    typeof val.captures === 'number' &&
+    val.captures >= 0 &&
+    typeof val.abilitiesUsed === 'number' &&
+    val.abilitiesUsed >= 0 &&
+    typeof val.livesLost === 'number' &&
+    val.livesLost >= 0 &&
+    typeof val.furyTriggers === 'number' &&
+    val.furyTriggers >= 0 &&
+    typeof val.kingSaves === 'number' &&
+    val.kingSaves >= 0 &&
+    isRecord(val.abilityCounts)
+  );
+}
+
+function isValidMatchStats(val: unknown): boolean {
+  if (val === undefined) return true;
+  if (!isRecord(val)) return false;
+  return (
+    typeof val.startedAt === 'number' &&
+    Number.isFinite(val.startedAt) &&
+    (val.endedAt === null || (typeof val.endedAt === 'number' && Number.isFinite(val.endedAt))) &&
+    typeof val.randomEventsTriggered === 'number' &&
+    val.randomEventsTriggered >= 0 &&
+    isRecord(val.eventCounts) &&
+    isRecord(val.byTeam) &&
+    isValidTeamMatchStats(val.byTeam.white) &&
+    isValidTeamMatchStats(val.byTeam.black)
+  );
+}
+
 function isValidGameStateShape(val: unknown): val is GameState {
   if (!isRecord(val)) return false;
   return (
@@ -301,6 +334,7 @@ function isValidGameStateShape(val: unknown): val is GameState {
     Array.isArray(val.obstacles) &&
     Array.isArray(val.log) &&
     isRecord(val.stats) &&
+    isValidMatchStats(val.matchStats) &&
     isValidExtraActionSource(val.extraActionSource)
   );
 }

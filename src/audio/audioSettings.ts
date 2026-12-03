@@ -1,9 +1,10 @@
 export type SoundPack = 'epic' | 'classic';
 export type MusicMood = 'menu' | 'chess' | 'boss';
-export type TrackIndex = 0 | 1 | 2;
+export type TrackIndex = 0 | 1 | 2 | 3 | 4 | 5;
+export type SfxVariantIndex = 0 | 1 | 2;
 export type TrackChoice = TrackIndex | 'random';
 export type TrackPreferences = Record<MusicMood, TrackChoice>;
-export type SfxVariantMode = 'random' | TrackIndex;
+export type SfxVariantMode = 'random' | SfxVariantIndex;
 
 export const AUDIO_SETTINGS_VERSION = 2;
 
@@ -44,7 +45,15 @@ export function clampVolume(value: number): number {
 }
 
 export function isValidTrackChoice(value: unknown): value is TrackChoice {
-  return value === 0 || value === 1 || value === 2 || value === 'random';
+  return (
+    value === 0 ||
+    value === 1 ||
+    value === 2 ||
+    value === 3 ||
+    value === 4 ||
+    value === 5 ||
+    value === 'random'
+  );
 }
 
 export function isValidSfxVariantMode(value: unknown): value is SfxVariantMode {

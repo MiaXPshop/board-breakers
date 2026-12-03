@@ -50,10 +50,36 @@ import {
   GameMode,
   GameState,
   MatchModifiers,
+  MatchStats,
   Piece,
   Pos,
   Team,
+  TeamMatchStats,
 } from './types';
+
+function createEmptyTeamMatchStats(): TeamMatchStats {
+  return {
+    captures: 0,
+    abilitiesUsed: 0,
+    abilityCounts: {},
+    livesLost: 0,
+    furyTriggers: 0,
+    kingSaves: 0,
+  };
+}
+
+export function createEmptyMatchStats(startedAt = Date.now()): MatchStats {
+  return {
+    startedAt,
+    endedAt: null,
+    randomEventsTriggered: 0,
+    eventCounts: {},
+    byTeam: {
+      white: createEmptyTeamMatchStats(),
+      black: createEmptyTeamMatchStats(),
+    },
+  };
+}
 
 export type BoardEventTurnHook = (
   state: GameState,
@@ -184,6 +210,7 @@ export function createChessGame(
     winReason: null,
     log: [],
     stats: { turns: 1, damageDealt: 0, abilitiesUsed: 0, enemiesDefeated: 0 },
+    matchStats: createEmptyMatchStats(),
     rngSeed: safeSeed,
     rngState: safeSeed,
     nextIdCounter: 100,
@@ -234,6 +261,7 @@ export function createBossGame(bossId: BossId, seed = Date.now() >>> 0): GameSta
     winReason: null,
     log: [],
     stats: { turns: 1, damageDealt: 0, abilitiesUsed: 0, enemiesDefeated: 0 },
+    matchStats: createEmptyMatchStats(),
     rngSeed: safeSeed,
     rngState: safeSeed,
     nextIdCounter: 1,
@@ -315,6 +343,12 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
       action.secondaryTarget
     );
     if (!ok) return { state: prevState, events: [], valid: false };
+
+    if (state.matchStats?.byTeam?.[piece.team]) {
+      const ts = state.matchStats.byTeam[piece.team];
+      ts.abilitiesUsed += 1;
+      ts.abilityCounts[action.abilityId] = (ts.abilityCounts[action.abilityId] ?? 0) + 1;
+    }
 
     if (state.winner) {
       return { state, events, valid: true };
@@ -477,7 +511,7 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
               : unitId === 'mc_sanford'
                 ? 'Гарпун Сэнфорда'
                 : undefined,
-            { attackerOrigin: from }
+            { attackerOrigin: from, attackerOccupiesDeathPos: !isRangedCapture }
           );
           capturedEnemy = eliminated;
           if (isRangedCapture) {
@@ -788,6 +822,9 @@ export function applyResign(prevState: GameState, resigningTeam: Team): ActionRe
   state.winner = winnerTeam;
   state.lockedPieceId = null;
   state.extraActionSource = null;
+  if (state.matchStats && state.matchStats.endedAt === null) {
+    state.matchStats.endedAt = Date.now();
+  }
   state.winReason = `${resignLabel} сдались! Победа присуждена: ${winnerLabel}.`;
 
   addLog(state, state.winReason, 'victory');

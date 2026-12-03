@@ -55,6 +55,7 @@ export interface ActiveLungeAnim {
 interface ChessBoardProps {
   state: GameState;
   selectedPiece: Piece | null;
+  selectedCorpseId?: string | null;
   legalMoves: MoveOption[];
   abilityMode: boolean;
   abilityTargets: Pos[];
@@ -76,6 +77,7 @@ interface ChessBoardProps {
 export const ChessBoard: React.FC<ChessBoardProps> = ({
   state,
   selectedPiece,
+  selectedCorpseId = null,
   legalMoves,
   abilityMode,
   abilityTargets,
@@ -522,9 +524,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             {/* Neutral Entities (Madness Corpse / Event Chickens) */}
             {(state.neutrals ?? []).map((neutral) => {
               const { visualRow, visualCol } = visualCoords(neutral.pos);
+              const isCorpseSelected = selectedCorpseId === neutral.id;
               return (
                 <div
                   key={neutral.id}
+                  data-testid={`neutral-${neutral.id}`}
+                  data-neutral-kind={neutral.kind}
+                  data-row={neutral.pos.row}
+                  data-col={neutral.pos.col}
                   style={{
                     width: `${cellPct}%`,
                     height: `${cellPct}%`,
@@ -535,10 +542,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   }`}
                 >
                   <div
-                    className={`relative flex h-[82%] w-[82%] items-center justify-center rounded-full border-2 shadow-md ${
-                      neutral.kind === 'corpse'
-                        ? 'border-amber-500/80 bg-stone-900/95 text-amber-300'
-                        : 'border-yellow-300/90 bg-amber-950/90 text-yellow-200'
+                    className={`relative flex h-[82%] w-[82%] items-center justify-center rounded-full border-2 shadow-md transition ${
+                      isCorpseSelected
+                        ? 'scale-105 border-amber-300 bg-amber-950/95 text-amber-200 ring-2 ring-amber-400/80 shadow-[0_0_16px_rgba(251,191,36,0.75)]'
+                        : neutral.kind === 'corpse'
+                          ? 'border-amber-500/80 bg-stone-900/95 text-amber-300'
+                          : 'border-yellow-300/90 bg-amber-950/90 text-yellow-200'
                     }`}
                   >
                     {neutral.kind === 'corpse' ? (

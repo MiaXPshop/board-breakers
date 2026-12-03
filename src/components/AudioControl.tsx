@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AudioSettings,
   MusicMood,
+  SfxVariantIndex,
   SfxVariantMode,
   SoundPack,
   TrackChoice,
@@ -46,7 +47,8 @@ const SHOWCASE_LABELS: Partial<Record<SfxName, string>> = {
   bossHit: 'Удар по боссу',
 };
 
-const TRACK_INDICES: readonly TrackIndex[] = [0, 1, 2];
+const TRACK_INDICES: readonly TrackIndex[] = [0, 1, 2, 3, 4, 5];
+const SFX_VARIANT_INDICES: readonly SfxVariantIndex[] = [0, 1, 2];
 
 /**
  * Compact header audio trigger opening a responsive neon panel:
@@ -363,16 +365,16 @@ export const AudioControl: React.FC = () => {
                   <button
                     type="button"
                     data-testid="track-choice-random"
-                    title="Случайный трек (нажмите повторно для смены)"
+                    title="Случайный трек из 6 (нажмите повторно для смены)"
                     onClick={() => handleSelectTrack('random')}
-                    className={`inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-black transition cursor-pointer ${
+                    className={`col-span-2 inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-black transition cursor-pointer ${
                       trackChoice === 'random'
                         ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/70 shadow-[0_0_10px_rgba(34,211,238,0.25)]'
                         : 'bg-slate-900/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                     }`}
                   >
                     <Shuffle className="h-3 w-3 shrink-0" />
-                    <span>Случ.</span>
+                    <span>Случайный</span>
                   </button>
                 </div>
               </div>
@@ -503,7 +505,7 @@ export const AudioControl: React.FC = () => {
                     >
                       Случ.
                     </button>
-                    {TRACK_INDICES.map((idx) => (
+                    {SFX_VARIANT_INDICES.map((idx) => (
                       <button
                         key={idx}
                         type="button"

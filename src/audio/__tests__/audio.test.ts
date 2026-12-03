@@ -150,10 +150,17 @@ describe('Audio System — v2 Defaults, Migration & BASE_URL Portability', () =>
     expect(loadAudioSettings(brokenStore)).toEqual(DEFAULT_AUDIO_SETTINGS);
   });
 
-  it('catalogs all 9 music tracks (incl. Brute Force) & 53 studio SFX and resolves BASE_URL cleanly', () => {
-    expect(ALL_MUSIC_TRACK_PATHS).toHaveLength(9);
+  it('catalogs all 18 music tracks (6 per mood incl. Brute Force & 9 new CC0) & 53 studio SFX and resolves BASE_URL cleanly', () => {
+    expect(ALL_MUSIC_TRACK_PATHS).toHaveLength(18);
+    expect(MUSIC_TRACK_CATALOG.menu).toHaveLength(6);
+    expect(MUSIC_TRACK_CATALOG.chess).toHaveLength(6);
+    expect(MUSIC_TRACK_CATALOG.boss).toHaveLength(6);
     expect(MUSIC_TRACK_CATALOG.chess[0].title).toBe('Brute Force');
     expect(MUSIC_TRACK_CATALOG.chess[0].artist).toBe('Vitalezzz');
+    expect(MUSIC_TRACK_CATALOG.menu[3].path).toBe('audio/music/menu_4.mp3');
+    expect(MUSIC_TRACK_CATALOG.menu[5].path).toBe('audio/music/menu_6.mp3');
+    expect(MUSIC_TRACK_CATALOG.chess[4].path).toBe('audio/music/chess_5.mp3');
+    expect(MUSIC_TRACK_CATALOG.boss[5].path).toBe('audio/music/boss_6.mp3');
     expect(Object.keys(SFX_VARIANT_PATHS)).toHaveLength(17);
     expect(Object.values(SFX_VARIANT_PATHS).every((arr) => arr.length === 3)).toBe(true);
     expect(ALL_SFX_ASSET_PATHS).toHaveLength(53);
@@ -208,20 +215,37 @@ describe('Audio System — 3x SFX Variants, Non-Repeating Random, Trim & Fallbac
     expect(engine.pickVariantIndexFor('laser')).toBe(2);
   });
 
-  it('switches per-mode tracks (1 / 2 / 3 / random) and avoids repeating current track on random roll', () => {
+  it('switches per-mode tracks (1..6 / random) and avoids repeating current track on random roll across all 6', () => {
     const store = createMemoryStorage();
-    const engine = new ArcadeSoundEngine({ storage: store, randomFn: () => 0.0 });
+    let rollIdx = 0;
+    const rolls = [0.0, 0.99, 0.55, 0.35, 0.78, 0.15];
+    const engine = new ArcadeSoundEngine({
+      storage: store,
+      randomFn: () => rolls[rollIdx++ % rolls.length],
+    });
 
     engine.setTrackChoice('menu', 1);
     expect(engine.getActiveTrackMeta('menu').title).toBe('Undead Cyborg');
     expect(engine.getTrackChoice('menu')).toBe(1);
 
-    const rolled1 = engine.setTrackChoice('menu', 'random');
-    expect(engine.getTrackChoice('menu')).toBe('random');
-    expect(rolled1.index).toBe(0);
+    // Explicitly select new tracks 4..6 (indices 3..5) and verify persistence
+    engine.setTrackChoice('menu', 5);
+    expect(engine.getActiveTrackMeta('menu').title).toBe('Dark Things');
+    const reloaded = new ArcadeSoundEngine({ storage: store });
+    expect(reloaded.getTrackChoice('menu')).toBe(5);
+    expect(reloaded.getActiveTrackMeta('menu').path).toBe('audio/music/menu_6.mp3');
 
-    const rolled2 = engine.setTrackChoice('menu', 'random');
-    expect(rolled2.index).toBe(1);
+    // Random rolls never repeat the previous track and span indices 0..5
+    let prev = engine.getActiveTrackMeta('menu').index;
+    const seen = new Set<number>([prev]);
+    for (let i = 0; i < 12; i++) {
+      const meta = engine.setTrackChoice('menu', 'random');
+      expect(engine.getTrackChoice('menu')).toBe('random');
+      expect(meta.index).not.toBe(prev);
+      prev = meta.index;
+      seen.add(meta.index);
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(4);
   });
 
   it('cycles showcase SFX through sandevistan -> silentSlash -> laser -> bossHit and supports direct Sandevistan preview', () => {
@@ -483,12 +507,12 @@ describe('Audio System — Mobile Autoplay Recovery & Persistent Music Deck', ()
     expect(fallbacks).toEqual([]);
   });
 
-  it('switching from random (menu_2) to Track 1 immediately pauses/resets deck and plays menu_1.mp3 (Space City)', async () => {
+  it('switching from random (menu_4) to Track 1 immediately pauses/resets deck and plays menu_1.mp3 (Space City)', async () => {
     const decks: MockAudioDeck[] = [];
     const engine = new ArcadeSoundEngine({
       storage: createMemoryStorage(),
       baseUrl: '/board-breakers/',
-      randomFn: () => 0.5, // selects index 1 (menu_2.mp3 = Undead Cyborg) initially
+      randomFn: () => 0.5, // selects index 3 (menu_4.mp3 = Sector) across 6 tracks initially
       createAudioElement: () => {
         const d = createMockAudioDeck();
         decks.push(d);
@@ -500,8 +524,8 @@ describe('Audio System — Mobile Autoplay Recovery & Persistent Music Deck', ()
     engine.unlockAudio();
     await flushMicrotasks();
 
-    expect(engine.getActiveTrackMeta('menu').path).toBe('audio/music/menu_2.mp3');
-    expect(deck.src).toBe('/board-breakers/audio/music/menu_2.mp3');
+    expect(engine.getActiveTrackMeta('menu').path).toBe('audio/music/menu_4.mp3');
+    expect(deck.src).toBe('/board-breakers/audio/music/menu_4.mp3');
     expect(engine.getMusicPlaybackMode()).toBe('audio');
 
     // Simulate track partway through playback, then user clicks "Трек 1"

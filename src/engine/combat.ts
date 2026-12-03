@@ -80,6 +80,9 @@ export function tryTriggerMyersUndying(
   const oldPos = { ...piece.pos };
   piece.passiveUsed = true;
   piece.pos = escapePos;
+  if (state.matchStats?.byTeam?.[piece.team]) {
+    state.matchStats.byTeam[piece.team].kingSaves += 1;
+  }
   if (state.mode === 'boss_raid') {
     piece.hp = 15;
   }
@@ -108,6 +111,7 @@ export interface EliminateOptions {
   isIndirect?: boolean;
   attackerOrigin?: Pos;
   allowTwoLivesBounce?: boolean;
+  attackerOccupiesDeathPos?: boolean;
 }
 
 /**
@@ -189,6 +193,9 @@ export function eliminateChessPiece(
   if (attackerUnit === 'mc_hank' && isKingUnit(victim) && !options.isExplosion) {
     if (victim.lives && victim.lives > 1) {
       victim.lives -= 1;
+      if (state.matchStats?.byTeam?.[victim.team]) {
+        state.matchStats.byTeam[victim.team].livesLost += 1;
+      }
       events.push(
         { type: 'vfx_burst', kind: 'hit', pos: { ...victim.pos } },
         { type: 'floating_text', pos: { ...victim.pos }, text: '-1 ЖИЗНЬ', color: 'amber' }
@@ -221,6 +228,9 @@ export function eliminateChessPiece(
     }
 
     victim.lives -= 1;
+    if (state.matchStats?.byTeam?.[victim.team]) {
+      state.matchStats.byTeam[victim.team].livesLost += 1;
+    }
     events.push(
       { type: 'vfx_burst', kind: 'hit', pos: { ...victim.pos } },
       { type: 'floating_text', pos: { ...victim.pos }, text: '♥ 1/2', color: 'amber' },
@@ -258,6 +268,9 @@ export function eliminateChessPiece(
     state.extraActionSource = null;
   }
   state.stats.enemiesDefeated += 1;
+  if (attacker && attacker.team !== victim.team && state.matchStats?.byTeam?.[attacker.team]) {
+    state.matchStats.byTeam[attacker.team].captures += 1;
+  }
 
   // Record fallen piece for Resurrection / Auditor / Gift event
   state.fallenPieces.push({
@@ -426,23 +439,30 @@ export function eliminateChessPiece(
     hasMadnessContext &&
     !isKingUnit(victim) &&
     !state.winner &&
-    isCellFree(state, deathPos) &&
     (state.neutrals ?? []).filter((n) => n.kind === 'corpse').length < 3
   ) {
-    state.neutrals.push({
-      id: nextUid(state, 'corpse'),
-      kind: 'corpse',
-      name: 'Нейтральный Труп',
-      pos: deathPos,
-      turnsRemaining: 3,
-      hp: 1,
-      maxHp: 1,
-    });
-    addLog(
-      state,
-      `На клетке ${formatCoord(deathPos, boardSize)} поднялся Нейтральный Труп (3 хода)!`,
-      'warning'
-    );
+    const corpseSpawnPos = options.attackerOccupiesDeathPos
+      ? findMyersEscapeSquare(state, deathPos, '')
+      : isCellFree(state, deathPos)
+        ? deathPos
+        : null;
+    if (corpseSpawnPos) {
+      state.neutrals.push({
+        id: nextUid(state, 'corpse'),
+        kind: 'corpse',
+        name: 'Нейтральный Труп',
+        pos: corpseSpawnPos,
+        turnsRemaining: 3,
+        hp: 1,
+        maxHp: 1,
+        justSpawned: true,
+      });
+      addLog(
+        state,
+        `На клетке ${formatCoord(corpseSpawnPos, boardSize)} поднялся Нейтральный Труп (3 хода)!`,
+        'warning'
+      );
+    }
   }
 
   // Check King Elimination Victory (only if opponent has no remaining Kings!)
@@ -453,6 +473,9 @@ export function eliminateChessPiece(
     if (remainingKings.length === 0) {
       const winningTeam: Team = victim.team === 'white' ? 'black' : 'white';
       state.winner = winningTeam;
+      if (state.matchStats && state.matchStats.endedAt === null) {
+        state.matchStats.endedAt = Date.now();
+      }
       const teamLabel = winningTeam === 'white' ? 'Белые' : 'Чёрные';
       state.winReason = `${teamLabel} уничтожили вражеского Короля (${vDef.name})!`;
       events.push(
@@ -477,6 +500,9 @@ export function eliminateChessPiece(
     if (furyCandidate) {
       furyCandidate.furyActive = true;
       furyCandidate.extraMoveSource = 'madness_rage';
+      if (state.matchStats?.byTeam?.[furyCandidate.team]) {
+        state.matchStats.byTeam[furyCandidate.team].furyTriggers += 1;
+      }
       if (furyCandidate.team === state.activeTeam) {
         state.extraActionSource = 'madness_rage';
       }
@@ -591,6 +617,9 @@ export function damageHeroInRaid(
   // Boss Raid defeat condition: King (Michael Myers) dies
   if (hero.type === 'king') {
     state.winner = 'boss';
+    if (state.matchStats && state.matchStats.endedAt === null) {
+      state.matchStats.endedAt = Date.now();
+    }
     state.winReason = 'Король Майкл Майерс пал! Защита отряда прорвана.';
     events.push(
       { type: 'sound', sfx: 'defeat' },
@@ -663,7 +692,13 @@ export function damageBoss(
     boss.hp = 0;
     state.stats.damageDealt += 1;
     state.stats.enemiesDefeated += 1;
+    if (state.matchStats?.byTeam?.white) {
+      state.matchStats.byTeam.white.captures += 1;
+    }
     state.winner = 'white';
+    if (state.matchStats && state.matchStats.endedAt === null) {
+      state.matchStats.endedAt = Date.now();
+    }
     state.winReason = 'Решающий 6-й удар пробил защиту Санса! Победа!';
 
     events.push(
@@ -717,7 +752,13 @@ export function damageBoss(
 
   if (boss.hp <= 0) {
     state.stats.enemiesDefeated += 1;
+    if (state.matchStats?.byTeam?.white) {
+      state.matchStats.byTeam.white.captures += 1;
+    }
     state.winner = 'white';
+    if (state.matchStats && state.matchStats.endedAt === null) {
+      state.matchStats.endedAt = Date.now();
+    }
     state.winReason = `${boss.name} повержен! Мультивселенная спасена!`;
     events.push(
       { type: 'sound', sfx: 'victory' },
@@ -749,6 +790,9 @@ export function damageMinion(
   if (minion.hp <= 0) {
     state.minions = state.minions.filter((m) => m.id !== minion.id);
     state.stats.enemiesDefeated += 1;
+    if (state.matchStats?.byTeam?.white) {
+      state.matchStats.byTeam.white.captures += 1;
+    }
     addLog(state, `${sourceLabel} уничтожил: ${minion.name}!`, 'damage');
     return true;
   }

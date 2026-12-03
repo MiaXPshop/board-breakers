@@ -9,6 +9,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  Bug,
   Cpu,
   Flame,
   Grid3X3,
@@ -38,6 +39,7 @@ interface MainMenuProps {
   onStartBoss: (bossId: BossId) => void;
   onOpenStats: () => void;
   onOpenHowToPlay: () => void;
+  onOpenBugReport: () => void;
 }
 
 const BOSS_ORDER: BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'];
@@ -55,6 +57,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onStartBoss,
   onOpenStats,
   onOpenHowToPlay,
+  onOpenBugReport,
 }) => {
   const [rosterFaction, setRosterFaction] = useState<FactionId>('crossover');
   const rosterMeta = FACTION_CATALOG[rosterFaction];
@@ -106,7 +109,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           Кроссоверные шахматы с фракциями, активными способностями, модификаторами, конструктором
           доски и напряжёнными пошаговыми босс-файтами.
         </p>
-        <div className="mt-3 flex justify-center">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             data-testid="open-how-to-play-btn"
@@ -114,10 +117,23 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               hapticFeedback('tap');
               onOpenHowToPlay();
             }}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-bb-accent/45 bg-bb-card px-4 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent hover:bg-bb-elevated active:scale-[0.98] cursor-pointer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-bb-accent/45 bg-bb-card px-3.5 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent hover:bg-bb-elevated active:scale-[0.98] cursor-pointer"
           >
             <BookOpen className="h-3.5 w-3.5 text-bb-accent" />
-            <span>Как играть • Справочник механик</span>
+            <span>Как играть • Справочник</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="open-bug-report-menu-btn"
+            onClick={() => {
+              hapticFeedback('tap');
+              onOpenBugReport();
+            }}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-rose-500/40 bg-bb-card px-3.5 py-1.5 text-xs font-bold text-rose-300 transition hover:border-rose-400 hover:bg-bb-elevated active:scale-[0.98] cursor-pointer"
+          >
+            <Bug className="h-3.5 w-3.5 text-rose-400" />
+            <span>Сообщить о баге</span>
           </button>
         </div>
       </section>

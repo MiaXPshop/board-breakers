@@ -639,7 +639,9 @@ export function madnessAbilityExecutor(
       state.stats.abilitiesUsed += 1;
 
       if (victim && victim.team !== piece.team) {
-        const killed = eliminateChessPiece(state, victim, piece, events, 'Крюк Сэнфорда');
+        const killed = eliminateChessPiece(state, victim, piece, events, 'Крюк Сэнфорда', {
+          attackerOccupiesDeathPos: true,
+        });
         if (killed) piece.pos = { ...targetPos };
       } else {
         piece.pos = { ...targetPos };
@@ -1319,27 +1321,37 @@ export function tickMadnessEndOfTurn(
   }
 
   // 4. Neutral Entities (Corpse & Chicken) move once per full round (when turn passes to white)
-  if (nextTeam === 'white' && (state.neutrals ?? []).length > 0) {
+  if ((state.neutrals ?? []).length > 0) {
     const aliveNeutrals = [];
     for (const n of state.neutrals) {
-      const freeAdj = ALL_EIGHT_DIRS.map((d) => ({
-        row: n.pos.row + d.row,
-        col: n.pos.col + d.col,
-      })).filter((c) => isCellFree(state, c));
-
-      if (freeAdj.length > 0) {
-        n.pos = pickRandom(state, freeAdj);
+      if (n.justSpawned) {
+        // Give the upcoming player a fair turn to see / lure / react to a freshly spawned Corpse!
+        n.justSpawned = false;
+        aliveNeutrals.push(n);
+        continue;
       }
 
-      if (n.kind === 'corpse' && !state.winner) {
-        const victims = state.pieces.filter((p) => chebyshevDist(p.pos, n.pos) <= 1);
-        if (victims.length > 0) {
-          const hit = pickRandom(state, victims);
-          eliminateChessPiece(state, hit, null, events, 'Нейтральный Труп', { isIndirect: true });
+      if (nextTeam === 'white') {
+        const freeAdj = ALL_EIGHT_DIRS.map((d) => ({
+          row: n.pos.row + d.row,
+          col: n.pos.col + d.col,
+        })).filter((c) => isCellFree(state, c));
+
+        if (freeAdj.length > 0) {
+          n.pos = pickRandom(state, freeAdj);
         }
+
+        if (n.kind === 'corpse' && !state.winner) {
+          const victims = state.pieces.filter((p) => chebyshevDist(p.pos, n.pos) <= 1);
+          if (victims.length > 0) {
+            const hit = pickRandom(state, victims);
+            eliminateChessPiece(state, hit, null, events, 'Нейтральный Труп', { isIndirect: true });
+          }
+        }
+
+        n.turnsRemaining -= 1;
       }
 
-      n.turnsRemaining -= 1;
       if (n.turnsRemaining > 0) {
         aliveNeutrals.push(n);
       }

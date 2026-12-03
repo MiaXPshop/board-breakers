@@ -5,8 +5,10 @@ import {
   HAPTIC_PATTERNS,
   LifecycleEnv,
   NavigatorLike,
+  WakeLockSentinelLike,
   canNativeShare,
   clearBackHandlers,
+  createScreenWakeLockController,
   dispatchBackNavigation,
   hapticFeedback,
   isHapticsEnabled,
@@ -320,5 +322,70 @@ describe('Platform Layer — Unified LIFO Back-Button Stack', () => {
 
     expect(dispatchBackNavigation()).toBe(true);
     expect(calls).toEqual(['skipped', 'fallback']);
+  });
+});
+
+describe('Platform Layer — Screen Wake Lock API', () => {
+  it('behaves as a safe no-op when navigator.wakeLock is unsupported', async () => {
+    const ctrl = createScreenWakeLockController({ nav: {} });
+    expect(ctrl.isSupported()).toBe(false);
+    expect(await ctrl.acquire()).toBe(false);
+    expect(ctrl.isActive()).toBe(false);
+    await expect(ctrl.release()).resolves.toBeUndefined();
+    ctrl.dispose();
+  });
+
+  it('acquires screen wake lock, releases on background, and automatically re-acquires on foreground', async () => {
+    let onBg: (() => void) | null = null;
+    let onFg: (() => void) | null = null;
+    const sentinels: Array<{ released: boolean; release: ReturnType<typeof vi.fn> }> = [];
+
+    const request = vi.fn(async () => {
+      const s = {
+        released: false,
+        release: vi.fn(async () => {
+          s.released = true;
+        }),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+      sentinels.push(s);
+      return s as unknown as WakeLockSentinelLike;
+    });
+
+    const ctrl = createScreenWakeLockController({
+      nav: { wakeLock: { request } },
+      doc: { hidden: false, visibilityState: 'visible' },
+      lifecycleSubscribe: (bg, fg) => {
+        onBg = bg;
+        onFg = fg;
+        return () => {
+          onBg = null;
+          onFg = null;
+        };
+      },
+    });
+
+    expect(ctrl.isSupported()).toBe(true);
+    expect(await ctrl.acquire()).toBe(true);
+    expect(ctrl.isActive()).toBe(true);
+    expect(request).toHaveBeenCalledWith('screen');
+
+    // Background releases the sentinel
+    onBg!();
+    await Promise.resolve();
+    expect(sentinels[0].release).toHaveBeenCalledTimes(1);
+    expect(ctrl.isActive()).toBe(false);
+
+    // Foreground re-acquires automatically
+    onFg!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(ctrl.isActive()).toBe(true);
+
+    ctrl.dispose();
+    await Promise.resolve();
+    expect(sentinels[1].release).toHaveBeenCalledTimes(1);
   });
 });

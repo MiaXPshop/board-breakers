@@ -24,9 +24,11 @@ import {
 import { buildRoomInviteUrl } from '../network/protocol';
 import {
   AlertTriangle,
+  Bug,
   Check,
   Copy,
   Crown,
+  Download,
   HelpCircle,
   Loader2,
   ScrollText,
@@ -729,12 +731,18 @@ interface MobileUtilityBarProps {
   state: GameState;
   isTouch: boolean;
   onlineInfo?: OnlineHudInfo | null;
+  hasRecordedClip?: boolean;
+  onDownloadRecording?: () => void;
+  onOpenBugReport?: () => void;
 }
 
 export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
   state,
   isTouch,
   onlineInfo = null,
+  hasRecordedClip = false,
+  onDownloadRecording,
+  onOpenBugReport,
 }) => {
   const [drawerTab, setDrawerTab] = useState<'log' | 'guide' | null>(null);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
@@ -797,6 +805,38 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
           <HelpCircle className="h-4 w-4 text-amber-400" />
           <span>Как играть</span>
         </button>
+
+        {hasRecordedClip && onDownloadRecording && (
+          <button
+            type="button"
+            data-testid="mobile-download-rec-btn"
+            aria-label="Скачать видеозапись"
+            title="Скачать видеозапись"
+            onClick={() => {
+              hapticFeedback('tap');
+              onDownloadRecording();
+            }}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-2 text-emerald-300 transition active:scale-95 cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+        )}
+
+        {onOpenBugReport && (
+          <button
+            type="button"
+            data-testid="mobile-bug-report-btn"
+            aria-label="Сообщить о баге"
+            title="Сообщить о баге"
+            onClick={() => {
+              hapticFeedback('tap');
+              onOpenBugReport();
+            }}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-rose-500/40 bg-rose-950/25 px-2.5 py-2 text-rose-300 transition active:scale-95 cursor-pointer"
+          >
+            <Bug className="h-4 w-4" />
+          </button>
+        )}
 
         {state.mode === 'chess_online' && onlineInfo && (
           <button

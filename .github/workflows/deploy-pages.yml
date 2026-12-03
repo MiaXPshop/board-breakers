@@ -59,6 +59,10 @@ jobs:
           echo "Resolved VITE_BASE_PATH=${BASE_PATH}"
 
       - name: Build production bundle
+        env:
+          VITE_TG_BOT_TOKEN: ${{ secrets.VITE_TG_BOT_TOKEN }}
+          VITE_TG_CHAT_ID: ${{ secrets.VITE_TG_CHAT_ID }}
+          VITE_WEB3FORMS_KEY: ${{ secrets.VITE_WEB3FORMS_KEY }}
         run: npm run build
 
       - name: Setup Pages

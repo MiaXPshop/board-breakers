@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
+import { resolveAudioAssetUrl } from '../audio/audioSettings';
 import { RANDOM_EVENT_GUIDE_ITEMS } from '../engine/statusMeta';
-import { hapticFeedback, useBackHandler } from '../platform/device';
+import { hapticFeedback, useBackHandler, useIsTouchDevice } from '../platform/device';
 import {
   BookOpen,
   Grid3X3,
+  Monitor,
   ShieldAlert,
   Skull,
+  Smartphone,
   Sparkles,
   Swords,
+  Video,
   X,
   Zap,
 } from 'lucide-react';
@@ -31,7 +35,11 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
   initialTab = 'basics',
   compact = false,
 }) => {
+  const isTouch = useIsTouchDevice();
   const [tab, setTab] = useState<GuideTabId>(initialTab);
+  const [corpseVideoVariant, setCorpseVideoVariant] = useState<'pc' | 'mobile'>(() =>
+    isTouch ? 'mobile' : 'pc'
+  );
 
   return (
     <div data-testid="how-to-play-guide" className="space-y-3">
@@ -222,6 +230,85 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
                 (шанс 50/50 по общему PRNG).
               </li>
             </ul>
+          </div>
+
+          {/* Embedded Neutral Corpse Video Guide (PC + Mobile) */}
+          <div
+            data-testid="corpse-video-guide-card"
+            className="rounded-xl border border-rose-500/35 bg-rose-950/15 p-2.5 space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-black text-rose-300">
+                <Video className="h-3.5 w-3.5 shrink-0" />
+                <span>Видео-гайд: Нейтральный Труп</span>
+              </div>
+              <div className="inline-flex rounded-lg border border-bb-border bg-bb-card p-0.5">
+                <button
+                  type="button"
+                  data-testid="corpse-video-pc-btn"
+                  onClick={() => {
+                    hapticFeedback('tap');
+                    setCorpseVideoVariant('pc');
+                  }}
+                  className={`inline-flex min-h-[26px] items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black transition cursor-pointer ${
+                    corpseVideoVariant === 'pc'
+                      ? 'bg-bb-accent text-white'
+                      : 'text-bb-muted hover:text-bb-text'
+                  }`}
+                >
+                  <Monitor className="h-3 w-3" />
+                  <span>ПК версия</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="corpse-video-mobile-btn"
+                  onClick={() => {
+                    hapticFeedback('tap');
+                    setCorpseVideoVariant('mobile');
+                  }}
+                  className={`inline-flex min-h-[26px] items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black transition cursor-pointer ${
+                    corpseVideoVariant === 'mobile'
+                      ? 'bg-bb-accent text-white'
+                      : 'text-bb-muted hover:text-bb-text'
+                  }`}
+                >
+                  <Smartphone className="h-3 w-3" />
+                  <span>Телефон</span>
+                </button>
+              </div>
+            </div>
+
+            <p className="text-[11px] leading-snug text-bb-muted">
+              Наглядная демонстрация: появление Трупа (3 хода) после взятия в режиме Маднесса →
+              выбор Трупа кликом/тапом → подсветка соседних клеток → приманка и результат.
+            </p>
+
+            <div className="overflow-hidden rounded-xl border border-bb-border bg-slate-950/90 p-1">
+              <video
+                key={corpseVideoVariant}
+                data-testid="corpse-guide-video"
+                controls
+                playsInline
+                muted
+                loop
+                preload="none"
+                poster={resolveAudioAssetUrl(
+                  corpseVideoVariant === 'mobile'
+                    ? 'videos/corpse-guide-mobile-poster.jpg'
+                    : 'videos/corpse-guide-pc-poster.jpg'
+                )}
+                src={resolveAudioAssetUrl(
+                  corpseVideoVariant === 'mobile'
+                    ? 'videos/corpse-guide-mobile.mp4'
+                    : 'videos/corpse-guide-pc.mp4'
+                )}
+                className={
+                  corpseVideoVariant === 'mobile'
+                    ? 'mx-auto max-h-[380px] w-auto max-w-full rounded-lg bg-black'
+                    : 'w-full rounded-lg bg-black'
+                }
+              />
+            </div>
           </div>
         </div>
       )}

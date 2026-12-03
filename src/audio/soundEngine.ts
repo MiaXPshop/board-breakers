@@ -4,6 +4,7 @@ import {
   AUDIO_STORAGE_KEY,
   AudioSettings,
   MusicMood,
+  SfxVariantIndex,
   SfxVariantMode,
   SoundPack,
   StorageLike,
@@ -49,6 +50,24 @@ export const MUSIC_TRACK_CATALOG: Record<MusicMood, readonly MusicTrackMeta[]> =
       title: 'Set Fire to Reality',
       artist: 'ColdOneK',
     },
+    {
+      index: 3,
+      path: 'audio/music/menu_4.mp3',
+      title: 'Sector',
+      artist: 'SRG774',
+    },
+    {
+      index: 4,
+      path: 'audio/music/menu_5.mp3',
+      title: 'Cyber March',
+      artist: 'iamoneabe',
+    },
+    {
+      index: 5,
+      path: 'audio/music/menu_6.mp3',
+      title: 'Dark Things',
+      artist: 'iamoneabe',
+    },
   ],
   chess: [
     {
@@ -68,6 +87,26 @@ export const MUSIC_TRACK_CATALOG: Record<MusicMood, readonly MusicTrackMeta[]> =
       path: 'audio/music/chess_3.mp3',
       title: 'Cyberpunk Beauty',
       artist: 'Tarush Singhal',
+    },
+    {
+      index: 3,
+      path: 'audio/music/chess_4.mp3',
+      title: 'Virtual Rush',
+      artist: 'Vitalezzz',
+    },
+    {
+      index: 4,
+      path: 'audio/music/chess_5.mp3',
+      title: 'Urban Battle',
+      artist: 'MintoDog',
+      bpm: 135,
+    },
+    {
+      index: 5,
+      path: 'audio/music/chess_6.mp3',
+      title: 'Trance Battle',
+      artist: 'MintoDog',
+      bpm: 140,
     },
   ],
   boss: [
@@ -91,10 +130,31 @@ export const MUSIC_TRACK_CATALOG: Record<MusicMood, readonly MusicTrackMeta[]> =
       title: 'Industrial Overdrive',
       artist: 'Alexandr Zhelanov',
     },
+    {
+      index: 3,
+      path: 'audio/music/boss_4.mp3',
+      title: 'Urban Boss Battle',
+      artist: 'MintoDog',
+      bpm: 135,
+    },
+    {
+      index: 4,
+      path: 'audio/music/boss_5.mp3',
+      title: 'Heavy Boss Battle',
+      artist: 'MintoDog',
+      bpm: 200,
+    },
+    {
+      index: 5,
+      path: 'audio/music/boss_6.mp3',
+      title: 'Hard Boss Battle',
+      artist: 'MintoDog',
+      bpm: 210,
+    },
   ],
 };
 
-/** Default track path per mood (track 1 of 3) */
+/** Default track path per mood (track 1 of 6) */
 export const MUSIC_TRACK_PATHS: Record<MusicMood, string> = {
   menu: MUSIC_TRACK_CATALOG.menu[0].path,
   chess: MUSIC_TRACK_CATALOG.chess[0].path,
@@ -395,7 +455,7 @@ export interface AudioDiagnostics {
   pendingMusicUnlock: boolean;
   sfxVariantMode: SfxVariantMode;
   lastSfxName: SfxName | null;
-  lastSfxVariantIndex: TrackIndex | null;
+  lastSfxVariantIndex: SfxVariantIndex | null;
   lastSfxSource: 'sample' | 'classic' | 'fallback' | null;
   loadedSfxCount: number;
   totalSfxCount: number;
@@ -473,7 +533,7 @@ export class ArcadeSoundEngine {
   private allSfxPreloadPromise: Promise<void> | null = null;
 
   // Per-SFX variant tracking (prevents consecutive repeats in 'random' mode) & active voices
-  private lastVariantBySfx = new Map<SfxName, TrackIndex>();
+  private lastVariantBySfx = new Map<SfxName, SfxVariantIndex>();
   private activeSfxVoices = new Map<SfxName, ActiveSfxVoice[]>();
 
   // Showcase SFX preview state
@@ -482,7 +542,7 @@ export class ArcadeSoundEngine {
 
   // Diagnostics state
   private lastSfxName: SfxName | null = null;
-  private lastSfxVariantIndex: TrackIndex | null = null;
+  private lastSfxVariantIndex: SfxVariantIndex | null = null;
   private lastSfxSource: 'sample' | 'classic' | 'fallback' | null = null;
 
   // Single persistent pre-created HTMLAudioElement deck (lazy preload="none", reused across all
@@ -637,7 +697,7 @@ export class ArcadeSoundEngine {
   public setTrackChoice(mood: MusicMood, choice: TrackChoice): MusicTrackMeta {
     const prevResolved = this.resolvedTrackIndex[mood];
     const nextResolved: TrackIndex =
-      choice === 'random' ? this.pickRandomIndex(prevResolved) : choice;
+      choice === 'random' ? this.pickRandomTrackIndex(prevResolved) : choice;
 
     this.resolvedTrackIndex[mood] = nextResolved;
     const nextMeta = this.getActiveTrackMeta(mood);
@@ -683,7 +743,7 @@ export class ArcadeSoundEngine {
     return this.lastPreviewedSfx;
   }
 
-  public getLastSfxVariantIndex(): TrackIndex | null {
+  public getLastSfxVariantIndex(): SfxVariantIndex | null {
     return this.lastSfxVariantIndex;
   }
 
@@ -787,7 +847,7 @@ export class ArcadeSoundEngine {
 
     // Roll a fresh random track whenever entering a mood configured to 'random'
     if (moodChanged && this.settings.trackSelection[mood] === 'random') {
-      this.resolvedTrackIndex[mood] = this.pickRandomIndex(this.resolvedTrackIndex[mood]);
+      this.resolvedTrackIndex[mood] = this.pickRandomTrackIndex(this.resolvedTrackIndex[mood]);
     }
 
     this.syncMusicPlayback();
@@ -882,10 +942,10 @@ export class ArcadeSoundEngine {
    * Picks the variant index (0 | 1 | 2) for a given SFX according to sfxVariantMode.
    * In 'random' mode, never picks the same variant twice in a row for that SfxName.
    */
-  public pickVariantIndexFor(name: SfxName): TrackIndex {
+  public pickVariantIndexFor(name: SfxName): SfxVariantIndex {
     const mode = this.settings.sfxVariantMode;
-    const chosen: TrackIndex =
-      mode === 'random' ? this.pickRandomIndex(this.lastVariantBySfx.get(name)) : mode;
+    const chosen: SfxVariantIndex =
+      mode === 'random' ? this.pickRandomSfxVariantIndex(this.lastVariantBySfx.get(name)) : mode;
     this.lastVariantBySfx.set(name, chosen);
     return chosen;
   }
@@ -950,7 +1010,7 @@ export class ArcadeSoundEngine {
       for (let i = 0; i < variants.length; i++) {
         const alt = this.decodedSamples.get(variants[i]);
         if (alt) {
-          const altIdx = i as TrackIndex;
+          const altIdx = i as SfxVariantIndex;
           const altLayerPath = SFX_VARIANT_LAYER_PATHS[name]?.[altIdx] ?? null;
           const altLayer = altLayerPath ? this.decodedSamples.get(altLayerPath) ?? null : null;
           this.playMasteredSample(ctx, name, altIdx, alt, altLayer);
@@ -1010,7 +1070,7 @@ export class ArcadeSoundEngine {
   /**
    * Exposed async sample loader for unit-testing fallback resilience without real network.
    */
-  public async loadSfxSampleForTest(name: SfxName, variant: TrackIndex = 0): Promise<boolean> {
+  public async loadSfxSampleForTest(name: SfxName, variant: SfxVariantIndex = 0): Promise<boolean> {
     const samplePath = SFX_VARIANT_PATHS[name][variant];
     if (!samplePath) return false;
     const fetcher = this.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : undefined);
@@ -1035,7 +1095,7 @@ export class ArcadeSoundEngine {
     }
   }
 
-  public isSfxFallbackActive(name: SfxName, variant: TrackIndex = 0): boolean {
+  public isSfxFallbackActive(name: SfxName, variant: SfxVariantIndex = 0): boolean {
     const samplePath = SFX_VARIANT_PATHS[name][variant];
     return this.failedSamples.has(samplePath);
   }
@@ -1115,15 +1175,22 @@ export class ArcadeSoundEngine {
   private resolveInitialIndex(mood: MusicMood): TrackIndex {
     const choice = this.settings.trackSelection[mood];
     if (choice === 'random') {
-      return this.pickRandomIndex();
+      return this.pickRandomTrackIndex();
     }
     return choice;
   }
 
-  private pickRandomIndex(avoid?: TrackIndex): TrackIndex {
-    const choices: TrackIndex[] =
+  private pickRandomTrackIndex(avoid?: TrackIndex): TrackIndex {
+    const all: TrackIndex[] = [0, 1, 2, 3, 4, 5];
+    const choices: TrackIndex[] = avoid !== undefined ? all.filter((i) => i !== avoid) : all;
+    const r = Math.max(0, Math.min(0.999999, this.randomFn()));
+    return choices[Math.floor(r * choices.length)] ?? 0;
+  }
+
+  private pickRandomSfxVariantIndex(avoid?: SfxVariantIndex): SfxVariantIndex {
+    const choices: SfxVariantIndex[] =
       avoid !== undefined
-        ? ([0, 1, 2] as TrackIndex[]).filter((i) => i !== avoid)
+        ? ([0, 1, 2] as SfxVariantIndex[]).filter((i) => i !== avoid)
         : [0, 1, 2];
     const r = Math.max(0, Math.min(0.999999, this.randomFn()));
     return choices[Math.floor(r * choices.length)] ?? 0;
@@ -1400,7 +1467,7 @@ export class ArcadeSoundEngine {
   private playMasteredSample(
     ctx: AudioContext,
     name: SfxName,
-    variantIdx: TrackIndex,
+    variantIdx: SfxVariantIndex,
     primary: DecodedSfxSample,
     layer: DecodedSfxSample | null
   ): void {

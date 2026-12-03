@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { soundEngine } from './audio/soundEngine';
 import { AudioControl } from './components/AudioControl';
 import { BoardConstructorModal } from './components/BoardConstructorModal';
+import { BugReportModal } from './components/BugReportModal';
 import { ActiveLungeAnim, ChessBoard } from './components/ChessBoard';
 import { FloatingPopup } from './components/FloatingNumbers';
 import { GameOverModal, OnlineRematchProps } from './components/GameOverModal';
@@ -33,6 +34,7 @@ import {
   getPieceAt,
   inBounds,
   isBossAt,
+  isCellFree,
   samePos,
 } from './engine/board';
 import './engine/events';
@@ -79,13 +81,23 @@ import {
   useBackHandler,
   useIsTouchDevice,
 } from './platform/device';
+import {
+  MatchCanvasRecorder,
+  RecordedMatchClip,
+  downloadRecordedClip,
+  formatBytes,
+  formatRecordingClock,
+  isCanvasRecordingSupported,
+} from './platform/matchRecorder';
 import { playerStats } from './stats/playerStats';
 import {
   AlertTriangle,
   ArrowLeft,
+  Circle,
   Flag,
   Home,
   RotateCcw,
+  Square,
   WifiOff,
 } from 'lucide-react';
 
@@ -106,7 +118,13 @@ export const App: React.FC = () => {
   const [aiThinking, setAiThinking] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
+  const [bugReportOpen, setBugReportOpen] = useState(false);
   const [constructorOpen, setConstructorOpen] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingElapsedMs, setRecordingElapsedMs] = useState(0);
+  const [recordedClip, setRecordedClip] = useState<RecordedMatchClip | null>(null);
+  const recorderRef = useRef<MatchCanvasRecorder | null>(null);
+  const recordingSupported = useMemo(() => isCanvasRecordingSupported(), []);
   const [whiteFaction, setWhiteFaction] = useState<FactionId>('crossover');
   const [blackFaction, setBlackFaction] = useState<FactionId>('crossover');
   const [modifiers, setModifiers] = useState<MatchModifiers>({ ...DEFAULT_MATCH_MODIFIERS });
@@ -331,15 +349,97 @@ export const App: React.FC = () => {
     [clearPendingLock]
   );
 
-  // Clean up WebRTC on unmount
+  // Clean up WebRTC & Canvas Recorder on unmount
   useEffect(() => {
     return () => {
       if (pendingTimerRef.current !== null) window.clearTimeout(pendingTimerRef.current);
       if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
       sessionRef.current?.destroy(true);
       sessionRef.current = null;
+      recorderRef.current?.dispose();
+      recorderRef.current = null;
     };
   }, []);
+
+  const stopRecordingSafely = useCallback(async (keepClip: boolean) => {
+    const rec = recorderRef.current;
+    if (!rec || !rec.isRecording()) {
+      rec?.dispose();
+      setIsRecording(false);
+      setRecordingElapsedMs(0);
+      return;
+    }
+    if (!keepClip) {
+      rec.dispose();
+      setIsRecording(false);
+      setRecordingElapsedMs(0);
+      return;
+    }
+    const clip = await rec.stop();
+    setIsRecording(false);
+    setRecordingElapsedMs(0);
+    if (clip) {
+      setRecordedClip(clip);
+    }
+  }, []);
+
+  const handleToggleRecording = useCallback(() => {
+    if (!gameState) return;
+    hapticFeedback('tap');
+    soundEngine.play('uiClick');
+
+    if (isRecording) {
+      void stopRecordingSafely(true);
+      return;
+    }
+
+    if (!recorderRef.current) {
+      recorderRef.current = new MatchCanvasRecorder();
+    }
+    const flipped = gameState.mode === 'chess_online' && onlineRole === 'guest' && localOnlineTeam === 'black';
+    const started = recorderRef.current.start(gameState, flipped, (clip) => {
+      setIsRecording(false);
+      setRecordingElapsedMs(0);
+      if (clip) setRecordedClip(clip);
+    });
+    if (started) {
+      setRecordedClip(null);
+      setRecordingElapsedMs(0);
+      setIsRecording(true);
+    } else {
+      showNotice('Видеозапись не поддерживается этим браузером.');
+    }
+  }, [gameState, isRecording, localOnlineTeam, onlineRole, showNotice, stopRecordingSafely]);
+
+  const handleDownloadRecordedClip = useCallback(() => {
+    if (!recordedClip) return;
+    hapticFeedback('tap');
+    downloadRecordedClip(recordedClip);
+  }, [recordedClip]);
+
+  // Keep recorder synced with latest GameState, update timer, and auto-stop on match end!
+  useEffect(() => {
+    if (!isRecording) return;
+    if (!gameState) {
+      recorderRef.current?.dispose();
+      setIsRecording(false);
+      setRecordingElapsedMs(0);
+      return;
+    }
+    const flipped = gameState.mode === 'chess_online' && onlineRole === 'guest' && localOnlineTeam === 'black';
+    recorderRef.current?.updateState(gameState, flipped);
+    if (gameState.winner) {
+      void stopRecordingSafely(true);
+    }
+  }, [gameState, isRecording, localOnlineTeam, onlineRole, stopRecordingSafely]);
+
+  useEffect(() => {
+    if (!isRecording) return;
+    const timer = window.setInterval(() => {
+      setRecordingElapsedMs(recorderRef.current?.getElapsedMs() ?? 0);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [isRecording]);
 
   const triggerEvents = useCallback((events: GameEvent[]) => {
     let strongestHaptic: HapticKind | null = null;
@@ -1037,17 +1137,19 @@ export const App: React.FC = () => {
     [beginNewMatchTracking, clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
   );
 
-  const handleRematch = useCallback(() => {
+    const handleRematch = useCallback(() => {
     if (!matchConfig || matchConfig.kind === 'online') return;
+    void stopRecordingSafely(false);
     if (matchConfig.kind === 'chess') {
       startChessMatch(matchConfig.vsAi, customSetupRef.current);
     } else {
       startBossMatch(matchConfig.bossId);
     }
-  }, [matchConfig, startBossMatch, startChessMatch]);
+  }, [matchConfig, startBossMatch, startChessMatch, stopRecordingSafely]);
 
   const handleBackToMenu = useCallback(() => {
     soundEngine.play('uiClick');
+    void stopRecordingSafely(true);
     destroyOnlineSession(true);
     stripRoomQueryParam();
     clearTransientVisuals();
@@ -1059,7 +1161,7 @@ export const App: React.FC = () => {
     setSelectedPieceId(null);
     setActiveAbilityId(null);
     setAiThinking(false);
-  }, [clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]);
+  }, [clearTransientVisuals, destroyOnlineSession, stopRecordingSafely, stripRoomQueryParam]);
 
   // Dynamic music mood & boss intensity sync (menu / chess / boss + Phase 2 adrenaline boost)
   useEffect(() => {
@@ -1139,7 +1241,7 @@ export const App: React.FC = () => {
       return ALL_EIGHT_DIRS.map((d) => ({
         row: corpse.pos.row + d.row,
         col: corpse.pos.col + d.col,
-      })).filter((p) => inBounds(p, size));
+      })).filter((p) => inBounds(p, size) && isCellFree(gameState, p));
     }
     if (!activeAbilityId || !selectedPiece) return [];
     if (abilityFirstTarget && activeAbilityInfo.twoStepTarget) {
@@ -1399,6 +1501,7 @@ export const App: React.FC = () => {
           onStartBoss={startBossMatch}
           onOpenStats={handleOpenStats}
           onOpenHowToPlay={() => setHowToPlayOpen(true)}
+          onOpenBugReport={() => setBugReportOpen(true)}
         />
         {lobbyOpen && (
           <OnlineLobbyModal
@@ -1415,6 +1518,12 @@ export const App: React.FC = () => {
         )}
         <StatsModal open={statsOpen} onClose={handleCloseStats} />
         <HowToPlayModal open={howToPlayOpen} onClose={() => setHowToPlayOpen(false)} />
+        <BugReportModal
+          open={bugReportOpen}
+          gameState={null}
+          recordedClip={recordedClip}
+          onClose={() => setBugReportOpen(false)}
+        />
         <BoardConstructorModal
           open={constructorOpen}
           initialModifiers={modifiers}
@@ -1529,7 +1638,38 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {/* Universal Match Video Recorder button (offscreen canvas + MediaRecorder — works on PC & Android APK!) */}
+          {recordingSupported && !gameState.winner && (
+            <button
+              type="button"
+              data-testid="match-rec-btn"
+              aria-label={isRecording ? 'Остановить запись партии' : 'Записать видео партии'}
+              title={isRecording ? 'Остановить запись видео' : 'Записать видео партии (для сохранения или баг-репорта)'}
+              onClick={handleToggleRecording}
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-black transition sm:gap-1.5 sm:px-2.5 cursor-pointer ${
+                isRecording
+                  ? 'border-rose-500 bg-rose-600/25 text-rose-200 shadow-[0_0_12px_rgba(244,63,94,0.35)]'
+                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-rose-400/70 hover:text-rose-200'
+              }`}
+            >
+              {isRecording ? (
+                <>
+                  <Square className="h-3 w-3 shrink-0 fill-rose-400 text-rose-400 animate-pulse" />
+                  <span className="font-mono text-[10.5px]">
+                    {formatRecordingClock(recordingElapsedMs)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Circle className="h-3 w-3 shrink-0 fill-rose-500 text-rose-500" />
+                  <span className="hidden sm:inline">Запись</span>
+                  <span className="text-[10px] sm:hidden">REC</span>
+                </>
+              )}
+            </button>
+          )}
+
           {/* In online mode: hide local "Заново" and provide confirmed "Сдаться" instead */}
           {isOnlineMode ? (
             !gameState.winner &&
@@ -1604,6 +1744,7 @@ export const App: React.FC = () => {
             <ChessBoard
               state={gameState}
               selectedPiece={selectedPiece}
+              selectedCorpseId={selectedCorpseId}
               legalMoves={legalMoves}
               abilityMode={Boolean(activeAbilityId || selectedCorpseId)}
               abilityTargets={displayedAbilityTargets}
@@ -1637,11 +1778,14 @@ export const App: React.FC = () => {
             onCloseInspect={() => setInspectedEntity(null)}
           />
 
-          {/* Mobile Collapsible Bottom Sheet Triggers: Combat Log & Quick Guide (< lg) */}
+          {/* Mobile Collapsible Bottom Sheet Triggers: Combat Log, Guide & Bug Report (< lg) */}
           <MobileUtilityBar
             state={gameState}
             isTouch={isTouch}
             onlineInfo={onlineHudInfo}
+            hasRecordedClip={Boolean(recordedClip)}
+            onDownloadRecording={handleDownloadRecordedClip}
+            onOpenBugReport={() => setBugReportOpen(true)}
           />
 
           {/* Desktop Hover Tooltip Strip (>= lg) */}
@@ -1657,6 +1801,9 @@ export const App: React.FC = () => {
           activeAbilityId={activeAbilityId}
           aiThinking={aiThinking}
           onlineInfo={onlineHudInfo}
+          hasRecordedClip={Boolean(recordedClip)}
+          onDownloadRecording={handleDownloadRecordedClip}
+          onOpenBugReport={() => setBugReportOpen(true)}
           onSelectAbility={handleSelectAbility}
           onEndTurn={() => dispatchAction({ type: 'END_TURN' })}
         />
@@ -1717,12 +1864,24 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Victory / Defeat Overlay */}
+      {/* Victory / Defeat Overlay + Match Report */}
       <GameOverModal
         state={gameState}
         online={onlineRematchProps}
+        hasRecordedClip={Boolean(recordedClip)}
+        recordedClipSizeLabel={recordedClip ? formatBytes(recordedClip.sizeBytes) : null}
+        onDownloadRecording={handleDownloadRecordedClip}
+        onOpenBugReport={() => setBugReportOpen(true)}
         onRematch={handleRematch}
         onBackToMenu={handleBackToMenu}
+      />
+
+      {/* In-Match Bug Report Modal (can attach recorded match video + live turn log!) */}
+      <BugReportModal
+        open={bugReportOpen}
+        gameState={gameState}
+        recordedClip={recordedClip}
+        onClose={() => setBugReportOpen(false)}
       />
     </div>
   );

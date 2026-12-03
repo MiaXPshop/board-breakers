@@ -266,6 +266,8 @@ export interface NeutralEntity {
   turnsRemaining: number;
   hp: number;
   maxHp: number;
+  /** Prevents a newly spawned Corpse from acting & losing a turn on the exact turn it spawned */
+  justSpawned?: boolean;
 }
 
 export interface PendingRevive {
@@ -466,6 +468,23 @@ export interface BattleStats {
   enemiesDefeated: number;
 }
 
+export interface TeamMatchStats {
+  captures: number;
+  abilitiesUsed: number;
+  abilityCounts: Partial<Record<AbilityId, number>>;
+  livesLost: number;
+  furyTriggers: number;
+  kingSaves: number;
+}
+
+export interface MatchStats {
+  startedAt: number;
+  endedAt: number | null;
+  randomEventsTriggered: number;
+  eventCounts: Partial<Record<RandomEventId, number>>;
+  byTeam: Record<Team, TeamMatchStats>;
+}
+
 export type ExtraActionSource =
   | 'sandevistan'
   | 'event_double_turn'
@@ -497,6 +516,7 @@ export interface GameState {
   winReason: string | null;
   log: CombatLogEntry[];
   stats: BattleStats;
+  matchStats: MatchStats;
   rngSeed: number;
   rngState: number;
   nextIdCounter: number;

@@ -84,6 +84,10 @@ export function triggerRandomEventById(
 ): void {
   const boardSize = getBoardSize(state);
   state.lastEventId = eventId;
+  if (state.matchStats) {
+    state.matchStats.randomEventsTriggered += 1;
+    state.matchStats.eventCounts[eventId] = (state.matchStats.eventCounts[eventId] ?? 0) + 1;
+  }
 
   switch (eventId) {
     case 'mine': {

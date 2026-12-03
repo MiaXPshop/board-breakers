@@ -457,6 +457,9 @@ export function advanceWallOfFlesh(state: GameState, events: GameEvent[]): void 
   // Wall reaching bottom row (row 7 = 8th row from top) = Defeat!
   if (boss.pos.row >= BOARD_SIZE - 1 && !state.winner) {
     state.winner = 'boss';
+    if (state.matchStats && state.matchStats.endedAt === null) {
+      state.matchStats.endedAt = Date.now();
+    }
     state.winReason = 'Стена Плоти дошла до нижнего (8-го) ряда! Поле боя поглощено.';
     events.push(
       { type: 'sound', sfx: 'defeat' },

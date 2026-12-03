@@ -1,9 +1,9 @@
-Board Breakers — Local Audio Asset Credits (Verified Remaster v2)
-=================================================================
-Total public/audio/ size: 39.84 MB (Music: 34.42 MB lazy-loaded per track, SFX: 5.42 MB)
+Board Breakers — Local Audio Asset Credits (Verified Remaster v2.1 — 18 Tracks)
+=============================================================================
+Total public/audio/ size: 60.50 MB (Music: 55.08 MB lazy-loaded per track, SFX: 5.42 MB)
 
 -----------------------------------------------------------------
-1. MUSIC TRACKS (public/audio/music/ — 9 tracks, CC0 / CC-BY)
+1. MUSIC TRACKS (public/audio/music/ — 18 tracks: 6 per mood, CC0 / CC-BY)
 -----------------------------------------------------------------
 
 [Menu — Nocturnal Synthwave / Dark Cyberpunk]
@@ -22,37 +22,82 @@ Total public/audio/ size: 39.84 MB (Music: 34.42 MB lazy-loaded per track, SFX: 
    Specs: 2.74 MB | 256.0 kbps | 44.1 kHz Stereo | 89.6s
    Source: https://opengameart.org/content/set-fire-to-reality-darkelectronic
 
+4. menu_4.mp3 — "Sector" by SRG774
+   License: CC0 1.0 Public Domain
+   Specs: 1.09 MB | 160.1 kbps | 44.1 kHz Stereo | 56.9s
+   Source: https://opengameart.org/content/dark-sci-fi-audio-pack
+
+5. menu_5.mp3 — "Cyber March" by iamoneabe
+   License: CC0 1.0 Public Domain
+   Specs: 4.65 MB | 160.0 kbps | 44.1 kHz Stereo | 243.6s
+   Source: https://opengameart.org/content/cyber-march
+
+6. menu_6.mp3 — "Dark Things" by iamoneabe
+   License: CC0 1.0 Public Domain
+   Specs: 0.61 MB | 160.2 kbps | 44.1 kHz Stereo | 32.0s (loop)
+   Source: https://opengameart.org/content/dark-things-loop
+
 [Chess — Driving Darksynth / Neon Electro]
-4. chess_1.mp3 — "Brute Force (Loop)" by Vitalezzz
+7. chess_1.mp3 — "Brute Force (Loop)" by Vitalezzz
    License: CC0 1.0 Public Domain
    Specs: 5.66 MB | 320.0 kbps | 44.1 kHz Stereo | 148.4s (loop)
    Source: https://opengameart.org/content/brute-force
 
-5. chess_2.mp3 — "Cyber Power" by Bogart VGM
+8. chess_2.mp3 — "Cyber Power" by Bogart VGM
    License: CC-BY 4.0 (https://www.facebook.com/BogartVGM/)
    Specs: 4.89 MB | 319.7 kbps | 44.1 kHz Stereo | 128.4s
    Source: https://opengameart.org/content/cyber-power
 
-6. chess_3.mp3 — "Cyberpunk Beauty" by Tarush Singhal
+9. chess_3.mp3 — "Cyberpunk Beauty" by Tarush Singhal
    License: CC0 1.0 Public Domain
    Specs: 2.14 MB | 192.0 kbps | 48.0 kHz Stereo | 93.7s (loop)
    Source: https://opengameart.org/content/cyberpunk-beauty
 
+10. chess_4.mp3 — "Virtual Rush (Loop)" by Vitalezzz
+    License: CC0 1.0 Public Domain
+    Specs: 3.07 MB | 160.0 kbps | 44.1 kHz Stereo | 161.1s (loop)
+    Source: https://opengameart.org/content/virtual-rush
+
+11. chess_5.mp3 — "Urban Battle (135 BPM)" by MintoDog
+    License: CC0 1.0 Public Domain
+    Specs: 1.49 MB | 160.1 kbps | 44.1 kHz Stereo | 78.3s (loop)
+    Source: https://opengameart.org/content/urban-battle
+
+12. chess_6.mp3 — "Trance Battle (140 BPM)" by MintoDog
+    License: CC0 1.0 Public Domain
+    Specs: 3.14 MB | 160.0 kbps | 44.1 kHz Stereo | 164.6s (loop)
+    Source: https://opengameart.org/content/trance-battle
+
 [Boss Raid — High-Tempo Darksynth / Cyber-Metal / Industrial]
-7. boss_1.mp3 — "Trance Boss Battle (150 BPM)" by MintoDog
-   License: CC0 1.0 Public Domain
-   Specs: 3.91 MB | 320.0 kbps | 44.1 kHz Stereo | 102.5s (loop)
-   Source: https://opengameart.org/content/trance-boss-battle
+13. boss_1.mp3 — "Trance Boss Battle (150 BPM)" by MintoDog
+    License: CC0 1.0 Public Domain
+    Specs: 3.91 MB | 320.0 kbps | 44.1 kHz Stereo | 102.5s (loop)
+    Source: https://opengameart.org/content/trance-boss-battle
 
-8. boss_2.mp3 — "Heat Boss Battle (165 BPM)" by MintoDog
-   License: CC0 1.0 Public Domain
-   Specs: 3.78 MB | 320.0 kbps | 44.1 kHz Stereo | 99.0s (loop)
-   Source: https://opengameart.org/content/heat-boss-battle
+14. boss_2.mp3 — "Heat Boss Battle (165 BPM)" by MintoDog
+    License: CC0 1.0 Public Domain
+    Specs: 3.78 MB | 320.0 kbps | 44.1 kHz Stereo | 99.0s (loop)
+    Source: https://opengameart.org/content/heat-boss-battle
 
-9. boss_3.mp3 — "Problems, F@ck off!" (displayed as "Industrial Overdrive") by Alexandr Zhelanov
-   License: CC-BY 3.0 (https://soundcloud.com/alexandr-zhelanov)
-   Specs: 3.86 MB | 319.7 kbps | 44.1 kHz Stereo | 101.4s
-   Source: https://opengameart.org/content/problems-fck-off
+15. boss_3.mp3 — "Problems, F@ck off!" (displayed as "Industrial Overdrive") by Alexandr Zhelanov
+    License: CC-BY 3.0 (https://soundcloud.com/alexandr-zhelanov)
+    Specs: 3.86 MB | 319.7 kbps | 44.1 kHz Stereo | 101.4s
+    Source: https://opengameart.org/content/problems-fck-off
+
+16. boss_4.mp3 — "Urban Boss Battle (135 BPM)" by MintoDog
+    License: CC0 1.0 Public Domain
+    Specs: 2.41 MB | 160.0 kbps | 44.1 kHz Stereo | 126.2s (loop)
+    Source: https://opengameart.org/content/urban-boss-battle
+
+17. boss_5.mp3 — "Heavy Boss Battle 1 (200 BPM)" by MintoDog
+    License: CC0 1.0 Public Domain
+    Specs: 2.06 MB | 160.0 kbps | 44.1 kHz Stereo | 108.0s (loop)
+    Source: https://opengameart.org/content/heavy-boss-battle-1
+
+18. boss_6.mp3 — "Hard Boss Battle 2 (210 BPM)" by MintoDog
+    License: CC0 1.0 Public Domain
+    Specs: 2.14 MB | 160.0 kbps | 44.1 kHz Stereo | 112.0s (loop)
+    Source: https://opengameart.org/content/hard-boss-battle-2
 
 -----------------------------------------------------------------
 2. CINEMATIC SFX (public/audio/sfx/ — 53 studio files: 17 x 3 + 2 v1 layers)

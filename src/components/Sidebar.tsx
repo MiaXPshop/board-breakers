@@ -19,11 +19,13 @@ import { PeerRole } from '../network/protocol';
 import { shareOrCopy } from '../platform/device';
 import {
   AlertTriangle,
+  Bug,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   Crown,
+  Download,
   HelpCircle,
   Loader2,
   Shield,
@@ -54,6 +56,9 @@ interface SidebarProps {
   activeAbilityId: AbilityId | null;
   aiThinking: boolean;
   onlineInfo?: OnlineHudInfo | null;
+  hasRecordedClip?: boolean;
+  onDownloadRecording?: () => void;
+  onOpenBugReport?: () => void;
   onSelectAbility: (abilityId: AbilityId) => void;
   onEndTurn: () => void;
 }
@@ -74,6 +79,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeAbilityId,
   aiThinking,
   onlineInfo = null,
+  hasRecordedClip = false,
+  onDownloadRecording,
+  onOpenBugReport,
   onSelectAbility,
   onEndTurn,
 }) => {
@@ -678,6 +686,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
       </div>
+
+      {/* Bug Report & Recording Download Strip */}
+      {(onOpenBugReport || hasRecordedClip) && (
+        <div className="flex items-center gap-2">
+          {hasRecordedClip && onDownloadRecording && (
+            <button
+              type="button"
+              data-testid="sidebar-download-rec-btn"
+              onClick={onDownloadRecording}
+              className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 transition hover:border-emerald-400 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Скачать видео
+            </button>
+          )}
+          {onOpenBugReport && (
+            <button
+              type="button"
+              data-testid="sidebar-bug-report-btn"
+              onClick={onOpenBugReport}
+              className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-950/25 px-2.5 py-1.5 text-[11px] font-bold text-rose-200 transition hover:border-rose-400 cursor-pointer"
+            >
+              <Bug className="h-3.5 w-3.5" />
+              Сообщить о баге
+            </button>
+          )}
+        </div>
+      )}
     </aside>
   );
 };
