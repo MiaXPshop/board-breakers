@@ -87,7 +87,7 @@ import {
   downloadRecordedClip,
   formatBytes,
   formatRecordingClock,
-  isCanvasRecordingSupported,
+  isRecordingSupported,
 } from './platform/matchRecorder';
 import { playerStats } from './stats/playerStats';
 import {
@@ -104,7 +104,7 @@ import {
 type ActiveMatchConfig =
   | { kind: 'chess'; vsAi: boolean }
   | { kind: 'online' }
-  | { kind: 'boss'; bossId: BossId };
+  | { kind: 'boss'; bossId: BossId; faction: FactionId };
 
 const ACTION_PENDING_TIMEOUT_MS = 4500;
 
@@ -124,9 +124,10 @@ export const App: React.FC = () => {
   const [recordingElapsedMs, setRecordingElapsedMs] = useState(0);
   const [recordedClip, setRecordedClip] = useState<RecordedMatchClip | null>(null);
   const recorderRef = useRef<MatchCanvasRecorder | null>(null);
-  const recordingSupported = useMemo(() => isCanvasRecordingSupported(), []);
+  const recordingSupported = useMemo(() => isRecordingSupported(), []);
   const [whiteFaction, setWhiteFaction] = useState<FactionId>('crossover');
   const [blackFaction, setBlackFaction] = useState<FactionId>('crossover');
+  const [bossFaction, setBossFaction] = useState<FactionId>('crossover');
   const [modifiers, setModifiers] = useState<MatchModifiers>({ ...DEFAULT_MATCH_MODIFIERS });
   const [abilityFirstTarget, setAbilityFirstTarget] = useState<Pos | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<{ pieceId: string; to: Pos } | null>(null);
@@ -397,18 +398,21 @@ export const App: React.FC = () => {
       recorderRef.current = new MatchCanvasRecorder();
     }
     const flipped = gameState.mode === 'chess_online' && onlineRole === 'guest' && localOnlineTeam === 'black';
-    const started = recorderRef.current.start(gameState, flipped, (clip) => {
-      setIsRecording(false);
-      setRecordingElapsedMs(0);
-      if (clip) setRecordedClip(clip);
-    });
-    if (started) {
-      setRecordedClip(null);
-      setRecordingElapsedMs(0);
-      setIsRecording(true);
-    } else {
-      showNotice('Видеозапись не поддерживается этим браузером.');
-    }
+    void recorderRef.current
+      .start(gameState, flipped, (clip) => {
+        setIsRecording(false);
+        setRecordingElapsedMs(0);
+        if (clip) setRecordedClip(clip);
+      })
+      .then((started) => {
+        if (started) {
+          setRecordedClip(null);
+          setRecordingElapsedMs(0);
+          setIsRecording(true);
+        } else {
+          showNotice('Видеозапись не поддерживается этим браузером.');
+        }
+      });
   }, [gameState, isRecording, localOnlineTeam, onlineRole, showNotice, stopRecordingSafely]);
 
   const handleDownloadRecordedClip = useCallback(() => {
@@ -459,7 +463,8 @@ export const App: React.FC = () => {
             ev.sfx === 'victory' ||
             ev.sfx === 'defeat' ||
             ev.sfx === 'bossRoar' ||
-            ev.sfx === 'revive'
+            ev.sfx === 'revive' ||
+            ev.sfx === 'explosion'
           ) {
             queueHaptic('heavy');
           } else if (
@@ -469,10 +474,19 @@ export const App: React.FC = () => {
             ev.sfx === 'obsidian' ||
             ev.sfx === 'shadowStep' ||
             ev.sfx === 'silentSlash' ||
-            ev.sfx === 'bossLaser'
+            ev.sfx === 'bossLaser' ||
+            ev.sfx === 'iceFreeze' ||
+            ev.sfx === 'sniperShot' ||
+            ev.sfx === 'minigun' ||
+            ev.sfx === 'lightning' ||
+            ev.sfx === 'webSnap' ||
+            ev.sfx === 'disguise' ||
+            ev.sfx === 'hypnosis' ||
+            ev.sfx === 'waterWind' ||
+            ev.sfx === 'buffFestive'
           ) {
             queueHaptic('ability');
-          } else if (ev.sfx === 'capture' || ev.sfx === 'bossHit') {
+          } else if (ev.sfx === 'capture' || ev.sfx === 'bossHit' || ev.sfx === 'corpseBite') {
             queueHaptic('hit');
           }
           break;
@@ -543,7 +557,13 @@ export const App: React.FC = () => {
               width: ev.width,
             },
           ]);
-          if (ev.kind === 'gaster' || ev.kind === 'eye_dash' || ev.kind === 'laser') {
+          if (
+            ev.kind === 'gaster' ||
+            ev.kind === 'eye_dash' ||
+            ev.kind === 'laser' ||
+            ev.kind === 'minigun_burst' ||
+            ev.kind === 'chain_lightning'
+          ) {
             setBoardShake(true);
             window.setTimeout(() => setBoardShake(false), 340);
           }
@@ -554,10 +574,10 @@ export const App: React.FC = () => {
         }
 
         case 'vfx_burst': {
-          queueHaptic(ev.kind === 'phase2' ? 'heavy' : 'ability');
+          queueHaptic(ev.kind === 'phase2' || ev.kind === 'explosion' ? 'heavy' : 'ability');
           const id = nextVfxId();
           setBursts((prev) => [...prev, { id, kind: ev.kind, pos: ev.pos }]);
-          if (ev.kind === 'phase2') {
+          if (ev.kind === 'phase2' || ev.kind === 'explosion') {
             setBoardShake(true);
             window.setTimeout(() => setBoardShake(false), 400);
           }
@@ -1118,32 +1138,34 @@ export const App: React.FC = () => {
   );
 
   const startBossMatch = useCallback(
-    (bossId: BossId) => {
+    (bossId: BossId, factionOverride?: FactionId) => {
+      const faction = factionOverride ?? bossFaction;
       soundEngine.play('uiClick');
       hapticFeedback('tap');
       destroyOnlineSession(true);
       stripRoomQueryParam();
       clearTransientVisuals();
       setStatsOpen(false);
+      setSelectedCorpseId(null);
       beginNewMatchTracking();
-      const fresh = createBossGame(bossId);
+      const fresh = createBossGame(bossId, undefined, faction);
       stateRef.current = fresh;
-      setMatchConfig({ kind: 'boss', bossId });
+      setMatchConfig({ kind: 'boss', bossId, faction });
       setGameState(fresh);
       setSelectedPieceId(null);
       setActiveAbilityId(null);
       setAiThinking(false);
     },
-    [beginNewMatchTracking, clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
+    [beginNewMatchTracking, bossFaction, clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
   );
 
-    const handleRematch = useCallback(() => {
+  const handleRematch = useCallback(() => {
     if (!matchConfig || matchConfig.kind === 'online') return;
     void stopRecordingSafely(false);
     if (matchConfig.kind === 'chess') {
       startChessMatch(matchConfig.vsAi, customSetupRef.current);
     } else {
-      startBossMatch(matchConfig.bossId);
+      startBossMatch(matchConfig.bossId, matchConfig.faction);
     }
   }, [matchConfig, startBossMatch, startChessMatch, stopRecordingSafely]);
 
@@ -1231,17 +1253,32 @@ export const App: React.FC = () => {
     return getAbilityAvailability(gameState, selectedPiece, activeAbilityId);
   }, [gameState, selectedPiece, activeAbilityId, inputLocked]);
 
-  // Compute effective highlight targets (including 2nd-step targeting for Medic Swap / Phobos Hypnosis & Corpse Lure!)
+  const selectedCorpse = useMemo(() => {
+    if (!gameState || !selectedCorpseId) return null;
+    return (
+      (gameState.neutrals ?? []).find(
+        (n) => n.id === selectedCorpseId && n.kind === 'corpse'
+      ) ?? null
+    );
+  }, [gameState, selectedCorpseId]);
+
+  // Compute effective highlight targets (including 2nd-step targeting for Medic Swap / Phobos Hypnosis & 100%-controlled Corpse!)
   const displayedAbilityTargets = useMemo(() => {
     if (!gameState) return [] as Pos[];
-    if (selectedCorpseId) {
-      const corpse = (gameState.neutrals ?? []).find((n) => n.id === selectedCorpseId);
-      if (!corpse) return [];
+    if (selectedCorpse) {
       const size = getBoardSize(gameState);
       return ALL_EIGHT_DIRS.map((d) => ({
-        row: corpse.pos.row + d.row,
-        col: corpse.pos.col + d.col,
-      })).filter((p) => inBounds(p, size) && isCellFree(gameState, p));
+        row: selectedCorpse.pos.row + d.row,
+        col: selectedCorpse.pos.col + d.col,
+      })).filter((p) => {
+        if (!inBounds(p, size)) return false;
+        if (isCellFree(gameState, p)) return true;
+        const occ = getPieceAt(gameState, p);
+        if (occ && occ.team !== gameState.activeTeam) return true;
+        const obs = getObstacleAt(gameState, p);
+        if (obs && obs.kind === 'turret' && obs.owner !== gameState.activeTeam) return true;
+        return false;
+      });
     }
     if (!activeAbilityId || !selectedPiece) return [];
     if (abilityFirstTarget && activeAbilityInfo.twoStepTarget) {
@@ -1257,7 +1294,7 @@ export const App: React.FC = () => {
       }
     }
     return activeAbilityInfo.targets;
-  }, [gameState, selectedCorpseId, activeAbilityId, selectedPiece, abilityFirstTarget, activeAbilityInfo]);
+  }, [gameState, selectedCorpse, activeAbilityId, selectedPiece, abilityFirstTarget, activeAbilityInfo]);
 
   const handleSelectAbility = useCallback(
     (abilityId: AbilityId) => {
@@ -1299,11 +1336,13 @@ export const App: React.FC = () => {
   // Unified Back stack registrations (Escape now / Android hardware Back in Capacitor later)
   const closeConfirmResign = useCallback(() => setConfirmResign(false), []);
   const closeInspect = useCallback(() => setInspectedEntity(null), []);
+  const cancelCorpseSelection = useCallback(() => setSelectedCorpseId(null), []);
   const cancelAbilityTarget = useCallback(() => setActiveAbilityId(null), []);
   const clearPieceSelection = useCallback(() => setSelectedPieceId(null), []);
 
   useBackHandler(confirmResign, closeConfirmResign, 30);
   useBackHandler(inspectedEntity !== null, closeInspect, 25);
+  useBackHandler(selectedCorpseId !== null, cancelCorpseSelection, 22);
   useBackHandler(activeAbilityId !== null, cancelAbilityTarget, 20);
   useBackHandler(
     Boolean(selectedPieceId && gameState && !gameState.lockedPieceId),
@@ -1396,7 +1435,7 @@ export const App: React.FC = () => {
           }
         }
 
-        // 2.5 Click a Neutral Corpse to Lure it (50/50 PRNG)
+        // 2.5 Click a Neutral Corpse to command it (100% move to green cell or attack red enemy)
         const clickedNeutral = getNeutralAt(gameState, pos);
         if (clickedNeutral && clickedNeutral.kind === 'corpse' && !gameState.lockedPieceId) {
           soundEngine.play('uiClick');
@@ -1404,7 +1443,8 @@ export const App: React.FC = () => {
           setSelectedPieceId(null);
           setActiveAbilityId(null);
           setAbilityFirstTarget(null);
-          setSelectedCorpseId(clickedNeutral.id);
+          setInspectedEntity(null);
+          setSelectedCorpseId((prev) => (prev === clickedNeutral.id ? null : clickedNeutral.id));
           return;
         }
 
@@ -1491,9 +1531,11 @@ export const App: React.FC = () => {
         <MainMenu
           whiteFaction={whiteFaction}
           blackFaction={blackFaction}
+          bossFaction={bossFaction}
           modifiers={modifiers}
           onChangeWhiteFaction={setWhiteFaction}
           onChangeBlackFaction={setBlackFaction}
+          onChangeBossFaction={setBossFaction}
           onChangeModifiers={setModifiers}
           onStartChess={(vsAi) => startChessMatch(vsAi, null)}
           onOpenOnlineLobby={() => handleOpenOnlineLobby(false)}
@@ -1768,12 +1810,14 @@ export const App: React.FC = () => {
           <MobileBottomSlot
             state={gameState}
             selectedPiece={selectedPiece}
+            selectedCorpse={selectedCorpse}
             inspectedEntity={inspectedEntity}
             activeAbilityId={activeAbilityId}
             aiThinking={aiThinking}
             isTouch={isTouch}
             onlineInfo={onlineHudInfo}
             onSelectAbility={handleSelectAbility}
+            onCancelCorpse={cancelCorpseSelection}
             onEndTurn={() => dispatchAction({ type: 'END_TURN' })}
             onCloseInspect={() => setInspectedEntity(null)}
           />
@@ -1798,6 +1842,7 @@ export const App: React.FC = () => {
         <Sidebar
           state={gameState}
           selectedPiece={selectedPiece}
+          selectedCorpse={selectedCorpse}
           activeAbilityId={activeAbilityId}
           aiThinking={aiThinking}
           onlineInfo={onlineHudInfo}
@@ -1805,6 +1850,7 @@ export const App: React.FC = () => {
           onDownloadRecording={handleDownloadRecordedClip}
           onOpenBugReport={() => setBugReportOpen(true)}
           onSelectAbility={handleSelectAbility}
+          onCancelCorpse={cancelCorpseSelection}
           onEndTurn={() => dispatchAction({ type: 'END_TURN' })}
         />
       </main>

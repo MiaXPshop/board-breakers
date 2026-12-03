@@ -29,9 +29,11 @@ import { CharacterIcon } from './svg/CharacterIcons';
 interface MainMenuProps {
   whiteFaction: FactionId;
   blackFaction: FactionId;
+  bossFaction: FactionId;
   modifiers: MatchModifiers;
   onChangeWhiteFaction: (faction: FactionId) => void;
   onChangeBlackFaction: (faction: FactionId) => void;
+  onChangeBossFaction: (faction: FactionId) => void;
   onChangeModifiers: React.Dispatch<React.SetStateAction<MatchModifiers>>;
   onStartChess: (vsAi: boolean) => void;
   onOpenOnlineLobby: () => void;
@@ -47,9 +49,11 @@ const BOSS_ORDER: BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'];
 export const MainMenu: React.FC<MainMenuProps> = ({
   whiteFaction,
   blackFaction,
+  bossFaction,
   modifiers,
   onChangeWhiteFaction,
   onChangeBlackFaction,
+  onChangeBossFaction,
   onChangeModifiers,
   onStartChess,
   onOpenOnlineLobby,
@@ -60,6 +64,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenBugReport,
 }) => {
   const [rosterFaction, setRosterFaction] = useState<FactionId>('crossover');
+  const bossKingName = UNIT_CATALOG[FACTION_CATALOG[bossFaction].baseUnits.king].name;
   const rosterMeta = FACTION_CATALOG[rosterFaction];
   const baseRosterUnits: UnitId[] = rosterMeta.rosterOrder;
   const extraSpecialUnits: UnitId[] = rosterMeta.specialUnits.filter(
@@ -390,7 +395,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-400">
-                  <Wifi className="h-3.5 w-3.5" /> WebRTC P2P v2
+                  <Wifi className="h-3.5 w-3.5" /> WebRTC P2P v3
                 </span>
                 <h3 className="mt-2 text-lg font-black text-bb-text group-hover:text-bb-accent">
                   Онлайн по коду
@@ -442,7 +447,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </div>
       </section>
 
-      {/* Mode 2: Boss Raid (100% preserved) */}
+      {/* Mode 2: Boss Raid (Crossover preserved + balanced TF2 & Madness squads!) */}
       <section className="mt-8">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -452,9 +457,50 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </h2>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-0.5 text-[11px] font-bold text-amber-200">
-            <ShieldAlert className="h-3.5 w-3.5" />
-            Отряд из 7 героев • 2 ОД за раунд • Защищай Короля!
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+            <span>Отряд 7 героев • 2 ОД • Король: {bossKingName}</span>
           </span>
+        </div>
+
+        {/* Compact Boss Raid Faction Selector (fits 360px with 0 overflow) */}
+        <div
+          data-testid="boss-faction-selector"
+          className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-bb-border bg-bb-card p-2.5 sm:px-3.5"
+        >
+          <div className="min-w-0">
+            <div className="text-[10.5px] font-black uppercase tracking-wider text-bb-muted">
+              Фракция отряда для Босс-рейда
+            </div>
+            <div className="text-[11px] text-bb-muted">
+              <strong className="text-bb-text">{FACTION_CATALOG[bossFaction].name}</strong> —{' '}
+              {bossFaction === 'crossover'
+                ? 'классический баланс Кроссовера'
+                : bossFaction === 'tf2'
+                  ? 'турель, Убер-хил/урон, Миниган и Подрыв'
+                  : 'броня Танка, C4, Гарпун и воскрешение Джебуса'}
+            </div>
+          </div>
+
+          <div className="grid w-full grid-cols-3 gap-1 rounded-xl border border-bb-border bg-bb-inset p-1 sm:w-auto sm:min-w-[280px]">
+            {FACTION_ORDER.map((fid) => (
+              <button
+                key={`boss-${fid}`}
+                type="button"
+                data-testid={`boss-faction-${fid}`}
+                onClick={() => {
+                  hapticFeedback('tap');
+                  onChangeBossFaction(fid);
+                }}
+                className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-black transition cursor-pointer ${
+                  bossFaction === fid
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : 'text-bb-muted hover:text-bb-text'
+                }`}
+              >
+                {FACTION_CATALOG[fid].shortName}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">

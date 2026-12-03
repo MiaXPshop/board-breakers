@@ -5,7 +5,7 @@ import { applyGameAction, hasAnyLegalAction } from '../engine/gameReducer';
 import { AbilityId, GameAction, GameEvent, GameState, Pos, Team, UnitId } from '../engine/types';
 
 export const ROOM_PREFIX = 'bb-';
-export const PROTOCOL_VERSION = 2 as const;
+export const PROTOCOL_VERSION = 3 as const;
 export const PUBLIC_GAME_URL = 'https://miaxpshop.github.io/board-breakers/';
 const ROOM_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -318,6 +318,23 @@ function isValidMatchStats(val: unknown): boolean {
   );
 }
 
+function isValidNeutralEntity(val: unknown): boolean {
+  if (!isRecord(val)) return false;
+  if (typeof val.id !== 'string' || val.id.length === 0) return false;
+  if (val.kind !== 'corpse' && val.kind !== 'chicken') return false;
+  if (!isValidPos(val.pos)) return false;
+  if (val.tamedThisTurn !== undefined && typeof val.tamedThisTurn !== 'boolean') return false;
+  if (val.justSpawned !== undefined && typeof val.justSpawned !== 'boolean') return false;
+  if (
+    val.tamedByTeam !== undefined &&
+    val.tamedByTeam !== null &&
+    !isValidTeam(val.tamedByTeam)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function isValidGameStateShape(val: unknown): val is GameState {
   if (!isRecord(val)) return false;
   return (
@@ -332,6 +349,7 @@ function isValidGameStateShape(val: unknown): val is GameState {
     Array.isArray(val.pieces) &&
     val.pieces.every(isValidPieceExtraFields) &&
     Array.isArray(val.obstacles) &&
+    (val.neutrals === undefined || (Array.isArray(val.neutrals) && val.neutrals.every(isValidNeutralEntity))) &&
     Array.isArray(val.log) &&
     isRecord(val.stats) &&
     isValidMatchStats(val.matchStats) &&

@@ -1,6 +1,6 @@
-Board Breakers — Local Audio Asset Credits (Verified Remaster v2.1 — 18 Tracks)
+Board Breakers — Local Audio Asset Credits (Verified Remaster v2.2 — 18 Tracks + 86 SFX)
 =============================================================================
-Total public/audio/ size: 60.50 MB (Music: 55.08 MB lazy-loaded per track, SFX: 5.42 MB)
+Total public/audio/ size: ~61.2 MB (Music: 55.08 MB lazy-loaded per track, SFX: ~6.11 MB)
 
 -----------------------------------------------------------------
 1. MUSIC TRACKS (public/audio/music/ — 18 tracks: 6 per mood, CC0 / CC-BY)
@@ -22,15 +22,15 @@ Total public/audio/ size: 60.50 MB (Music: 55.08 MB lazy-loaded per track, SFX: 
    Specs: 2.74 MB | 256.0 kbps | 44.1 kHz Stereo | 89.6s
    Source: https://opengameart.org/content/set-fire-to-reality-darkelectronic
 
-4. menu_4.mp3 — "Sector" by SRG774
+4. menu_4.mp3 — "Trace Agent (Loop)" by Vitalezzz
    License: CC0 1.0 Public Domain
-   Specs: 1.09 MB | 160.1 kbps | 44.1 kHz Stereo | 56.9s
-   Source: https://opengameart.org/content/dark-sci-fi-audio-pack
+   Specs: 2.98 MB | 160.0 kbps | 44.1 kHz Stereo | 156.1s (loop)
+   Source: https://opengameart.org/content/trace-agent
 
-5. menu_5.mp3 — "Cyber March" by iamoneabe
-   License: CC0 1.0 Public Domain
-   Specs: 4.65 MB | 160.0 kbps | 44.1 kHz Stereo | 243.6s
-   Source: https://opengameart.org/content/cyber-march
+5. menu_5.mp3 — "Maximum Overdrive" by Bogart VGM
+   License: CC-BY 3.0 (https://www.facebook.com/BogartVGM/)
+   Specs: 4.02 MB | 160.0 kbps | 44.1 kHz Stereo | 210.8s
+   Source: https://opengameart.org/content/maximum-overdrive
 
 6. menu_6.mp3 — "Dark Things" by iamoneabe
    License: CC0 1.0 Public Domain
@@ -193,10 +193,76 @@ License URL: https://mixkit.co/license/#sfxFree
 - uiClick_3.mp3      — Interface click (#1126)                       |  12.7 KB | 199.8 kbps | 44.1 kHz Stereo | 0.52s
 
 -----------------------------------------------------------------
+2B. EXPANDED v1.2.1 CC0 STUDIO SFX (33 files: 11 new SfxName x 3)
+-----------------------------------------------------------------
+License: CC0 1.0 Public Domain (OpenGameArt.org packs)
+Sources:
+- 150 Game Effect Sounds (CC0): https://opengameart.org/content/150-game-effect-sounds
+- 25 CC0 Bang / Gunshot SFX (CC0): https://opengameart.org/content/25-cc0-bang-firework-sfx
+- 80 CC0 Creature SFX (CC0): https://opengameart.org/content/80-cc0-creature-sfx
+- Sci-Fi SFX Pack (CC0): https://opengameart.org/content/50-cc0-sci-fi-sfx
+- Water / Splash / Slime SFX (CC0): https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+
+[iceFreeze — Superman Frost Breath & Freeze event]
+- iceFreeze_1.mp3    — Ice Spell Impact 1 (150 Game SFX, CC0)        |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+- iceFreeze_2.mp3    — Ice Spell Impact 2 (150 Game SFX, CC0)        |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+- iceFreeze_3.mp3    — Ice Spell Impact 3 (150 Game SFX, CC0)        |  31.5 KB | 129.9 kbps | 44.1 kHz Stereo | 1.99s
+
+[explosion — TNT, Demoman, C4, Kamikaze Mine, Event Mine & Fire]
+- explosion_1.mp3    — Explosion Crunch 000 (150 Game SFX, CC0)      |  13.1 KB | 132.6 kbps | 44.1 kHz Stereo | 0.81s
+- explosion_2.mp3    — Explosion Crunch 001 (150 Game SFX, CC0)      |  22.1 KB | 130.7 kbps | 44.1 kHz Stereo | 1.38s
+- explosion_3.mp3    — Blast Impact 01 (150 Game SFX, CC0)           |  10.7 KB | 133.7 kbps | 44.1 kHz Stereo | 0.65s
+
+[sniperShot — TF2 Sniper, A.T.P. Sniper & David Arm Cannon]
+- sniperShot_1.mp3   — Shot 01 (25 CC0 Bang SFX, CC0)                |   8.2 KB | 135.4 kbps | 44.1 kHz Stereo | 0.50s
+- sniperShot_2.mp3   — Shot 02 (25 CC0 Bang SFX, CC0)                |   7.0 KB | 136.8 kbps | 44.1 kHz Stereo | 0.42s
+- sniperShot_3.mp3   — Shot 03 (25 CC0 Bang SFX, CC0)                |   5.3 KB | 139.8 kbps | 44.1 kHz Stereo | 0.31s
+
+[minigun — TF2 Heavy Minigun & Engineer Turret Burst]
+- minigun_1.mp3      — HeavyShot 01 4-shot burst (150 Game SFX, CC0) |  11.9 KB | 133.0 kbps | 44.1 kHz Stereo | 0.73s
+- minigun_2.mp3      — HeavyShot 02 4-shot burst (150 Game SFX, CC0) |  11.9 KB | 133.0 kbps | 44.1 kHz Stereo | 0.73s
+- minigun_3.mp3      — HeavyShot 03 4-shot burst (150 Game SFX, CC0) |  11.9 KB | 133.0 kbps | 44.1 kHz Stereo | 0.73s
+
+[lightning — Madness Spark Chain Lightning]
+- lightning_1.mp3    — Lightning Spell Impact 1 (150 Game SFX, CC0)  |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+- lightning_2.mp3    — Lightning Spell Impact 2 (150 Game SFX, CC0)  |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+- lightning_3.mp3    — Lightning Spell Impact 3 (150 Game SFX, CC0)  |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+
+[webSnap — Madness Spider Web & Collapse]
+- webSnap_1.mp3      — Plant Spell Impact 1 (150 Game SFX, CC0)      |  26.2 KB | 130.2 kbps | 44.1 kHz Stereo | 1.65s
+- webSnap_2.mp3      — Plant Spell Impact 2 (150 Game SFX, CC0)      |  26.2 KB | 130.2 kbps | 44.1 kHz Stereo | 1.65s
+- webSnap_3.mp3      — Slime 01 sticky snap (Water/Slime SFX, CC0)   |   8.6 KB | 135.1 kbps | 44.1 kHz Stereo | 0.52s
+
+[disguise — Spy Disguise, Portal, Fog, Swap, Clown & Tricky Phase]
+- disguise_1.mp3     — Teleport 01 (Sci-Fi CC0 SFX, CC0)             |   8.2 KB | 135.4 kbps | 44.1 kHz Stereo | 0.50s
+- disguise_2.mp3     — Teleport 02 (Sci-Fi CC0 SFX, CC0)             |  28.2 KB | 130.1 kbps | 44.1 kHz Stereo | 1.78s
+- disguise_3.mp3     — Wind Spell Impact 1 (150 Game SFX, CC0)       |  29.0 KB | 130.0 kbps | 44.1 kHz Stereo | 1.83s
+
+[hypnosis — Phobos Hypnosis, Auditor Debt & Black Hole]
+- hypnosis_1.mp3     — Weird 01 (Sci-Fi CC0 SFX, CC0)                |  11.9 KB | 133.0 kbps | 44.1 kHz Stereo | 0.73s
+- hypnosis_2.mp3     — Weird 02 (Sci-Fi CC0 SFX, CC0)                |  17.2 KB | 131.4 kbps | 44.1 kHz Stereo | 1.07s
+- hypnosis_3.mp3     — EMP 01 (150 Game SFX, CC0)                    |  25.3 KB | 130.3 kbps | 44.1 kHz Stereo | 1.59s
+
+[waterWind — Flood, Whirlwind, Fire Teleport & Sticky Jump]
+- waterWind_1.mp3    — Water Spell Impact 1 (150 Game SFX, CC0)      |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+- waterWind_2.mp3    — Wind Spell Impact 2 (150 Game SFX, CC0)       |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+- waterWind_3.mp3    — Splash 01 (Water/Slime CC0 SFX, CC0)          |  22.5 KB | 130.6 kbps | 44.1 kHz Stereo | 1.41s
+
+[buffFestive — Medic Heal, Holiday, Gift & Double Turn]
+- buffFestive_1.mp3  — Healing Spell Impact 1 (150 Game SFX, CC0)    |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+- buffFestive_2.mp3  — Healing Spell Impact 2 (150 Game SFX, CC0)    |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+- buffFestive_3.mp3  — Healing Spell Impact 3 (150 Game SFX, CC0)    |  32.3 KB | 129.8 kbps | 44.1 kHz Stereo | 2.04s
+
+[corpseBite — Neutral Corpse Attack & Chickens]
+- corpseBite_1.mp3   — Eat 01 (80 CC0 Creature SFX, CC0)             |  10.2 KB | 133.9 kbps | 44.1 kHz Stereo | 0.63s
+- corpseBite_2.mp3   — Monster 01 (80 CC0 Creature SFX, CC0)         |  16.8 KB | 131.5 kbps | 44.1 kHz Stereo | 1.04s
+- corpseBite_3.mp3   — Grunt 01 (80 CC0 Creature SFX, CC0)           |  15.6 KB | 131.8 kbps | 44.1 kHz Stereo | 0.97s
+
+-----------------------------------------------------------------
 3. WEB AUDIO MASTERING BUS & CLASSIC PROFILE
 -----------------------------------------------------------------
-- 'classic' profile: Original synthesized retro SFX preserved intact in src/audio/classicSynth.ts.
-- 'epic' mastering bus: Pure local studio MP3 playback (51 variants + 2 v1 layers) with
+- 'classic' profile: Original synthesized retro SFX preserved intact (+11 new v1.2.1 synths) in src/audio/classicSynth.ts.
+- 'epic' mastering bus: Pure local studio MP3 playback (84 variants + 2 v1 layers = 86 files) with
   automatic leading-silence trim, 50ms overlapping voice-steal ducking, Low/High-Shelf EQ,
   Stereo Hall ConvolverNode, and DynamicsCompressor/Limiter in src/audio/soundEngine.ts.
 - Emergency offline fallback: Procedural EpicSynth / DarksynthSequencer (active only if HTTP fetch fails).

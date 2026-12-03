@@ -225,9 +225,12 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
                 гибели).
               </li>
               <li>
-                <strong className="text-bb-text">Нейтральный Труп:</strong> живёт 3 хода, бродит случайно
-                и атакует вплотную; клик по Трупу → клик по соседней клетке позволяет приманить его
-                (шанс 50/50 по общему PRNG).
+                <strong className="text-bb-text">Нейтральный Труп (100% управление):</strong>{' '}
+                живёт 3 хода. Клик/тап по Трупу открывает выбор приказа:{' '}
+                <span className="font-bold text-emerald-400">зелёная клетка</span> — 100% шаг,{' '}
+                <span className="font-bold text-rose-400">красная клетка</span> — 100% атака врага
+                или турели! Управляемый Труп безопасен для ваших фигур в этом раунде; если не
+                отдавать приказ, в конце раунда он бродит и атакует сам.
               </li>
             </ul>
           </div>
@@ -280,7 +283,9 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
 
             <p className="text-[11px] leading-snug text-bb-muted">
               Наглядная демонстрация: появление Трупа (3 хода) после взятия в режиме Маднесса →
-              выбор Трупа кликом/тапом → подсветка соседних клеток → приманка и результат.
+              выбор Трупа кликом/тапом → <span className="font-bold text-emerald-400">зелёные</span>{' '}
+              клетки (100% шаг) и <span className="font-bold text-rose-400">красные</span> (100%
+              натравить на врага) → гарантированное срабатывание!
             </p>
 
             <div className="overflow-hidden rounded-xl border border-bb-border bg-slate-950/90 p-1">
@@ -367,16 +372,21 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
             </div>
             <ul className="mt-1 space-y-1">
               <li>
-                У отряда из 7 героев Кроссовера <strong className="text-bb-text">2 ОД за раунд</strong>{' '}
-                (макс. 1 действие на героя, кроме Сандевистана Дэвида — 2-е действие бесплатно!).
+                Выберите фракцию отряда прямо перед боем:{' '}
+                <strong className="text-bb-text">Кроссовер</strong>,{' '}
+                <strong className="text-amber-300">Наёмники TF2</strong> или{' '}
+                <strong className="text-rose-300">Madness Combat</strong>! У отряда из 7 героев{' '}
+                <strong className="text-bb-text">2 ОД за раунд</strong> (макс. 1 действие на героя,
+                кроме Сандевистана Дэвида — 2-е действие бесплатно!).
               </li>
               <li>
                 При атаке босса герой наносит урон и <strong className="text-bb-text">отскакивает назад</strong>{' '}
-                на свою клетку. Все новые пассивки и 2-е активки героев работают и против боссов!
+                на свою клетку. Все активки, пассивки, турели Инженера (блок рывка Глаза!) и
+                воскрешение Джебуса работают против боссов!
               </li>
               <li>
-                <strong className="text-amber-300">Защищай Короля!</strong> Если погибает Майкл Майерс
-                (после траты «Неубиваемого») — немедленное поражение.
+                <strong className="text-amber-300">Защищай Короля!</strong> Если погибает ваш Король
+                (Майкл Майерс, Пулемётчик или Джебус) — немедленное поражение.
               </li>
             </ul>
           </div>
@@ -436,20 +446,20 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
           </div>
 
           <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/15 p-2.5">
-            <div className="text-xs font-black text-emerald-300">Онлайн P2P v2 (без сервера)</div>
+            <div className="text-xs font-black text-emerald-300">Онлайн P2P v3 (без сервера)</div>
             <ul className="mt-1 space-y-1">
               <li>
                 Хост создаёт комнату и отправляет другу 5-значный код или пригласительную ссылку{' '}
                 <code className="rounded bg-bb-card px-1 text-emerald-300">?room=КОД</code>.
               </li>
               <li>
-                <strong className="text-bb-text">Проверка версий:</strong> протокол v2 сверяет версии
+                <strong className="text-bb-text">Проверка версий:</strong> протокол v3 сверяет версии
                 обоих клиентов при подключении и защищает от рассинхрона со старыми сборками.
               </li>
               <li>
                 <strong className="text-bb-text">Общий PRNG:</strong> Хост передаёт единый{' '}
                 <code className="rounded bg-bb-card px-1 text-bb-text">rngSeed</code> — все 14 событий,
-                броски приманки Трупа и телепорты на обоих устройствах совпадают на 100%. Поддерживаются
+                действия дикого Трупа и телепорты на обоих устройствах совпадают на 100%. Поддерживаются
                 Конструктор и реванш со сменой цветов!
               </li>
             </ul>
@@ -502,7 +512,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
                 Как играть в Board Breakers
               </h2>
               <p className="text-[11px] text-bb-muted">
-                Полный справочник механик, фракций, 14 событий, боссов и P2P v2
+                Полный справочник механик, фракций, 14 событий, боссов и P2P v3
               </p>
             </div>
           </div>

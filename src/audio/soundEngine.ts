@@ -53,14 +53,14 @@ export const MUSIC_TRACK_CATALOG: Record<MusicMood, readonly MusicTrackMeta[]> =
     {
       index: 3,
       path: 'audio/music/menu_4.mp3',
-      title: 'Sector',
-      artist: 'SRG774',
+      title: 'Trace Agent',
+      artist: 'Vitalezzz',
     },
     {
       index: 4,
       path: 'audio/music/menu_5.mp3',
-      title: 'Cyber March',
-      artist: 'iamoneabe',
+      title: 'Maximum Overdrive',
+      artist: 'Bogart VGM',
     },
     {
       index: 5,
@@ -167,7 +167,7 @@ export const ALL_MUSIC_TRACK_PATHS: readonly string[] = [
   ...MUSIC_TRACK_CATALOG.boss.map((t) => t.path),
 ];
 
-/** 3 distinct studio-grade variants for every one of the 17 SfxName events (51 primary variants) */
+/** 3 distinct studio-grade variants for every one of the 28 SfxName events (84 primary variants + 2 v1 layers = 86 files) */
 export const SFX_VARIANT_PATHS: Record<SfxName, readonly [string, string, string]> = {
   sandevistan: [
     'audio/sfx/sandevistan_1.mp3',
@@ -198,6 +198,29 @@ export const SFX_VARIANT_PATHS: Record<SfxName, readonly [string, string, string
   victory: ['audio/sfx/victory_1.mp3', 'audio/sfx/victory_2.mp3', 'audio/sfx/victory_3.mp3'],
   defeat: ['audio/sfx/defeat_1.mp3', 'audio/sfx/defeat_2.mp3', 'audio/sfx/defeat_3.mp3'],
   uiClick: ['audio/sfx/uiClick_1.mp3', 'audio/sfx/uiClick_2.mp3', 'audio/sfx/uiClick_3.mp3'],
+  iceFreeze: ['audio/sfx/iceFreeze_1.mp3', 'audio/sfx/iceFreeze_2.mp3', 'audio/sfx/iceFreeze_3.mp3'],
+  explosion: ['audio/sfx/explosion_1.mp3', 'audio/sfx/explosion_2.mp3', 'audio/sfx/explosion_3.mp3'],
+  sniperShot: [
+    'audio/sfx/sniperShot_1.mp3',
+    'audio/sfx/sniperShot_2.mp3',
+    'audio/sfx/sniperShot_3.mp3',
+  ],
+  minigun: ['audio/sfx/minigun_1.mp3', 'audio/sfx/minigun_2.mp3', 'audio/sfx/minigun_3.mp3'],
+  lightning: ['audio/sfx/lightning_1.mp3', 'audio/sfx/lightning_2.mp3', 'audio/sfx/lightning_3.mp3'],
+  webSnap: ['audio/sfx/webSnap_1.mp3', 'audio/sfx/webSnap_2.mp3', 'audio/sfx/webSnap_3.mp3'],
+  disguise: ['audio/sfx/disguise_1.mp3', 'audio/sfx/disguise_2.mp3', 'audio/sfx/disguise_3.mp3'],
+  hypnosis: ['audio/sfx/hypnosis_1.mp3', 'audio/sfx/hypnosis_2.mp3', 'audio/sfx/hypnosis_3.mp3'],
+  waterWind: ['audio/sfx/waterWind_1.mp3', 'audio/sfx/waterWind_2.mp3', 'audio/sfx/waterWind_3.mp3'],
+  buffFestive: [
+    'audio/sfx/buffFestive_1.mp3',
+    'audio/sfx/buffFestive_2.mp3',
+    'audio/sfx/buffFestive_3.mp3',
+  ],
+  corpseBite: [
+    'audio/sfx/corpseBite_1.mp3',
+    'audio/sfx/corpseBite_2.mp3',
+    'audio/sfx/corpseBite_3.mp3',
+  ],
 };
 
 /** Optional secondary studio MP3 layer per variant (preserved for Variant 1 of harpoon & bossRoar) */
@@ -227,6 +250,17 @@ export const SFX_SAMPLE_PATHS: Record<SfxName, string> = {
   victory: SFX_VARIANT_PATHS.victory[0],
   defeat: SFX_VARIANT_PATHS.defeat[0],
   uiClick: SFX_VARIANT_PATHS.uiClick[0],
+  iceFreeze: SFX_VARIANT_PATHS.iceFreeze[0],
+  explosion: SFX_VARIANT_PATHS.explosion[0],
+  sniperShot: SFX_VARIANT_PATHS.sniperShot[0],
+  minigun: SFX_VARIANT_PATHS.minigun[0],
+  lightning: SFX_VARIANT_PATHS.lightning[0],
+  webSnap: SFX_VARIANT_PATHS.webSnap[0],
+  disguise: SFX_VARIANT_PATHS.disguise[0],
+  hypnosis: SFX_VARIANT_PATHS.hypnosis[0],
+  waterWind: SFX_VARIANT_PATHS.waterWind[0],
+  buffFestive: SFX_VARIANT_PATHS.buffFestive[0],
+  corpseBite: SFX_VARIANT_PATHS.corpseBite[0],
 };
 
 export const ALL_SFX_ASSET_PATHS: readonly string[] = [
@@ -411,6 +445,100 @@ const SFX_MIX_PROFILES: Record<SfxName, SfxMixProfile> = {
     maxDurationSec: 5.2,
     fadeOutSec: 0.55,
     silenceThreshold: 0.006,
+  },
+  iceFreeze: {
+    gain: 0.94,
+    reverbSend: 0.24,
+    lowBoostDb: 1.0,
+    highBoostDb: 2.5,
+    maxDurationSec: 2.0,
+    fadeOutSec: 0.28,
+    silenceThreshold: 0.01,
+  },
+  explosion: {
+    gain: 1.06,
+    reverbSend: 0.22,
+    lowBoostDb: 4.0,
+    maxDurationSec: 2.2,
+    fadeOutSec: 0.32,
+    silenceThreshold: 0.014,
+  },
+  sniperShot: {
+    gain: 1.0,
+    reverbSend: 0.16,
+    lowBoostDb: 2.0,
+    highBoostDb: 2.0,
+    maxDurationSec: 1.5,
+    fadeOutSec: 0.18,
+    silenceThreshold: 0.014,
+  },
+  minigun: {
+    gain: 1.0,
+    reverbSend: 0.14,
+    lowBoostDb: 3.0,
+    highBoostDb: 1.5,
+    maxDurationSec: 1.3,
+    fadeOutSec: 0.16,
+    silenceThreshold: 0.014,
+  },
+  lightning: {
+    gain: 0.98,
+    reverbSend: 0.24,
+    lowBoostDb: 2.0,
+    highBoostDb: 2.4,
+    maxDurationSec: 2.0,
+    fadeOutSec: 0.28,
+    silenceThreshold: 0.012,
+  },
+  webSnap: {
+    gain: 0.92,
+    reverbSend: 0.14,
+    lowBoostDb: 1.0,
+    highBoostDb: 1.8,
+    maxDurationSec: 1.6,
+    fadeOutSec: 0.2,
+    silenceThreshold: 0.012,
+  },
+  disguise: {
+    gain: 0.9,
+    reverbSend: 0.26,
+    lowBoostDb: 1.5,
+    maxDurationSec: 1.8,
+    fadeOutSec: 0.26,
+    silenceThreshold: 0.01,
+  },
+  hypnosis: {
+    gain: 0.92,
+    reverbSend: 0.3,
+    lowBoostDb: 2.0,
+    maxDurationSec: 2.0,
+    fadeOutSec: 0.32,
+    silenceThreshold: 0.01,
+  },
+  waterWind: {
+    gain: 0.94,
+    reverbSend: 0.24,
+    lowBoostDb: 2.2,
+    maxDurationSec: 2.0,
+    fadeOutSec: 0.3,
+    silenceThreshold: 0.01,
+  },
+  buffFestive: {
+    gain: 0.94,
+    reverbSend: 0.28,
+    lowBoostDb: 1.0,
+    highBoostDb: 2.0,
+    maxDurationSec: 2.0,
+    fadeOutSec: 0.32,
+    silenceThreshold: 0.008,
+  },
+  corpseBite: {
+    gain: 0.96,
+    reverbSend: 0.16,
+    lowBoostDb: 2.5,
+    maxDurationSec: 1.6,
+    fadeOutSec: 0.2,
+    silenceThreshold: 0.012,
   },
 };
 

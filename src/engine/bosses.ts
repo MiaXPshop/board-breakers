@@ -20,12 +20,14 @@ import {
 } from './board';
 import { CHARACTER_CATALOG } from './characters';
 import { damageHeroInRaid, findSansTeleportCell, isImmuneToKnockback } from './combat';
-import { BossId, BossState, GameEvent, GameState, Piece, PieceType, Pos, TelegraphZone } from './types';
+import { FACTION_CATALOG, UNIT_CATALOG } from './factions';
+import { BossId, BossState, FactionId, GameEvent, GameState, Piece, PieceType, Pos, TelegraphZone } from './types';
 
 /**
- * Creates the 7-hero player squad positioned on rows 6 and 7.
+ * Creates the 7-hero player squad positioned on rows 6 and 7 for the chosen faction.
+ * Crossover stats & IDs are preserved 100% identically for existing balance simulations.
  */
-export function createBossRaidSquad(): Piece[] {
+export function createBossRaidSquad(faction: FactionId = 'crossover'): Piece[] {
   const layout: Array<{ id: string; type: PieceType; row: number; col: number }> = [
     { id: 'hero-rook', type: 'rook', row: 7, col: 1 },
     { id: 'hero-knight', type: 'knight', row: 7, col: 2 },
@@ -36,16 +38,25 @@ export function createBossRaidSquad(): Piece[] {
     { id: 'hero-pawn-2', type: 'pawn', row: 6, col: 5 },
   ];
 
+  const baseUnits = FACTION_CATALOG[faction].baseUnits;
+
   return layout.map((slot) => {
-    const def = CHARACTER_CATALOG[slot.type];
+    const unitId = baseUnits[slot.type];
+    const unitDef = UNIT_CATALOG[unitId];
+    const fallbackDef = CHARACTER_CATALOG[slot.type];
+    const raidHp = faction === 'crossover' ? fallbackDef.raidHp : unitDef.raidHp;
+    const raidAttack = faction === 'crossover' ? fallbackDef.raidAttack : unitDef.raidAttack;
     return {
       id: slot.id,
       type: slot.type,
+      unitId,
+      faction,
       team: 'white',
       pos: { row: slot.row, col: slot.col },
-      hp: def.raidHp,
-      maxHp: def.raidHp,
-      attack: def.raidAttack,
+      facing: { row: -1, col: 0 },
+      hp: raidHp,
+      maxHp: raidHp,
+      attack: raidAttack,
       cooldowns: {},
       frozenTurns: 0,
       passiveUsed: false,
@@ -343,14 +354,21 @@ function resolveEyePhase2Dash(
       .filter((o): o is NonNullable<typeof o> => Boolean(o));
 
     if (blockingObs.length > 0) {
+      const hadTurret = blockingObs.some((o) => o.kind === 'turret');
       for (const obs of blockingObs) {
         state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
         events.push(
-          { type: 'vfx_burst', kind: 'obsidian', pos: { ...obs.pos } },
+          { type: 'vfx_burst', kind: obs.kind === 'turret' ? 'explosion' : 'obsidian', pos: { ...obs.pos } },
           { type: 'floating_text', pos: { ...obs.pos }, text: 'РЫВОК ОСТАНОВЛЕН!', color: 'violet' }
         );
       }
-      addLog(state, 'Блок обсидиана Стива остановил смертельный рывок Глаза Ктулху!', 'ability');
+      addLog(
+        state,
+        hadTurret
+          ? 'Турель Инженера остановила смертельный рывок Глаза Ктулху!'
+          : 'Блок обсидиана Стива остановил смертельный рывок Глаза Ктулху!',
+        'ability'
+      );
       stoppedByObsidian = true;
       break;
     }

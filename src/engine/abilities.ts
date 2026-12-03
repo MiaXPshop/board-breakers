@@ -510,9 +510,9 @@ export function executeAbilityOnState(
     state.stats.abilitiesUsed += 1;
 
     events.push(
-      { type: 'vfx_burst', kind: 'phase2', pos: { ...piece.pos } },
+      { type: 'vfx_burst', kind: 'explosion', pos: { ...piece.pos } },
       { type: 'floating_text', pos: { ...piece.pos }, text: 'ТНТ ВЗРЫВ!', color: 'red' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'explosion' }
     );
 
     let hitBossOnce = false;
@@ -562,9 +562,9 @@ export function executeAbilityOnState(
     case 'arm_cannon': {
       const beamKind =
         abilityDef.id === 'saber_throw'
-          ? 'silent_slash'
+          ? 'saber_throw'
           : abilityDef.id === 'arm_cannon'
-            ? 'wall_laser'
+            ? 'arm_cannon'
             : 'laser';
       const label =
         abilityDef.id === 'saber_throw'
@@ -581,7 +581,15 @@ export function executeAbilityOnState(
 
       events.push(
         { type: 'vfx_beam', kind: beamKind, from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: abilityDef.id === 'saber_throw' ? 'silentSlash' : 'laser' }
+        {
+          type: 'sound',
+          sfx:
+            abilityDef.id === 'saber_throw'
+              ? 'silentSlash'
+              : abilityDef.id === 'arm_cannon'
+                ? 'sniperShot'
+                : 'laser',
+        }
       );
 
       if (isBossMode) {
@@ -608,9 +616,9 @@ export function executeAbilityOnState(
 
     case 'frost_breath': {
       events.push(
-        { type: 'vfx_beam', kind: 'gaster', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'frost_cone', from: { ...piece.pos }, to: { ...targetPos } },
         { type: 'vfx_burst', kind: 'freeze', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'choke' }
+        { type: 'sound', sfx: 'iceFreeze' }
       );
 
       if (isBossMode) {
@@ -668,12 +676,12 @@ export function executeAbilityOnState(
       state.lastMove = { from, to: { ...targetPos }, kind: 'teleport', pieceId: piece.id };
 
       events.push(
-        { type: 'vfx_burst', kind: 'hit', pos: from },
-        { type: 'vfx_beam', kind: 'wall_laser', from, to: { ...targetPos } },
-        { type: 'vfx_burst', kind: 'revive', pos: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'hellfire', pos: from },
+        { type: 'vfx_beam', kind: 'fire_trail', from, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'hellfire', pos: { ...targetPos } },
         { type: 'move', pieceId: piece.id, from, to: { ...targetPos }, teleport: true },
         { type: 'floating_text', pos: { ...targetPos }, text: 'ОГНЕННЫЙ ТЕЛЕПОРТ!', color: 'amber' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'sound', sfx: 'waterWind' }
       );
       addLog(
         state,

@@ -102,7 +102,11 @@ export function triggerRandomEventById(
         turnsRemaining: 6,
         radius: 1,
       });
-      events.push({ type: 'floating_text', pos, text: 'МИНА!', color: 'red' });
+      events.push(
+        { type: 'vfx_burst', kind: 'obsidian', pos },
+        { type: 'floating_text', pos, text: 'МИНА!', color: 'red' },
+        { type: 'sound', sfx: 'obsidian' }
+      );
       addLog(state, `Событие «Мина»: на ${formatCoord(pos, boardSize)} появилась мина!`, 'warning');
       break;
     }
@@ -119,10 +123,11 @@ export function triggerRandomEventById(
         { id: nextUid(state, 'portal'), kind: 'portal', pos: posB, owner: 'neutral', turnsRemaining: 5, pairId }
       );
       events.push(
-        { type: 'vfx_burst', kind: 'shadow_step', pos: posA },
-        { type: 'vfx_burst', kind: 'shadow_step', pos: posB },
+        { type: 'vfx_burst', kind: 'portal_warp', pos: posA },
+        { type: 'vfx_burst', kind: 'portal_warp', pos: posB },
         { type: 'floating_text', pos: posA, text: 'ПОРТАЛ A', color: 'violet' },
-        { type: 'floating_text', pos: posB, text: 'ПОРТАЛ B', color: 'violet' }
+        { type: 'floating_text', pos: posB, text: 'ПОРТАЛ B', color: 'violet' },
+        { type: 'sound', sfx: 'disguise' }
       );
       addLog(
         state,
@@ -148,9 +153,9 @@ export function triggerRandomEventById(
         }
       }
       events.push(
-        { type: 'vfx_burst', kind: 'sandevistan', pos: center },
+        { type: 'vfx_burst', kind: 'whirlwind', pos: center },
         { type: 'floating_text', pos: center, text: 'ВИХРЬ 3×3!', color: 'cyan' },
-        { type: 'sound', sfx: 'sandevistan' }
+        { type: 'sound', sfx: 'waterWind' }
       );
       addLog(state, `Событие «Вихрь»: вихрь в центре ${formatCoord(center, boardSize)} раскидал фигуры!`, 'warning');
       break;
@@ -174,10 +179,11 @@ export function triggerRandomEventById(
           owner: 'neutral',
           turnsRemaining: 2,
         });
+        events.push({ type: 'vfx_burst', kind: 'hellfire', pos: c });
       }
       events.push(
         { type: 'floating_text', pos: center, text: 'ПОЖАР ЧЕРЕЗ 2х!', color: 'red' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'waterWind' }
       );
       addLog(state, `Событие «Пожар»: зона вокруг ${formatCoord(center, boardSize)} вспыхнет через 2 хода!`, 'warning');
       break;
@@ -188,17 +194,22 @@ export function triggerRandomEventById(
       if (candidates.length === 0) return;
       const count = Math.min(2, candidates.length);
       const pool = [...candidates];
+      let frozeAny = false;
       for (let i = 0; i < count; i++) {
         const picked = pickRandom(state, pool);
         const idx = pool.findIndex((x) => x.id === picked.id);
         if (idx !== -1) pool.splice(idx, 1);
         if (!tryBlockControlWithKrypton(state, picked, events)) {
           picked.frozenTurns = 1;
+          frozeAny = true;
           events.push(
             { type: 'vfx_burst', kind: 'freeze', pos: { ...picked.pos } },
             { type: 'floating_text', pos: { ...picked.pos }, text: 'ЗАМОРОЗКА!', color: 'cyan' }
           );
         }
+      }
+      if (frozeAny) {
+        events.push({ type: 'sound', sfx: 'iceFreeze' });
       }
       addLog(state, 'Событие «Заморозка»: внезапный мороз сковал случайные фигуры на 1 ход!', 'warning');
       break;
@@ -216,8 +227,9 @@ export function triggerRandomEventById(
         turnsRemaining: 6,
       });
       events.push(
-        { type: 'vfx_burst', kind: 'revive', pos },
-        { type: 'floating_text', pos, text: 'ПОДАРОК!', color: 'amber' }
+        { type: 'vfx_burst', kind: 'confetti', pos },
+        { type: 'floating_text', pos, text: 'ПОДАРОК!', color: 'amber' },
+        { type: 'sound', sfx: 'buffFestive' }
       );
       addLog(state, `Событие «Подарок-воскрешение»: на ${formatCoord(pos, boardSize)} появился подарок!`, 'ability');
       break;
@@ -228,8 +240,9 @@ export function triggerRandomEventById(
       state.extraActionSource = 'event_double_turn';
       const anchor = state.pieces.find((p) => p.team === activeTeam)?.pos ?? { row: 0, col: 0 };
       events.push(
+        { type: 'vfx_burst', kind: 'confetti', pos: anchor },
         { type: 'floating_text', pos: anchor, text: 'ДВОЙНОЙ ХОД!', color: 'cyan' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'sound', sfx: 'buffFestive' }
       );
       addLog(
         state,
@@ -242,7 +255,11 @@ export function triggerRandomEventById(
     case 'fog': {
       state.fogTurns = 2;
       const mid = { row: Math.floor(boardSize / 2), col: Math.floor(boardSize / 2) };
-      events.push({ type: 'floating_text', pos: mid, text: 'ТУМАН ВОЙНЫ (2х)', color: 'violet' });
+      events.push(
+        { type: 'vfx_burst', kind: 'fog_shroud', pos: mid },
+        { type: 'floating_text', pos: mid, text: 'ТУМАН ВОЙНЫ (2х)', color: 'violet' },
+        { type: 'sound', sfx: 'disguise' }
+      );
       addLog(state, 'Событие «Туман войны»: видимость врагов ограничена на 2 хода!', 'warning');
       break;
     }
@@ -264,7 +281,13 @@ export function triggerRandomEventById(
           hp: 1,
           maxHp: 1,
         });
-        events.push({ type: 'floating_text', pos, text: '🐔 КУРИЦА!', color: 'amber' });
+        events.push(
+          { type: 'vfx_burst', kind: 'clown_chaos', pos },
+          { type: 'floating_text', pos, text: '🐔 КУРИЦА!', color: 'amber' }
+        );
+      }
+      if (spawnCount > 0) {
+        events.push({ type: 'sound', sfx: 'corpseBite' });
       }
       addLog(state, 'Событие «Курицы»: на поле выбежали 2 нейтральные курицы!', 'info');
       break;
@@ -282,9 +305,11 @@ export function triggerRandomEventById(
       b.pos = posA;
       state.lastMove = { from: posA, to: posB, kind: 'swap', pieceId: a.id };
       events.push(
+        { type: 'vfx_burst', kind: 'portal_warp', pos: posA },
         { type: 'vfx_beam', kind: 'shadow_step', from: posA, to: posB },
+        { type: 'vfx_burst', kind: 'portal_warp', pos: posB },
         { type: 'floating_text', pos: posB, text: 'ОБМЕН МЕСТАМИ!', color: 'violet' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'sound', sfx: 'disguise' }
       );
       addLog(
         state,
@@ -319,9 +344,9 @@ export function triggerRandomEventById(
         }
       }
       events.push(
-        { type: 'vfx_burst', kind: 'shadow_step', pos: center },
+        { type: 'vfx_burst', kind: 'black_hole', pos: center },
         { type: 'floating_text', pos: center, text: 'ЧЁРНАЯ ДЫРА!', color: 'violet' },
-        { type: 'sound', sfx: 'choke' }
+        { type: 'sound', sfx: 'hypnosis' }
       );
       addLog(state, `Событие «Чёрная дыра»: притянула фигуры к ${formatCoord(center, boardSize)}!`, 'warning');
       break;
@@ -338,7 +363,11 @@ export function triggerRandomEventById(
         owner: 'neutral',
         turnsRemaining: 5,
       });
-      events.push({ type: 'floating_text', pos, text: 'ЯЩИК С ТУРЕЛЬЮ!', color: 'amber' });
+      events.push(
+        { type: 'vfx_burst', kind: 'turret_deploy', pos },
+        { type: 'floating_text', pos, text: 'ЯЩИК С ТУРЕЛЬЮ!', color: 'amber' },
+        { type: 'sound', sfx: 'obsidian' }
+      );
       addLog(state, `Событие «Ящик с турелью»: сброшен на ${formatCoord(pos, boardSize)}!`, 'ability');
       break;
     }
@@ -353,9 +382,9 @@ export function triggerRandomEventById(
       lucky.extraMoveSource = 'event_holiday';
       state.extraActionSource = 'event_holiday';
       events.push(
-        { type: 'vfx_burst', kind: 'revive', pos: { ...lucky.pos } },
+        { type: 'vfx_burst', kind: 'confetti', pos: { ...lucky.pos } },
         { type: 'floating_text', pos: { ...lucky.pos }, text: 'ПРАЗДНИК! 🛡×2', color: 'amber' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'sound', sfx: 'buffFestive' }
       );
       addLog(
         state,
@@ -387,10 +416,19 @@ export function triggerRandomEventById(
           p.pos = dest;
         }
       }
-      const waveAnchor: Pos = isRow ? { row: lineIdx, col: Math.floor(boardSize / 2) } : { row: Math.floor(boardSize / 2), col: lineIdx };
+      const waveStart: Pos = isRow
+        ? { row: lineIdx, col: dir > 0 ? 0 : boardSize - 1 }
+        : { row: dir > 0 ? 0 : boardSize - 1, col: lineIdx };
+      const waveEnd: Pos = isRow
+        ? { row: lineIdx, col: dir > 0 ? boardSize - 1 : 0 }
+        : { row: dir > 0 ? boardSize - 1 : 0, col: lineIdx };
+      const waveAnchor: Pos = isRow
+        ? { row: lineIdx, col: Math.floor(boardSize / 2) }
+        : { row: Math.floor(boardSize / 2), col: lineIdx };
       events.push(
+        { type: 'vfx_beam', kind: 'flood_wave', from: waveStart, to: waveEnd },
         { type: 'floating_text', pos: waveAnchor, text: 'ПОТОП!', color: 'cyan' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'waterWind' }
       );
       addLog(
         state,
@@ -419,9 +457,9 @@ export function handleEventZoneStep(
     if (zone.kind === 'mine' && zone.owner === 'neutral') {
       state.zones = state.zones.filter((z) => z.id !== zone.id);
       events.push(
-        { type: 'vfx_burst', kind: 'phase2', pos },
+        { type: 'vfx_burst', kind: 'explosion', pos },
         { type: 'floating_text', pos, text: 'МИНА ВЗОРВАЛАСЬ!', color: 'red' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'explosion' }
       );
       const blastTargets = state.pieces.filter((p) => chebyshevDist(p.pos, pos) <= (zone.radius ?? 1));
       for (const bt of blastTargets) {
@@ -443,9 +481,11 @@ export function handleEventZoneStep(
         piece.pos = { ...twin.pos };
         state.lastMove = { from, to: { ...twin.pos }, kind: 'teleport', pieceId: piece.id };
         events.push(
+          { type: 'vfx_burst', kind: 'portal_warp', pos: from },
           { type: 'vfx_beam', kind: 'shadow_step', from, to: { ...twin.pos } },
+          { type: 'vfx_burst', kind: 'portal_warp', pos: { ...twin.pos } },
           { type: 'floating_text', pos: { ...twin.pos }, text: 'ТЕЛЕПОРТ!', color: 'violet' },
-          { type: 'sound', sfx: 'shadowStep' }
+          { type: 'sound', sfx: 'disguise' }
         );
         addLog(
           state,
@@ -494,8 +534,9 @@ export function handleEventZoneStep(
           kind: 'turret',
         });
         events.push(
-          { type: 'vfx_burst', kind: 'obsidian', pos: turretPos },
-          { type: 'floating_text', pos: turretPos, text: 'ТУРЕЛЬ ИЗ ЯЩИКА!', color: 'amber' }
+          { type: 'vfx_burst', kind: 'turret_deploy', pos: turretPos },
+          { type: 'floating_text', pos: turretPos, text: 'ТУРЕЛЬ ИЗ ЯЩИКА!', color: 'amber' },
+          { type: 'sound', sfx: 'obsidian' }
         );
         addLog(state, `Ящик развернул авто-турель на ${formatCoord(turretPos, boardSize)}!`, 'ability');
       }
@@ -520,8 +561,9 @@ export function tickRandomEventsOnTurn(
     if (expiringFires.length > 0) {
       const fireIds = new Set(expiringFires.map((f) => f.id));
       state.zones = state.zones.filter((z) => !fireIds.has(z.id));
+      events.push({ type: 'sound', sfx: 'explosion' });
       for (const f of expiringFires) {
-        events.push({ type: 'vfx_burst', kind: 'phase2', pos: f.pos });
+        events.push({ type: 'vfx_burst', kind: 'hellfire', pos: f.pos });
         const victim = getPieceAt(state, f.pos);
         if (victim && !state.winner) {
           eliminateChessPiece(state, victim, null, events, 'Событие: Пожар', {

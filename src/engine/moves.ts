@@ -1,6 +1,7 @@
 import {
   ALL_EIGHT_DIRS,
   DIAG_DIRS,
+  EXTENDED_KNIGHT_DELTAS,
   KNIGHT_DELTAS,
   ORTHO_DIRS,
   getBoardSize,
@@ -11,7 +12,7 @@ import {
   isBossAt,
   samePos,
 } from './board';
-import { isKingUnit } from './factions';
+import { isKingUnit, resolvePieceUnitId } from './factions';
 import { applyStatusMoveConstraints, computeMadnessRawMoves } from './factions/madnessLogic';
 import { computeTf2RawMoves } from './factions/tf2Logic';
 import { GameState, MoveOption, Piece, Pos, Team } from './types';
@@ -122,6 +123,165 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
     }
     return 'continue';
   };
+
+  // Boss Raid specialized movement/attacks for TF2 Mercenaries & Madness Combat squads
+  if (isBossMode) {
+    const unitId = resolvePieceUnitId(piece);
+    if (unitId.startsWith('tf2_') || unitId.startsWith('mc_')) {
+      switch (unitId) {
+        case 'tf2_scout': {
+          for (const d of ORTHO_DIRS) {
+            tryAddTarget({ row: piece.pos.row + d.row, col: piece.pos.col + d.col }, true, true);
+          }
+          for (const dc of [-1, 1]) {
+            const df = { row: piece.pos.row - 1, col: piece.pos.col + dc };
+            if (inBounds(df, boardSize) && (isBossAt(state.boss, df) || getMinionAt(state, df))) {
+              tryAddTarget(df, false, true);
+            }
+          }
+          return moves;
+        }
+        case 'tf2_spy':
+        case 'tf2_heavy':
+        case 'mc_jebus': {
+          for (const d of ALL_EIGHT_DIRS) {
+            tryAddTarget({ row: piece.pos.row + d.row, col: piece.pos.col + d.col }, true, true);
+          }
+          return moves;
+        }
+        case 'tf2_engineer':
+        case 'mc_tank': {
+          for (const d of ORTHO_DIRS) {
+            for (let step = 1; step < boardSize; step++) {
+              const res = tryAddTarget(
+                { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step },
+                true,
+                true
+              );
+              if (res === 'stop') break;
+            }
+          }
+          return moves;
+        }
+        case 'tf2_demoman':
+        case 'mc_hank': {
+          const extended =
+            (unitId === 'tf2_demoman' && piece.stickyJumpReady) ||
+            (unitId === 'mc_hank' && piece.adrenalineActive);
+          const deltas = extended ? [...KNIGHT_DELTAS, ...EXTENDED_KNIGHT_DELTAS] : KNIGHT_DELTAS;
+          for (const d of deltas) {
+            tryAddTarget({ row: piece.pos.row + d.row, col: piece.pos.col + d.col }, true, true);
+          }
+          return moves;
+        }
+        case 'tf2_sniper': {
+          for (const d of DIAG_DIRS) {
+            for (let step = 1; step < boardSize; step++) {
+              const res = tryAddTarget(
+                { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step },
+                true,
+                false
+              );
+              if (res === 'stop') break;
+            }
+          }
+          const maxRange = piece.sniperAnchored ? boardSize - 1 : 4;
+          for (const d of ORTHO_DIRS) {
+            for (let step = 1; step <= maxRange; step++) {
+              const p = { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step };
+              if (!inBounds(p, boardSize)) break;
+              if (getObstacleAt(state, p) || getPieceAt(state, p)) break;
+              if (isBossAt(state.boss, p)) {
+                if (step >= 2) moves.push({ to: p, isAttack: true, targetKind: 'boss' });
+                break;
+              }
+              if (getMinionAt(state, p)) {
+                if (step >= 2) moves.push({ to: p, isAttack: true, targetKind: 'minion' });
+                break;
+              }
+            }
+          }
+          return moves;
+        }
+        case 'mc_sanford': {
+          for (const d of DIAG_DIRS) {
+            for (let step = 1; step < boardSize; step++) {
+              const res = tryAddTarget(
+                { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step },
+                true,
+                false
+              );
+              if (res === 'stop') break;
+            }
+          }
+          for (const d of ORTHO_DIRS) {
+            for (let step = 1; step <= 3; step++) {
+              const p = { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step };
+              if (!inBounds(p, boardSize)) break;
+              if (getObstacleAt(state, p) || getPieceAt(state, p)) break;
+              if (isBossAt(state.boss, p)) {
+                moves.push({ to: p, isAttack: true, targetKind: 'boss' });
+                break;
+              }
+              if (getMinionAt(state, p)) {
+                moves.push({ to: p, isAttack: true, targetKind: 'minion' });
+                break;
+              }
+            }
+          }
+          return moves;
+        }
+        case 'tf2_medic': {
+          for (const d of ALL_EIGHT_DIRS) {
+            for (let step = 1; step < boardSize; step++) {
+              const res = tryAddTarget(
+                { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step },
+                true,
+                false
+              );
+              if (res === 'stop') break;
+            }
+          }
+          return moves;
+        }
+        case 'mc_deimos': {
+          for (const d of ALL_EIGHT_DIRS) {
+            for (let step = 1; step < boardSize; step++) {
+              const res = tryAddTarget(
+                { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step },
+                true,
+                true
+              );
+              if (res === 'stop') break;
+            }
+          }
+          return moves;
+        }
+        case 'mc_grunt':
+        case 'mc_grunt_bat': {
+          const step1 = { row: piece.pos.row - 1, col: piece.pos.col };
+          const r1 = tryAddTarget(step1, true, true);
+          if (r1 === 'continue') {
+            tryAddTarget({ row: piece.pos.row - 2, col: piece.pos.col }, true, false);
+          }
+          for (const d of [
+            { row: 1, col: 0 },
+            { row: 0, col: -1 },
+            { row: 0, col: 1 },
+          ]) {
+            tryAddTarget({ row: piece.pos.row + d.row, col: piece.pos.col + d.col }, true, true);
+          }
+          for (const dc of [-1, 1]) {
+            const df = { row: piece.pos.row - 1, col: piece.pos.col + dc };
+            if (inBounds(df, boardSize) && (isBossAt(state.boss, df) || getMinionAt(state, df))) {
+              tryAddTarget(df, false, true);
+            }
+          }
+          return moves;
+        }
+      }
+    }
+  }
 
   switch (piece.type) {
     case 'pawn': {

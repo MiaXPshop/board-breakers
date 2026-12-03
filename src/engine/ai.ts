@@ -205,6 +205,18 @@ function generateCandidateActions(state: GameState, team: Team): GameAction[] {
     }
   }
 
+  // Opportunistic 100%-controlled Neutral Corpse attack against adjacent enemies!
+  if (!state.lockedPieceId && state.neutrals && state.neutrals.length > 0) {
+    for (const neutral of state.neutrals) {
+      if (neutral.kind !== 'corpse') continue;
+      for (const e of enemies) {
+        if (chebyshevDist(neutral.pos, e.pos) === 1) {
+          actions.push({ type: 'LURE_CORPSE', neutralId: neutral.id, to: e.pos });
+        }
+      }
+    }
+  }
+
   return isDense && actions.length > 70 ? actions.slice(0, 70) : actions;
 }
 

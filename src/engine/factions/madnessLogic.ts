@@ -9,17 +9,20 @@ import {
   findMyersEscapeSquare,
   formatCoord,
   getBoardSize,
+  getMinionAt,
   getObstacleAt,
   getPieceAt,
   inBounds,
+  isBossAt,
   isCellFree,
-  nextRandom,
   nextUid,
   pickRandom,
   samePos,
 } from '../board';
 import { getPieceDef } from '../characters';
 import {
+  damageBoss,
+  damageMinion,
   eliminateChessPiece,
   isImmuneToKnockback,
   isImmuneToSlowAndTraps,
@@ -27,6 +30,7 @@ import {
 } from '../combat';
 import {
   AbilityDefinition,
+  UNIT_CATALOG,
   createUnitPiece,
   isKingUnit,
   resolvePieceUnitId,
@@ -393,7 +397,7 @@ export function madnessAbilityTargetProvider(
 
   switch (abilityDef.id) {
     case 'mc_hook_jump': {
-      // Sanford: jump over EXACTLY 1 piece along any diagonal
+      // Sanford: jump over EXACTLY 1 piece/minion along any diagonal
       const targets: Pos[] = [];
       for (const d of DIAG_DIRS) {
         let jumped = false;
@@ -402,14 +406,22 @@ export function madnessAbilityTargetProvider(
           if (!inBounds(p, boardSize)) break;
           if (getObstacleAt(state, p)) break;
           const occ = getPieceAt(state, p);
+          const minion = state.mode === 'boss_raid' ? getMinionAt(state, p) : undefined;
+          const bossHere = state.mode === 'boss_raid' && isBossAt(state.boss, p);
           if (!jumped) {
-            if (occ) {
+            if (occ || minion) {
               jumped = true;
+            } else if (bossHere) {
+              break;
             }
           } else {
-            if (!occ) {
-              targets.push(p);
-            } else if (occ.team !== piece.team) {
+            if (state.mode === 'boss_raid') {
+              if (!occ && !minion && !bossHere) {
+                targets.push(p);
+              } else if (minion || bossHere) {
+                targets.push(p);
+              }
+            } else if (!occ || occ.team !== piece.team) {
               targets.push(p);
             }
             break; // lands right after the jumped piece
@@ -420,8 +432,21 @@ export function madnessAbilityTargetProvider(
     }
 
     case 'mc_c4_blast': {
-      // Deimos: destroy enemy at exact orthogonal distance 2 without moving
+      // Deimos: destroy enemy at exact orthogonal dist 2 (or 2..3 vs Boss/Minion in Boss Raid!)
       const targets: Pos[] = [];
+      if (state.mode === 'boss_raid') {
+        for (const d of ORTHO_DIRS) {
+          for (const dist of [2, 3]) {
+            const p = { row: piece.pos.row + d.row * dist, col: piece.pos.col + d.col * dist };
+            if (!inBounds(p, boardSize)) continue;
+            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+              targets.push(p);
+              break;
+            }
+          }
+        }
+        return { handled: true, targets };
+      }
       for (const d of ORTHO_DIRS) {
         const p = { row: piece.pos.row + d.row * 2, col: piece.pos.col + d.col * 2 };
         if (!inBounds(p, boardSize)) continue;
@@ -432,11 +457,20 @@ export function madnessAbilityTargetProvider(
     }
 
     case 'mc_resurrect': {
-      const hasFallenPawn = (state.fallenPieces ?? []).some(
-        (f) => f.team === piece.team && f.type === 'pawn'
-      );
-      if (!hasFallenPawn) {
-        return { handled: true, canUse: false, reason: 'Нет снятых пешек для воскрешения', targets: [] };
+      const hasFallen =
+        state.mode === 'boss_raid'
+          ? (state.fallenPieces ?? []).some((f) => f.team === piece.team && f.type !== 'king')
+          : (state.fallenPieces ?? []).some((f) => f.team === piece.team && f.type === 'pawn');
+      if (!hasFallen) {
+        return {
+          handled: true,
+          canUse: false,
+          reason:
+            state.mode === 'boss_raid'
+              ? 'Нет павших союзных героев для воскрешения'
+              : 'Нет снятых пешек для воскрешения',
+          targets: [],
+        };
       }
       const targets: Pos[] = [];
       for (let r = 0; r < boardSize; r++) {
@@ -634,31 +668,64 @@ export function madnessAbilityExecutor(
     case 'mc_hook_jump': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       const from = { ...piece.pos };
-      const victim = getPieceAt(state, targetPos);
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
 
-      if (victim && victim.team !== piece.team) {
-        const killed = eliminateChessPiece(state, victim, piece, events, 'Крюк Сэнфорда', {
-          attackerOccupiesDeathPos: true,
-        });
-        if (killed) piece.pos = { ...targetPos };
+      if (state.mode === 'boss_raid') {
+        const minion = getMinionAt(state, targetPos);
+        if (minion) {
+          const killed = damageMinion(state, minion, abilityDef.bossDamage || 22, 'Крюк Сэнфорда', events);
+          if (killed) piece.pos = { ...targetPos };
+        } else if (isBossAt(state.boss, targetPos)) {
+          damageBoss(state, abilityDef.bossDamage || 22, targetPos, 'Крюк Сэнфорда', events);
+        } else {
+          piece.pos = { ...targetPos };
+        }
       } else {
-        piece.pos = { ...targetPos };
+        const victim = getPieceAt(state, targetPos);
+        if (victim && victim.team !== piece.team) {
+          const killed = eliminateChessPiece(state, victim, piece, events, 'Крюк Сэнфорда', {
+            attackerOccupiesDeathPos: true,
+          });
+          if (killed) piece.pos = { ...targetPos };
+        } else {
+          piece.pos = { ...targetPos };
+        }
       }
       piece.hasMoved = true;
-      state.lastMove = { from, to: { ...targetPos }, kind: 'move', pieceId: piece.id };
+      state.lastMove = { from, to: { ...piece.pos }, kind: 'move', pieceId: piece.id };
       events.push(
         { type: 'vfx_beam', kind: 'harpoon', from, to: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'КРЮК!', color: 'amber' },
         { type: 'sound', sfx: 'harpoon' }
       );
-      addLog(state, `Сэнфорд перепрыгнул фигуру крюком на ${formatCoord(targetPos, boardSize)}!`, 'ability');
+      addLog(state, `Сэнфорд перепрыгнул фигуру крюком к ${formatCoord(targetPos, boardSize)}!`, 'ability');
       return { handled: true, ok: true, consumedTurnAction: true };
     }
 
     case 'mc_c4_blast': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
+      if (state.mode === 'boss_raid') {
+        const minion = getMinionAt(state, targetPos);
+        const bossHere = isBossAt(state.boss, targetPos);
+        if (!minion && !bossHere) {
+          return { handled: true, ok: false, consumedTurnAction: false };
+        }
+        piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
+        state.stats.abilitiesUsed += 1;
+        events.push(
+          { type: 'vfx_beam', kind: 'fire_trail', from: { ...piece.pos }, to: { ...targetPos } },
+          { type: 'vfx_burst', kind: 'explosion', pos: { ...targetPos } },
+          { type: 'floating_text', pos: { ...targetPos }, text: 'C4 ПОДРЫВ!', color: 'red' },
+          { type: 'sound', sfx: 'explosion' }
+        );
+        if (minion) {
+          damageMinion(state, minion, abilityDef.bossDamage || 28, 'Подрыв C4 Деймоса', events);
+        } else {
+          damageBoss(state, abilityDef.bossDamage || 28, targetPos, 'Подрыв C4 Деймоса', events);
+        }
+        return { handled: true, ok: true, consumedTurnAction: true };
+      }
       const victim = getPieceAt(state, targetPos);
       if (!victim || victim.team === piece.team) {
         return { handled: true, ok: false, consumedTurnAction: false };
@@ -666,10 +733,10 @@ export function madnessAbilityExecutor(
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_beam', kind: 'wall_laser', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'vfx_burst', kind: 'phase2', pos: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'fire_trail', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'explosion', pos: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'C4 ПОДРЫВ!', color: 'red' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'explosion' }
       );
       eliminateChessPiece(state, victim, piece, events, 'Подрыв C4 Деймоса', {
         isExplosion: true,
@@ -681,29 +748,40 @@ export function madnessAbilityExecutor(
       if (!targetPos || !isCellFree(state, targetPos)) {
         return { handled: true, ok: false, consumedTurnAction: false };
       }
-      const idx = (state.fallenPieces ?? []).findIndex(
-        (f) => f.team === piece.team && f.type === 'pawn'
-      );
+      const idx =
+        state.mode === 'boss_raid'
+          ? (state.fallenPieces ?? []).findIndex((f) => f.team === piece.team && f.type !== 'king')
+          : (state.fallenPieces ?? []).findIndex((f) => f.team === piece.team && f.type === 'pawn');
       if (idx === -1) return { handled: true, ok: false, consumedTurnAction: false };
       const fallen = state.fallenPieces.splice(idx, 1)[0];
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
 
-      state.pieces.push(
-        createUnitPiece({
-          id: nextUid(state, `${piece.team}-revived`),
-          team: piece.team,
-          unitId: fallen.unitId,
-          pos: { ...targetPos },
-          twoLives: state.modifiers?.twoLives,
-        })
-      );
+      const revived = createUnitPiece({
+        id: nextUid(state, `${piece.team}-revived`),
+        team: piece.team,
+        unitId: fallen.unitId,
+        pos: { ...targetPos },
+        twoLives: state.modifiers?.twoLives,
+      });
+      if (state.mode === 'boss_raid') {
+        const uDef = UNIT_CATALOG[fallen.unitId];
+        revived.maxHp = uDef.raidHp;
+        revived.hp = Math.max(1, Math.round(uDef.raidHp * 0.6));
+        revived.attack = uDef.raidAttack;
+        revived.hasActedThisTurn = true; // acts starting next round
+      }
+      state.pieces.push(revived);
       events.push(
-        { type: 'vfx_burst', kind: 'revive', pos: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'holy_halo', pos: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'ВОСКРЕШЕНИЕ!', color: 'amber' },
         { type: 'sound', sfx: 'revive' }
       );
-      addLog(state, `Джебус воскресил пешку на ${formatCoord(targetPos, boardSize)}!`, 'ability');
+      addLog(
+        state,
+        `Джебус воскресил ${getPieceDef(revived).name} на ${formatCoord(targetPos, boardSize)}!`,
+        'ability'
+      );
       return { handled: true, ok: true, consumedTurnAction: true };
     }
 
@@ -713,14 +791,14 @@ export function madnessAbilityExecutor(
       piece.trickyToggledThisTurn = true;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_burst', kind: 'phase2', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'phase_shift', pos: { ...piece.pos } },
         {
           type: 'floating_text',
           pos: { ...piece.pos },
           text: nextPhase === 'demon' ? 'ДЕМОН!' : 'КЛОУН!',
           color: 'red',
         },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'disguise' }
       );
       addLog(
         state,
@@ -740,9 +818,9 @@ export function madnessAbilityExecutor(
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_beam', kind: 'choke', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'dark_tether', from: { ...piece.pos }, to: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'МЕТКА ДОЛГА!', color: 'red' },
-        { type: 'sound', sfx: 'choke' }
+        { type: 'sound', sfx: 'hypnosis' }
       );
       addLog(state, `Аудитор поставил Метку долга на ${getPieceDef(victim).name}!`, 'ability');
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -760,9 +838,10 @@ export function madnessAbilityExecutor(
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_burst', kind: 'shadow_step', pos: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'dark_tether', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'phase_shift', pos: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'ПЕРЕМАНИЛ!', color: 'violet' },
-        { type: 'sound', sfx: 'revive' }
+        { type: 'sound', sfx: 'hypnosis' }
       );
       addLog(
         state,
@@ -787,9 +866,9 @@ export function madnessAbilityExecutor(
         turnsRemaining: 12,
       });
       events.push(
-        { type: 'vfx_burst', kind: 'obsidian', pos: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'web_strand', from: { ...piece.pos }, to: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'ПАУТИНА', color: 'white' },
-        { type: 'sound', sfx: 'obsidian' }
+        { type: 'sound', sfx: 'webSnap' }
       );
       addLog(state, `Паук сплёл паутину на ${formatCoord(targetPos, boardSize)}!`, 'ability');
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -813,9 +892,9 @@ export function madnessAbilityExecutor(
       // Spider sacrifices itself
       state.pieces = state.pieces.filter((p) => p.id !== piece.id);
       events.push(
-        { type: 'vfx_burst', kind: 'phase2', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'web_collapse', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'СХЛОПНУЛ СЕТЬ!', color: 'red' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'webSnap' }
       );
       for (const victim of trapped) {
         if (state.winner) break;
@@ -869,7 +948,7 @@ export function madnessAbilityExecutor(
       let prevPos = { ...piece.pos };
       for (const target of chain) {
         if (state.winner) break;
-        events.push({ type: 'vfx_beam', kind: 'gaster', from: prevPos, to: { ...target.pos } });
+        events.push({ type: 'vfx_beam', kind: 'chain_lightning', from: prevPos, to: { ...target.pos } });
         prevPos = { ...target.pos };
         const alive = state.pieces.find((p) => p.id === target.id);
         if (alive) {
@@ -884,7 +963,7 @@ export function madnessAbilityExecutor(
           text: closedLoop ? 'ЗАМКНУТО! ЗАРЯД СОХРАНЁН' : `МОЛНИЯ (${piece.sparkCharges}/2)`,
           color: 'cyan',
         },
-        { type: 'sound', sfx: 'laser' }
+        { type: 'sound', sfx: 'lightning' }
       );
       addLog(
         state,
@@ -923,9 +1002,9 @@ export function madnessAbilityExecutor(
         victim.hypnotizedDir = dir;
         victim.hypnotizedBy = piece.id;
         events.push(
-          { type: 'vfx_beam', kind: 'choke', from: { ...piece.pos }, to: { ...targetPos } },
+          { type: 'vfx_beam', kind: 'hypnosis_wave', from: { ...piece.pos }, to: { ...targetPos } },
           { type: 'floating_text', pos: { ...targetPos }, text: 'ГИПНОЗ!', color: 'violet' },
-          { type: 'sound', sfx: 'choke' }
+          { type: 'sound', sfx: 'hypnosis' }
         );
         addLog(state, `Фобос загипнотизировал ${getPieceDef(victim).name}!`, 'ability');
       }
@@ -936,7 +1015,7 @@ export function madnessAbilityExecutor(
       piece.armorStacks = Math.min(3, (piece.armorStacks ?? 0) + 1);
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_burst', kind: 'obsidian', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: `БРОНЯ ${piece.armorStacks}/3`, color: 'amber' },
         { type: 'sound', sfx: 'obsidian' }
       );
@@ -960,6 +1039,10 @@ export function madnessAbilityExecutor(
         const dr = Math.sign(victim.pos.row - piece.pos.row);
         const dc = Math.sign(victim.pos.col - piece.pos.col);
         const pushDest = { row: victim.pos.row + dr, col: victim.pos.col + dc };
+        events.push(
+          { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
+          { type: 'sound', sfx: 'bossHit' }
+        );
         if (!isImmuneToKnockback(victim) && isCellFree(state, pushDest)) {
           victim.pos = pushDest;
           events.push({ type: 'floating_text', pos: pushDest, text: 'ТОЛЧОК!', color: 'amber' });
@@ -977,7 +1060,9 @@ export function madnessAbilityExecutor(
           const occ = getPieceAt(state, p);
           if (occ) {
             if (occ.team !== piece.team) {
-              const killed = eliminateChessPiece(state, occ, piece, events, 'Таран Голиафа');
+              const killed = eliminateChessPiece(state, occ, piece, events, 'Таран Голиафа', {
+                attackerOccupiesDeathPos: true,
+              });
               if (killed) piece.pos = p;
             }
             break;
@@ -987,6 +1072,7 @@ export function madnessAbilityExecutor(
         state.lastMove = { from, to: { ...piece.pos }, kind: 'move', pieceId: piece.id };
         events.push(
           { type: 'move', pieceId: piece.id, from, to: { ...piece.pos } },
+          { type: 'vfx_beam', kind: 'fire_trail', from, to: { ...piece.pos } },
           { type: 'floating_text', pos: { ...piece.pos }, text: 'ТАРАН GOL3M!', color: 'amber' },
           { type: 'sound', sfx: 'bossHit' }
         );
@@ -1002,9 +1088,9 @@ export function madnessAbilityExecutor(
       );
       state.pieces = state.pieces.filter((p) => p.id !== piece.id);
       events.push(
-        { type: 'vfx_burst', kind: 'phase2', pos: origin },
+        { type: 'vfx_burst', kind: 'explosion', pos: origin },
         { type: 'floating_text', pos: origin, text: 'МЕГА-ВЗРЫВ GOL3M!', color: 'red' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'explosion' }
       );
       for (const bt of blastTargets) {
         if (state.winner) break;
@@ -1050,8 +1136,9 @@ export function madnessAbilityExecutor(
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       events.push(
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'ПРИЦЕЛ!', color: 'red' },
-        { type: 'sound', sfx: 'uiClick' }
+        { type: 'sound', sfx: 'buffFestive' }
       );
       addLog(state, 'Снайпер A.T.P. навёл красный прицел по линии!', 'ability');
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -1084,8 +1171,8 @@ export function madnessAbilityExecutor(
       }
 
       events.push(
-        { type: 'vfx_beam', kind: 'laser', from: { ...piece.pos }, to: endPos },
-        { type: 'sound', sfx: 'laser' }
+        { type: 'vfx_beam', kind: 'sniper_shot', from: { ...piece.pos }, to: endPos },
+        { type: 'sound', sfx: 'sniperShot' }
       );
 
       if (hitTarget) {
@@ -1156,9 +1243,10 @@ export function madnessAbilityExecutor(
       state.stats.abilitiesUsed += 1;
       state.lastMove = { from: posA, to: posB, kind: 'swap', pieceId: piece.id };
       events.push(
-        { type: 'vfx_beam', kind: 'shadow_step', from: posA, to: posB },
+        { type: 'vfx_beam', kind: 'medic_beam', from: posA, to: posB },
+        { type: 'vfx_burst', kind: 'clown_chaos', pos: posB },
         { type: 'floating_text', pos: posB, text: 'ЖОНГЛИРОВАНИЕ!', color: 'violet' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'sound', sfx: 'buffFestive' }
       );
       addLog(state, `Клоун-миньон поменялся местами с ${getPieceDef(ally).name}!`, 'ability');
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -1178,9 +1266,9 @@ export function detonateBomberMine(
 ): void {
   const safeForAllies = Boolean(bomber && samePos(bomber.pos, pos));
   events.push(
-    { type: 'vfx_burst', kind: 'phase2', pos: { ...pos } },
+    { type: 'vfx_burst', kind: 'explosion', pos: { ...pos } },
     { type: 'floating_text', pos: { ...pos }, text: 'ВЗРЫВ МИНЫ!', color: 'red' },
-    { type: 'sound', sfx: 'bossRoar' }
+    { type: 'sound', sfx: 'explosion' }
   );
   const victims = state.pieces.filter((p) => chebyshevDist(p.pos, pos) <= radius);
   for (const v of victims) {
@@ -1197,7 +1285,11 @@ export function detonateBomberMine(
 }
 
 /**
- * Player spends their turn attempting to lure a Neutral Corpse toward `to` (50/50 deterministic PRNG).
+ * v1.2.1 Reworked Neutral Corpse Command (100% deterministic — ZERO 50/50 RNG!):
+ * - Green cell (empty adjacent cell): 100% guaranteed move of Corpse to `to`.
+ * - Red cell (adjacent enemy piece or enemy turret): 100% guaranteed attack ("натравить Труп")!
+ * - Marks `tamedThisTurn = true` & `tamedByTeam = state.activeTeam` so the Corpse will NOT
+ *   wander randomly or strike allied pieces at the end of this round.
  */
 export function executeCorpseLure(
   state: GameState,
@@ -1211,29 +1303,85 @@ export function executeCorpseLure(
     return false;
   }
 
-  const succeeded = nextRandom(state) < 0.5;
-  if (succeeded && isCellFree(state, to)) {
-    corpse.pos = { ...to };
-    events.push({ type: 'floating_text', pos: { ...to }, text: 'ПРИМАНИЛ! (50%)', color: 'lime' });
-    addLog(state, `Приманка сработала — Труп шагнул на ${formatCoord(to, boardSize)}!`, 'ability');
-  } else {
-    const freeAdj = ALL_EIGHT_DIRS.map((d) => ({
-      row: corpse.pos.row + d.row,
-      col: corpse.pos.col + d.col,
-    })).filter((c) => isCellFree(state, c));
-    if (freeAdj.length > 0) {
-      corpse.pos = pickRandom(state, freeAdj);
+  const from = { ...corpse.pos };
+  const activeTeam = state.activeTeam;
+
+  // Case 1: Adjacent enemy piece -> 100% guaranteed attack ("Натравить Труп")
+  const victim = getPieceAt(state, to);
+  if (victim) {
+    if (victim.team === activeTeam) {
+      // Never allow sicking Corpse onto own ally
+      return false;
     }
-    events.push({ type: 'floating_text', pos: { ...corpse.pos }, text: 'ПРОМАХ ПРИМАНКИ', color: 'amber' });
-    addLog(state, 'Труп не послушался приманки и побрёл в случайную сторону!', 'warning');
+    const vDef = getPieceDef(victim);
+    corpse.tamedThisTurn = true;
+    corpse.tamedByTeam = activeTeam;
+    corpse.justSpawned = false;
+
+    events.push(
+      { type: 'vfx_beam', kind: 'corpse_lunge', from, to: { ...to } },
+      { type: 'vfx_burst', kind: 'corpse_bite', pos: { ...to } },
+      { type: 'floating_text', pos: { ...to }, text: 'НАТРАВИЛ!', color: 'red' },
+      { type: 'sound', sfx: 'corpseBite' }
+    );
+    const killed = eliminateChessPiece(state, victim, null, events, 'Приказ Нейтральному Трупу', {
+      isIndirect: true,
+    });
+    if (killed && isCellFree(state, to)) {
+      corpse.pos = { ...to };
+    }
+    addLog(
+      state,
+      `Приказ Трупу: Нейтральный Труп атаковал ${vDef.name} на ${formatCoord(to, boardSize)} (100% успех, не тронет ваших в этом раунде)!`,
+      'ability'
+    );
+    return true;
   }
 
-  // Corpse strikes 1 random adjacent piece if any
-  const adjPieces = state.pieces.filter((p) => chebyshevDist(p.pos, corpse.pos) <= 1);
-  if (adjPieces.length > 0 && !state.winner) {
-    const victim = pickRandom(state, adjPieces);
-    eliminateChessPiece(state, victim, null, events, 'Нейтральный Труп', { isIndirect: true });
+  // Case 2: Adjacent enemy turret -> 100% guaranteed smash
+  const obs = getObstacleAt(state, to);
+  if (obs && obs.kind === 'turret' && obs.owner !== activeTeam) {
+    corpse.tamedThisTurn = true;
+    corpse.tamedByTeam = activeTeam;
+    corpse.justSpawned = false;
+    state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+    if (isCellFree(state, to)) {
+      corpse.pos = { ...to };
+    }
+    events.push(
+      { type: 'vfx_beam', kind: 'corpse_lunge', from, to: { ...to } },
+      { type: 'vfx_burst', kind: 'corpse_bite', pos: { ...to } },
+      { type: 'floating_text', pos: { ...to }, text: 'СЛОМАЛ ТУРЕЛЬ!', color: 'amber' },
+      { type: 'sound', sfx: 'corpseBite' }
+    );
+    addLog(
+      state,
+      `Приказ Трупу: Нейтральный Труп разнёс вражескую турель на ${formatCoord(to, boardSize)}!`,
+      'ability'
+    );
+    return true;
   }
+
+  // Case 3: Free adjacent square -> 100% guaranteed move!
+  if (!isCellFree(state, to)) {
+    return false;
+  }
+
+  corpse.pos = { ...to };
+  corpse.tamedThisTurn = true;
+  corpse.tamedByTeam = activeTeam;
+  corpse.justSpawned = false;
+
+  events.push(
+    { type: 'vfx_beam', kind: 'corpse_lunge', from, to: { ...to } },
+    { type: 'floating_text', pos: { ...to }, text: 'ПРИКАЗ: ШАГ', color: 'lime' },
+    { type: 'sound', sfx: 'corpseBite' }
+  );
+  addLog(
+    state,
+    `Приказ Трупу: Труп переведён на ${formatCoord(to, boardSize)} (в этом раунде удерживает позицию и не тронет ваших)!`,
+    'ability'
+  );
   return true;
 }
 
@@ -1332,24 +1480,55 @@ export function tickMadnessEndOfTurn(
       }
 
       if (nextTeam === 'white') {
-        const freeAdj = ALL_EIGHT_DIRS.map((d) => ({
-          row: n.pos.row + d.row,
-          col: n.pos.col + d.col,
-        })).filter((c) => isCellFree(state, c));
-
-        if (freeAdj.length > 0) {
-          n.pos = pickRandom(state, freeAdj);
-        }
-
-        if (n.kind === 'corpse' && !state.winner) {
-          const victims = state.pieces.filter((p) => chebyshevDist(p.pos, n.pos) <= 1);
-          if (victims.length > 0) {
-            const hit = pickRandom(state, victims);
-            eliminateChessPiece(state, hit, null, events, 'Нейтральный Труп', { isIndirect: true });
+        if (n.kind === 'corpse' && n.tamedThisTurn) {
+          // Commanded this round -> stays safe, does NOT wander or strike player pieces!
+          n.tamedThisTurn = false;
+          n.tamedByTeam = null;
+          n.turnsRemaining -= 1;
+          if (n.turnsRemaining > 0) {
+            addLog(
+              state,
+              `Управляемый Нейтральный Труп удерживает позицию (осталось ${n.turnsRemaining} ход.).`,
+              'info'
+            );
           }
-        }
+        } else {
+          const prevPos = { ...n.pos };
+          const freeAdj = ALL_EIGHT_DIRS.map((d) => ({
+            row: n.pos.row + d.row,
+            col: n.pos.col + d.col,
+          })).filter((c) => isCellFree(state, c));
 
-        n.turnsRemaining -= 1;
+          if (freeAdj.length > 0) {
+            n.pos = pickRandom(state, freeAdj);
+          }
+
+          if (n.kind === 'corpse' && !state.winner) {
+            const victims = state.pieces.filter((p) => chebyshevDist(p.pos, n.pos) <= 1);
+            if (victims.length > 0) {
+              const hit = pickRandom(state, victims);
+              events.push(
+                { type: 'vfx_beam', kind: 'corpse_lunge', from: { ...n.pos }, to: { ...hit.pos } },
+                { type: 'vfx_burst', kind: 'corpse_bite', pos: { ...hit.pos } },
+                { type: 'sound', sfx: 'corpseBite' }
+              );
+              addLog(
+                state,
+                `Дикий Нейтральный Труп побрёл на ${formatCoord(n.pos, boardSize)} и атаковал ${getPieceDef(hit).name}!`,
+                'warning'
+              );
+              eliminateChessPiece(state, hit, null, events, 'Дикий Нейтральный Труп', { isIndirect: true });
+            } else if (!samePos(prevPos, n.pos)) {
+              addLog(
+                state,
+                `Дикий Нейтральный Труп (без приказа) побрёл на ${formatCoord(n.pos, boardSize)}.`,
+                'info'
+              );
+            }
+          }
+
+          n.turnsRemaining -= 1;
+        }
       }
 
       if (n.turnsRemaining > 0) {

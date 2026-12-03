@@ -150,7 +150,7 @@ describe('Audio System — v2 Defaults, Migration & BASE_URL Portability', () =>
     expect(loadAudioSettings(brokenStore)).toEqual(DEFAULT_AUDIO_SETTINGS);
   });
 
-  it('catalogs all 18 music tracks (6 per mood incl. Brute Force & 9 new CC0) & 53 studio SFX and resolves BASE_URL cleanly', () => {
+  it('catalogs all 18 music tracks (6 per mood incl. Brute Force & v1.2.1 Trace Agent / Maximum Overdrive) & 86 studio SFX and resolves BASE_URL cleanly', () => {
     expect(ALL_MUSIC_TRACK_PATHS).toHaveLength(18);
     expect(MUSIC_TRACK_CATALOG.menu).toHaveLength(6);
     expect(MUSIC_TRACK_CATALOG.chess).toHaveLength(6);
@@ -158,12 +158,14 @@ describe('Audio System — v2 Defaults, Migration & BASE_URL Portability', () =>
     expect(MUSIC_TRACK_CATALOG.chess[0].title).toBe('Brute Force');
     expect(MUSIC_TRACK_CATALOG.chess[0].artist).toBe('Vitalezzz');
     expect(MUSIC_TRACK_CATALOG.menu[3].path).toBe('audio/music/menu_4.mp3');
+    expect(MUSIC_TRACK_CATALOG.menu[3].title).toBe('Trace Agent');
+    expect(MUSIC_TRACK_CATALOG.menu[4].title).toBe('Maximum Overdrive');
     expect(MUSIC_TRACK_CATALOG.menu[5].path).toBe('audio/music/menu_6.mp3');
     expect(MUSIC_TRACK_CATALOG.chess[4].path).toBe('audio/music/chess_5.mp3');
     expect(MUSIC_TRACK_CATALOG.boss[5].path).toBe('audio/music/boss_6.mp3');
-    expect(Object.keys(SFX_VARIANT_PATHS)).toHaveLength(17);
+    expect(Object.keys(SFX_VARIANT_PATHS)).toHaveLength(28);
     expect(Object.values(SFX_VARIANT_PATHS).every((arr) => arr.length === 3)).toBe(true);
-    expect(ALL_SFX_ASSET_PATHS).toHaveLength(53);
+    expect(ALL_SFX_ASSET_PATHS).toHaveLength(86);
 
     expect(resolveAudioAssetUrl(MUSIC_TRACK_PATHS.chess, '/')).toBe('/audio/music/chess_1.mp3');
     expect(resolveAudioAssetUrl(MUSIC_TRACK_CATALOG.boss[0].path, '/board-breakers')).toBe(
@@ -294,7 +296,7 @@ describe('Audio System — 3x SFX Variants, Non-Repeating Random, Trim & Fallbac
     ).toBe(0);
   });
 
-  it('reports 53 SFX in diagnostics and silently falls back on 404 or network error', async () => {
+  it('reports 86 SFX in diagnostics and silently falls back on 404 or network error', async () => {
     const fallbacks: Array<{ kind: string; key: string }> = [];
     const failingFetch404 = (async () => ({ ok: false, status: 404 })) as unknown as typeof fetch;
 
@@ -305,7 +307,7 @@ describe('Audio System — 3x SFX Variants, Non-Repeating Random, Trim & Fallbac
       onFallback: (kind, key) => fallbacks.push({ kind, key }),
     });
 
-    expect(engine404.getDiagnostics().totalSfxCount).toBe(53);
+    expect(engine404.getDiagnostics().totalSfxCount).toBe(86);
     const loaded = await engine404.loadSfxSampleForTest('sandevistan', 2);
     expect(loaded).toBe(false);
     expect(engine404.isSfxFallbackActive('sandevistan', 2)).toBe(true);

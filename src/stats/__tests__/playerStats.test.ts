@@ -78,10 +78,10 @@ function createHarness(initialTimeMs = Date.UTC(2026, 5, 1, 12, 0, 0), storage?:
   };
 }
 
-describe('playerStats (v1.2.0)', () => {
-  it('exposes APP_VERSION synced with package.json (1.2.0)', () => {
+describe('playerStats (v1.2.1)', () => {
+  it('exposes APP_VERSION synced with package.json (1.2.1)', () => {
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe('1.2.0');
+    expect(APP_VERSION).toBe('1.2.1');
   });
 
   it('migrates and preserves v1.1.0 localStorage stats cleanly in v1.2.0', () => {

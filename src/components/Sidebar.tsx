@@ -13,7 +13,7 @@ import {
   getPassiveBadgeStatus,
   getPieceStatusChips,
 } from '../engine/statusMeta';
-import { AbilityId, GameState, Piece, Team } from '../engine/types';
+import { AbilityId, GameState, NeutralEntity, Piece, Team } from '../engine/types';
 import { P2PConnectionStatus } from '../network/p2p';
 import { PeerRole } from '../network/protocol';
 import { shareOrCopy } from '../platform/device';
@@ -30,10 +30,12 @@ import {
   Loader2,
   Shield,
   SkipForward,
+  Skull,
   Sparkles,
   Swords,
   Wifi,
   WifiOff,
+  X,
   Zap,
 } from 'lucide-react';
 import { HowToPlayGuide } from './HowToPlayGuide';
@@ -53,6 +55,7 @@ export interface OnlineHudInfo {
 interface SidebarProps {
   state: GameState;
   selectedPiece: Piece | null;
+  selectedCorpse?: NeutralEntity | null;
   activeAbilityId: AbilityId | null;
   aiThinking: boolean;
   onlineInfo?: OnlineHudInfo | null;
@@ -60,6 +63,7 @@ interface SidebarProps {
   onDownloadRecording?: () => void;
   onOpenBugReport?: () => void;
   onSelectAbility: (abilityId: AbilityId) => void;
+  onCancelCorpse?: () => void;
   onEndTurn: () => void;
 }
 
@@ -76,6 +80,7 @@ const LOG_TONE_CLASSES: Record<GameState['log'][number]['tone'], string> = {
 export const Sidebar: React.FC<SidebarProps> = ({
   state,
   selectedPiece,
+  selectedCorpse = null,
   activeAbilityId,
   aiThinking,
   onlineInfo = null,
@@ -83,6 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onDownloadRecording,
   onOpenBugReport,
   onSelectAbility,
+  onCancelCorpse,
   onEndTurn,
 }) => {
   const [guideOpen, setGuideOpen] = useState(false);
@@ -92,6 +98,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const kingInRaid = isBossMode
     ? state.pieces.find((p) => p.type === 'king')
     : undefined;
+  const kingInRaidDef = kingInRaid ? getPieceDef(kingInRaid) : null;
+  const kingPassiveLabel = kingInRaid
+    ? kingInRaid.unitId === 'tf2_heavy'
+      ? kingInRaid.heavySpunUp
+        ? 'Раскрутка (-25%)'
+        : 'Миниган готов'
+      : kingInRaid.unitId === 'mc_jebus'
+        ? kingInRaid.passiveUsed
+          ? 'Спасение потрачено'
+          : 'Спасение готово'
+        : kingInRaid.passiveUsed
+          ? 'Неубиваемый потрачен'
+          : 'Неубиваемый готов'
+    : '';
 
   const selectedDef = selectedPiece ? getPieceDef(selectedPiece) : null;
   const activeAbilitiesForPiece = selectedPiece ? getActiveAbilities(selectedPiece) : [];
@@ -329,16 +349,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* "Защищай Короля!" HUD strip in Boss Raid */}
-        {isBossMode && kingInRaid && (
+        {/* "Защищай Короля!" HUD strip in Boss Raid (supports Crossover, TF2 & Madness Kings) */}
+        {isBossMode && kingInRaid && kingInRaidDef && (
           <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-2">
             <div className="flex items-center gap-2">
               <Crown className="h-4 w-4 shrink-0 fill-amber-400 text-amber-300" />
               <div>
                 <div className="text-xs font-black text-amber-200">Защищай Короля!</div>
                 <div className="text-[11px] text-amber-100/80">
-                  Майкл Майерс: {kingInRaid.hp}/{kingInRaid.maxHp} HP •{' '}
-                  {kingInRaid.passiveUsed ? 'Неубиваемый потрачен' : 'Неубиваемый готов'}
+                  {kingInRaidDef.name}: {kingInRaid.hp}/{kingInRaid.maxHp} HP • {kingPassiveLabel}
                 </div>
               </div>
             </div>
@@ -449,9 +468,70 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {/* Selected Piece Inspector + All Abilities */}
+      {/* Selected Piece / Neutral Corpse Inspector + All Abilities */}
       <div className="rounded-2xl border border-slate-800 bg-obsidian-900/90 p-3.5 shadow-lg">
-        {selectedPiece && selectedDef ? (
+        {selectedCorpse ? (
+          <div data-testid="corpse-command-card" className="space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-amber-400 bg-amber-950/80 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.45)]">
+                  <Skull className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="text-sm font-black text-amber-200">Приказ Трупу</h3>
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black text-amber-200 ring-1 ring-amber-400/40">
+                      {selectedCorpse.turnsRemaining}х
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    100% управление • Без шанса провала
+                  </div>
+                </div>
+              </div>
+              {onCancelCorpse && (
+                <button
+                  type="button"
+                  data-testid="cancel-corpse-btn"
+                  onClick={onCancelCorpse}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 transition hover:border-amber-400 hover:text-white cursor-pointer"
+                  aria-label="Отменить приказ Трупу"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-2.5 text-[11px] leading-snug">
+              <div className="flex items-center gap-2 text-emerald-300">
+                <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                <span>
+                  <strong>Зелёная клетка</strong> — 100% переместить Труп на 1 шаг.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-rose-300">
+                <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-rose-400 shadow-[0_0_6px_#f43f5e]" />
+                <span>
+                  <strong>Красная клетка</strong> — 100% натравить Труп на врага!
+                </span>
+              </div>
+              <p className="pt-1 text-[10.5px] text-slate-400">
+                Управляемый Труп безопасен для ваших фигур в этом раунде. Если не отдавать приказ —
+                в конце раунда он бродит сам как дикий зомби.
+              </p>
+            </div>
+
+            {onCancelCorpse && (
+              <button
+                type="button"
+                onClick={onCancelCorpse}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-black uppercase tracking-wider text-amber-200 transition hover:bg-amber-500/25 cursor-pointer"
+              >
+                Отменить приказ (Esc)
+              </button>
+            )}
+          </div>
+        ) : selectedPiece && selectedDef ? (
           <div>
             <div className="flex items-center gap-3">
               <div className="relative h-14 w-14 shrink-0">

@@ -89,6 +89,55 @@ export function playClassicSfx(
       });
       break;
     }
+    case 'iceFreeze':
+      tone(ctx, destination, 'triangle', 1760, 2640, t, 0.12, 0.11);
+      tone(ctx, destination, 'sine', 2200, 1320, t + 0.05, 0.22, 0.1);
+      noiseBurst(ctx, destination, t, 0.16, 0.09, 4200);
+      break;
+    case 'explosion':
+      tone(ctx, destination, 'sawtooth', 160, 36, t, 0.34, 0.2);
+      noiseBurst(ctx, destination, t, 0.3, 0.2, 650);
+      break;
+    case 'sniperShot':
+      noiseBurst(ctx, destination, t, 0.08, 0.2, 3600);
+      tone(ctx, destination, 'square', 1100, 140, t, 0.12, 0.15);
+      break;
+    case 'minigun':
+      [0, 0.065, 0.13, 0.195].forEach((off) => {
+        noiseBurst(ctx, destination, t + off, 0.045, 0.15, 1900);
+        tone(ctx, destination, 'sawtooth', 290, 95, t + off, 0.05, 0.12);
+      });
+      break;
+    case 'lightning':
+      tone(ctx, destination, 'sawtooth', 1800, 320, t, 0.18, 0.14);
+      tone(ctx, destination, 'square', 1340, 240, t + 0.05, 0.16, 0.11);
+      noiseBurst(ctx, destination, t, 0.18, 0.14, 3800);
+      break;
+    case 'webSnap':
+      tone(ctx, destination, 'triangle', 720, 280, t, 0.09, 0.12);
+      noiseBurst(ctx, destination, t + 0.03, 0.08, 0.1, 2200);
+      break;
+    case 'disguise':
+      noiseBurst(ctx, destination, t, 0.18, 0.12, 1200);
+      tone(ctx, destination, 'sine', 520, 220, t, 0.2, 0.1);
+      break;
+    case 'hypnosis':
+      tone(ctx, destination, 'sine', 420, 680, t, 0.14, 0.12);
+      tone(ctx, destination, 'sine', 680, 340, t + 0.12, 0.18, 0.12);
+      break;
+    case 'waterWind':
+      noiseBurst(ctx, destination, t, 0.28, 0.14, 1500);
+      tone(ctx, destination, 'sine', 300, 140, t, 0.24, 0.1);
+      break;
+    case 'buffFestive':
+      [523.25, 659.25, 783.99].forEach((freq, idx) => {
+        tone(ctx, destination, 'triangle', freq, freq * 1.04, t + idx * 0.07, 0.16, 0.12);
+      });
+      break;
+    case 'corpseBite':
+      tone(ctx, destination, 'sawtooth', 220, 75, t, 0.16, 0.16);
+      noiseBurst(ctx, destination, t + 0.02, 0.11, 0.14, 1400);
+      break;
   }
 }
 

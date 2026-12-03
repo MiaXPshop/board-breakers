@@ -13,7 +13,7 @@ import {
   getPassiveBadgeStatus,
   getPieceStatusChips,
 } from '../engine/statusMeta';
-import { AbilityId, GameState, Piece } from '../engine/types';
+import { AbilityId, GameState, NeutralEntity, Piece } from '../engine/types';
 import {
   canNativeShare,
   hapticFeedback,
@@ -36,6 +36,7 @@ import {
   Shield,
   ShieldAlert,
   SkipForward,
+  Skull,
   Snowflake,
   Sparkles,
   Swords,
@@ -155,23 +156,32 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
           <span className="truncate">{boss.nextIntentText}</span>
         </div>
 
-        {king && (
-          <div
-            data-testid="mobile-king-mini"
-            className="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-bold text-amber-200 ring-1 ring-amber-400/35"
-          >
-            <Crown className="h-3 w-3 fill-amber-400 text-amber-300" />
-            <span className="font-mono">
-              {king.hp}/{king.maxHp}
-            </span>
-            {!king.passiveUsed && (
-              <ShieldAlert
-                className="h-3 w-3 text-amber-300"
-                aria-label="Неубиваемый активен"
-              />
-            )}
-          </div>
-        )}
+        {king && (() => {
+          const kingDef = getPieceDef(king);
+          const hasPassiveShield =
+            king.unitId === 'tf2_heavy' ? Boolean(king.heavySpunUp) : !king.passiveUsed;
+          const shieldLabel =
+            king.unitId === 'tf2_heavy'
+              ? 'Раскрутка активна (-25% урона)'
+              : king.unitId === 'mc_jebus'
+                ? 'Спасение активно'
+                : 'Неубиваемый активен';
+          return (
+            <div
+              data-testid="mobile-king-mini"
+              title={`Король: ${kingDef.name}`}
+              className="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-bold text-amber-200 ring-1 ring-amber-400/35"
+            >
+              <Crown className="h-3 w-3 fill-amber-400 text-amber-300" />
+              <span className="font-mono">
+                {king.hp}/{king.maxHp}
+              </span>
+              {hasPassiveShield && (
+                <ShieldAlert className="h-3 w-3 text-amber-300" aria-label={shieldLabel} />
+              )}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
@@ -185,12 +195,14 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
 interface MobileBottomSlotProps {
   state: GameState;
   selectedPiece: Piece | null;
+  selectedCorpse?: NeutralEntity | null;
   inspectedEntity: HoveredEntity | null;
   activeAbilityId: AbilityId | null;
   aiThinking: boolean;
   isTouch: boolean;
   onlineInfo?: OnlineHudInfo | null;
   onSelectAbility: (abilityId: AbilityId) => void;
+  onCancelCorpse?: () => void;
   onEndTurn: () => void;
   onCloseInspect: () => void;
 }
@@ -198,12 +210,14 @@ interface MobileBottomSlotProps {
 export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
   state,
   selectedPiece,
+  selectedCorpse = null,
   inspectedEntity,
   activeAbilityId,
   aiThinking,
   isTouch,
   onlineInfo = null,
   onSelectAbility,
+  onCancelCorpse,
   onEndTurn,
   onCloseInspect,
 }) => {
@@ -519,7 +533,51 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
         </div>
       )}
 
-      {selectedPiece && selectedDef ? (
+      {selectedCorpse ? (
+        <div data-testid="corpse-command-card" className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-amber-400 bg-amber-950/85 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.45)]">
+                <Skull className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-xs font-black text-amber-200">
+                    Приказ Трупу ({selectedCorpse.turnsRemaining}х)
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  100% управление • Безопасен для своих
+                </div>
+              </div>
+            </div>
+            {onCancelCorpse && (
+              <button
+                type="button"
+                data-testid="cancel-corpse-btn"
+                onClick={() => {
+                  hapticFeedback('tap');
+                  onCancelCorpse();
+                }}
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-black text-amber-200 transition active:scale-95 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Отмена</span>
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 rounded-xl border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 text-[10.5px]">
+            <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Зелёная = 100% шаг
+            </span>
+            <span className="inline-flex items-center gap-1 font-bold text-rose-300">
+              <span className="h-2 w-2 rounded-full bg-rose-400" />
+              Красная = 100% атака врага
+            </span>
+          </div>
+        </div>
+      ) : selectedPiece && selectedDef ? (
         <div className="space-y-2">
           {/* Selected Hero compact header + End Turn button */}
           <div className="flex items-center justify-between gap-2">

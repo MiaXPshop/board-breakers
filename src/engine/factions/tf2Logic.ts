@@ -8,15 +8,17 @@ import {
   chebyshevDist,
   formatCoord,
   getBoardSize,
+  getMinionAt,
   getObstacleAt,
   getPieceAt,
   inBounds,
+  isBossAt,
   isCellFree,
   nextUid,
   samePos,
 } from '../board';
 import { getPieceDef } from '../characters';
-import { eliminateChessPiece } from '../combat';
+import { damageBoss, damageMinion, eliminateChessPiece } from '../combat';
 import { AbilityDefinition, resolvePieceUnitId } from './index';
 import { GameEvent, GameState, MoveOption, Piece, Pos, Team } from '../types';
 
@@ -263,6 +265,25 @@ export function tf2AbilityTargetProvider(
 
     case 'tf2_uber_charge': {
       const targets: Pos[] = [];
+      if (state.mode === 'boss_raid') {
+        // Dual mode in Boss Raid: heal any ally within radius 2 OR blast Boss/Minion within radius 2!
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const p = { row: piece.pos.row + dr, col: piece.pos.col + dc };
+            if (!inBounds(p, boardSize)) continue;
+            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+              targets.push(p);
+              continue;
+            }
+            const ally = getPieceAt(state, p);
+            if (ally && ally.team === piece.team && ally.hp < ally.maxHp) {
+              targets.push(p);
+            }
+          }
+        }
+        return { handled: true, targets };
+      }
       for (const d of ALL_EIGHT_DIRS) {
         const p = { row: piece.pos.row + d.row, col: piece.pos.col + d.col };
         if (!inBounds(p, boardSize)) continue;
@@ -274,14 +295,25 @@ export function tf2AbilityTargetProvider(
 
     case 'tf2_minigun': {
       const targets: Pos[] = [];
+      const range = state.mode === 'boss_raid' ? 3 : 2;
       for (const d of ALL_EIGHT_DIRS) {
-        for (let step = 1; step <= 2; step++) {
+        for (let step = 1; step <= range; step++) {
           const p = { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step };
           if (!inBounds(p, boardSize)) break;
           const obs = getObstacleAt(state, p);
           if (obs) {
-            if (obs.kind === 'turret' && obs.owner !== piece.team) targets.push(p);
+            if (state.mode !== 'boss_raid' && obs.kind === 'turret' && obs.owner !== piece.team) {
+              targets.push(p);
+            }
             break;
+          }
+          if (state.mode === 'boss_raid') {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+              targets.push(p);
+              break;
+            }
+            if (getPieceAt(state, p)) break;
+            continue;
           }
           const occ = getPieceAt(state, p);
           if (occ) {
@@ -327,12 +359,18 @@ export function tf2AbilityExecutor(
         (piece.team === 'black' && piece.pos.row === boardSize - 1)
       ) {
         promoteScoutToSpy(state, piece, events);
+        if (state.mode === 'boss_raid') {
+          piece.maxHp = 42;
+          piece.hp = Math.min(42, piece.hp + 10);
+          piece.attack = 26;
+        }
       }
 
       events.push(
-        { type: 'move', pieceId: piece.id, from, to: { ...targetPos }, sandevistan: true },
+        { type: 'move', pieceId: piece.id, from, to: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'speed_dash', from, to: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'ДВОЙНОЙ РЫВОК!', color: 'cyan' },
-        { type: 'sound', sfx: 'sandevistan' }
+        { type: 'sound', sfx: 'waterWind' }
       );
       addLog(
         state,
@@ -347,11 +385,11 @@ export function tf2AbilityExecutor(
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_burst', kind: 'shadow_step', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'disguise_smoke', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'МАСКИРОВКА!', color: 'violet' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'sound', sfx: 'disguise' }
       );
-      addLog(state, 'Шпион активировал Маскировку (1 ход неуязвимости к обычным атакам)!', 'ability');
+      addLog(state, 'Шпион активировал Маскировку (защита от следующей атаки)!', 'ability');
       return { handled: true, ok: true, consumedTurnAction: true };
     }
 
@@ -370,7 +408,7 @@ export function tf2AbilityExecutor(
         sourcePieceId: piece.id,
       });
       events.push(
-        { type: 'vfx_burst', kind: 'obsidian', pos: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'turret_deploy', pos: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'ТУРЕЛЬ!', color: 'amber' },
         { type: 'sound', sfx: 'obsidian' }
       );
@@ -382,15 +420,38 @@ export function tf2AbilityExecutor(
       const origin = { ...piece.pos };
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_burst', kind: 'phase2', pos: origin },
+        { type: 'vfx_burst', kind: 'explosion', pos: origin },
         { type: 'floating_text', pos: origin, text: 'ПОДРЫВ!', color: 'red' },
-        { type: 'sound', sfx: 'bossRoar' }
-      );
-      const targets = state.pieces.filter(
-        (p) => p.id !== piece.id && chebyshevDist(p.pos, origin) <= 1
+        { type: 'sound', sfx: 'explosion' }
       );
       // Remove Demoman himself first
       state.pieces = state.pieces.filter((p) => p.id !== piece.id);
+      if (state.mode === 'boss_raid') {
+        // In Boss Raid, Demoman blast spares allied heroes and deals massive 40 DMG to Boss & Minions in radius 1!
+        let hitBoss = false;
+        for (const d of ALL_EIGHT_DIRS) {
+          if (state.winner) break;
+          const p = { row: origin.row + d.row, col: origin.col + d.col };
+          if (!inBounds(p, boardSize)) continue;
+          const minion = getMinionAt(state, p);
+          if (minion) {
+            damageMinion(state, minion, abilityDef.bossDamage || 40, 'Подрыв Подрывника', events);
+          } else if (!hitBoss && isBossAt(state.boss, p)) {
+            hitBoss = true;
+            damageBoss(state, abilityDef.bossDamage || 40, p, 'Подрыв Подрывника', events);
+          }
+        }
+        addLog(
+          state,
+          `Подрывник совершил мощный самоподрыв на ${formatCoord(origin, boardSize)} (союзники не пострадали)!`,
+          'ability'
+        );
+        return { handled: true, ok: true, consumedTurnAction: true };
+      }
+
+      const targets = state.pieces.filter(
+        (p) => p.id !== piece.id && chebyshevDist(p.pos, origin) <= 1
+      );
       for (const t of targets) {
         if (state.winner) break;
         const alive = state.pieces.find((p) => p.id === t.id);
@@ -411,9 +472,9 @@ export function tf2AbilityExecutor(
       piece.cooldowns[abilityDef.id] = 99;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_burst', kind: 'revive', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'sticky_jump', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'ЛИПУЧКА ГОТОВА!', color: 'amber' },
-        { type: 'sound', sfx: 'obsidian' }
+        { type: 'sound', sfx: 'waterWind' }
       );
       addLog(state, 'Подрывник заложил липучку — на следующем ходу доступен прыжок 3+1!', 'ability');
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -424,11 +485,11 @@ export function tf2AbilityExecutor(
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_burst', kind: 'hit', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'В ЗАСАДЕ!', color: 'amber' },
-        { type: 'sound', sfx: 'uiClick' }
+        { type: 'sound', sfx: 'buffFestive' }
       );
-      addLog(state, 'Снайпер засел в засаде — на следующем ходу стреляет до края доски!', 'ability');
+      addLog(state, 'Снайпер засел в засаде — на следующем ходу усиленный выстрел до края доски!', 'ability');
       return { handled: true, ok: true, consumedTurnAction: true };
     }
 
@@ -452,9 +513,10 @@ export function tf2AbilityExecutor(
       state.lastMove = { from: posA, to: posB, kind: 'swap', pieceId: first.id };
 
       events.push(
-        { type: 'vfx_beam', kind: 'shadow_step', from: posA, to: posB },
+        { type: 'vfx_beam', kind: 'medic_beam', from: posA, to: posB },
+        { type: 'vfx_burst', kind: 'medic_heal', pos: posB },
         { type: 'floating_text', pos: posB, text: 'ПЕРЕСТАНОВКА!', color: 'lime' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'sound', sfx: 'buffFestive' }
       );
       addLog(
         state,
@@ -466,6 +528,47 @@ export function tf2AbilityExecutor(
 
     case 'tf2_uber_charge': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
+      if (state.mode === 'boss_raid') {
+        const ally = getPieceAt(state, targetPos);
+        if (ally && ally.team === piece.team) {
+          const healAmt = abilityDef.raidHeal ?? 22;
+          const healed = Math.min(healAmt, ally.maxHp - ally.hp);
+          if (healed <= 0) return { handled: true, ok: false, consumedTurnAction: false };
+          ally.hp += healed;
+          piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
+          state.stats.abilitiesUsed += 1;
+          events.push(
+            { type: 'vfx_beam', kind: 'medic_beam', from: { ...piece.pos }, to: { ...targetPos } },
+            { type: 'vfx_burst', kind: 'medic_heal', pos: { ...targetPos } },
+            { type: 'floating_text', pos: { ...targetPos }, text: `+${healed} HP`, color: 'lime' },
+            { type: 'sound', sfx: 'buffFestive' }
+          );
+          addLog(
+            state,
+            `Медик вылечил ${getPieceDef(ally).name} Убер-зарядом (+${healed} HP → ${ally.hp}/${ally.maxHp})!`,
+            'ability'
+          );
+          return { handled: true, ok: true, consumedTurnAction: true };
+        }
+        const minion = getMinionAt(state, targetPos);
+        if (minion || isBossAt(state.boss, targetPos)) {
+          piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
+          state.stats.abilitiesUsed += 1;
+          events.push(
+            { type: 'vfx_beam', kind: 'medic_beam', from: { ...piece.pos }, to: { ...targetPos } },
+            { type: 'floating_text', pos: { ...targetPos }, text: 'УБЕР-ЗАРЯД!', color: 'cyan' },
+            { type: 'sound', sfx: 'laser' }
+          );
+          if (minion) {
+            damageMinion(state, minion, abilityDef.bossDamage || 26, 'Убер-заряд Медика', events);
+          } else {
+            damageBoss(state, abilityDef.bossDamage || 26, targetPos, 'Убер-заряд Медика', events);
+          }
+          return { handled: true, ok: true, consumedTurnAction: true };
+        }
+        return { handled: true, ok: false, consumedTurnAction: false };
+      }
+
       const victim = getPieceAt(state, targetPos);
       if (!victim || victim.team === piece.team) {
         return { handled: true, ok: false, consumedTurnAction: false };
@@ -473,7 +576,7 @@ export function tf2AbilityExecutor(
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_beam', kind: 'laser', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'medic_beam', from: { ...piece.pos }, to: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'УБЕР-ЗАРЯД!', color: 'cyan' },
         { type: 'sound', sfx: 'laser' }
       );
@@ -487,10 +590,19 @@ export function tf2AbilityExecutor(
       piece.heavySpunUp = false;
       state.stats.abilitiesUsed += 1;
       events.push(
-        { type: 'vfx_beam', kind: 'wall_laser', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'minigun_burst', from: { ...piece.pos }, to: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'МИНИГАН!', color: 'red' },
-        { type: 'sound', sfx: 'laser' }
+        { type: 'sound', sfx: 'minigun' }
       );
+      if (state.mode === 'boss_raid') {
+        const minion = getMinionAt(state, targetPos);
+        if (minion) {
+          damageMinion(state, minion, abilityDef.bossDamage || 26, 'Миниган Пулемётчика', events);
+        } else if (isBossAt(state.boss, targetPos)) {
+          damageBoss(state, abilityDef.bossDamage || 26, targetPos, 'Миниган Пулемётчика', events);
+        }
+        return { handled: true, ok: true, consumedTurnAction: true };
+      }
       const obs = getObstacleAt(state, targetPos);
       if (obs && obs.kind === 'turret' && obs.owner !== piece.team) {
         state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
@@ -534,15 +646,47 @@ export function tickTurretsForTeam(state: GameState, team: Team, events: GameEve
 
   for (const turret of turrets) {
     if (state.winner) break;
+
+    if (state.mode === 'boss_raid') {
+      // In Boss Raid, Engineer Turret auto-fires at Boss or Minion within Chebyshev radius 2 for 14 DMG!
+      let fired = false;
+      for (let dr = -2; dr <= 2 && !fired; dr++) {
+        for (let dc = -2; dc <= 2 && !fired; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const p = { row: turret.pos.row + dr, col: turret.pos.col + dc };
+          if (!inBounds(p, boardSize)) continue;
+          const minion = getMinionAt(state, p);
+          if (minion) {
+            events.push(
+              { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: p },
+              { type: 'floating_text', pos: p, text: 'ТУРЕЛЬ!', color: 'amber' },
+              { type: 'sound', sfx: 'minigun' }
+            );
+            damageMinion(state, minion, 14, 'Авто-турель Инженера', events);
+            fired = true;
+          } else if (isBossAt(state.boss, p)) {
+            events.push(
+              { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: p },
+              { type: 'floating_text', pos: p, text: 'ТУРЕЛЬ!', color: 'amber' },
+              { type: 'sound', sfx: 'minigun' }
+            );
+            damageBoss(state, 14, p, 'Авто-турель Инженера', events);
+            fired = true;
+          }
+        }
+      }
+      continue;
+    }
+
     for (const d of ORTHO_DIRS) {
       const p = { row: turret.pos.row + d.row, col: turret.pos.col + d.col };
       if (!inBounds(p, boardSize)) continue;
       const target = getPieceAt(state, p);
       if (target && (turret.owner === 'neutral' || target.team !== turret.owner)) {
         events.push(
-          { type: 'vfx_beam', kind: 'wall_laser', from: { ...turret.pos }, to: { ...p } },
+          { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: { ...p } },
           { type: 'floating_text', pos: { ...p }, text: 'ТУРЕЛЬ!', color: 'amber' },
-          { type: 'sound', sfx: 'laser' }
+          { type: 'sound', sfx: 'minigun' }
         );
         eliminateChessPiece(state, target, null, events, 'Авто-турель Инженера', {
           isIndirect: true,

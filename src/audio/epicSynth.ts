@@ -188,6 +188,72 @@ export class EpicSynthEngine {
         this.subPunch(ctx, destination, 98, 32, t + 0.28, 0.55, 0.36 * scale);
         break;
       }
+
+      case 'iceFreeze':
+        this.filteredOsc(ctx, rev ?? destination, 'triangle', 1860, 2960, t, 0.16, 0.16 * scale, 5200);
+        this.filteredOsc(ctx, rev ?? destination, 'sine', 2400, 1100, t + 0.06, 0.26, 0.14 * scale, 4800);
+        this.filteredNoise(ctx, destination, rev, t, 0.2, 0.2 * scale, 'highpass', 3200, 1.4, 0.35);
+        break;
+
+      case 'explosion':
+        this.subPunch(ctx, destination, 120, 24, t, 0.48, 0.45 * scale);
+        this.distortedSweep(ctx, destination, rev, 'sawtooth', 180, 38, t, 0.4, 0.28 * scale, 85, 0.38);
+        this.filteredNoise(ctx, destination, rev, t, 0.38, 0.3 * scale, 'lowpass', 950, 1.1, 0.35);
+        break;
+
+      case 'sniperShot':
+        this.subPunch(ctx, destination, 190, 52, t, 0.14, 0.34 * scale);
+        this.filteredNoise(ctx, destination, rev, t, 0.12, 0.32 * scale, 'highpass', 2400, 1.0, 0.25);
+        this.distortedSweep(ctx, destination, rev, 'square', 1320, 160, t, 0.14, 0.22 * scale, 50, 0.2);
+        break;
+
+      case 'minigun':
+        [0, 0.075, 0.15, 0.225].forEach((off) => {
+          this.subPunch(ctx, destination, 165, 55, t + off, 0.07, 0.26 * scale);
+          this.filteredNoise(ctx, destination, rev, t + off, 0.055, 0.24 * scale, 'bandpass', 1800, 1.2, 0.15);
+        });
+        break;
+
+      case 'lightning':
+        this.distortedSweep(ctx, destination, rev, 'sawtooth', 2200, 280, t, 0.24, 0.24 * scale, 75, 0.35);
+        this.filteredNoise(ctx, destination, rev, t, 0.24, 0.26 * scale, 'highpass', 2800, 1.2, 0.35);
+        this.subPunch(ctx, destination, 130, 36, t + 0.03, 0.24, 0.3 * scale);
+        break;
+
+      case 'webSnap':
+        this.filteredOsc(ctx, destination, 'triangle', 840, 240, t, 0.12, 0.18 * scale, 2600);
+        this.filteredNoise(ctx, destination, rev, t + 0.02, 0.12, 0.2 * scale, 'bandpass', 2100, 2.0, 0.2);
+        break;
+
+      case 'disguise':
+        this.filteredNoise(ctx, destination, rev, t, 0.26, 0.24 * scale, 'bandpass', 900, 1.6, 0.45);
+        this.filteredOsc(ctx, rev ?? destination, 'sine', 620, 240, t, 0.26, 0.14 * scale, 1800);
+        break;
+
+      case 'hypnosis':
+        this.filteredOsc(ctx, rev ?? destination, 'sine', 380, 740, t, 0.18, 0.18 * scale, 2200);
+        this.filteredOsc(ctx, rev ?? destination, 'triangle', 740, 290, t + 0.14, 0.26, 0.16 * scale, 2000);
+        this.subPunch(ctx, destination, 84, 42, t, 0.34, 0.24 * scale);
+        break;
+
+      case 'waterWind':
+        this.filteredNoise(ctx, destination, rev, t, 0.36, 0.26 * scale, 'bandpass', 1100, 1.2, 0.45);
+        this.subPunch(ctx, destination, 110, 40, t, 0.3, 0.24 * scale);
+        break;
+
+      case 'buffFestive': {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, idx) => {
+          this.filteredOsc(ctx, rev ?? destination, 'triangle', freq, freq * 1.03, t + idx * 0.07, 0.24, 0.16 * scale, 3600);
+        });
+        break;
+      }
+
+      case 'corpseBite':
+        this.subPunch(ctx, destination, 140, 44, t, 0.18, 0.3 * scale);
+        this.distortedSweep(ctx, destination, rev, 'sawtooth', 260, 72, t, 0.18, 0.22 * scale, 65, 0.2);
+        this.filteredNoise(ctx, destination, rev, t + 0.02, 0.14, 0.22 * scale, 'bandpass', 1400, 1.5, 0.18);
+        break;
     }
   }
 

@@ -20,7 +20,8 @@ import {
 import { GameEvent, GameState, Minion, Piece, Pos, Team } from './types';
 
 export function isImmuneToKnockback(piece: Piece): boolean {
-  return resolvePieceUnitId(piece) === 'steve';
+  const unit = resolvePieceUnitId(piece);
+  return unit === 'steve' || unit === 'mc_tank';
 }
 
 export function isImmuneToIndirectExplosion(piece: Piece): boolean {
@@ -46,7 +47,7 @@ export function tryBlockControlWithKrypton(
   target.kryptonPassiveCd =
     state.mode !== 'boss_raid' && target.team !== state.activeTeam ? 5 : 4;
   events.push(
-    { type: 'vfx_burst', kind: 'revive', pos: { ...target.pos } },
+    { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...target.pos } },
     { type: 'floating_text', pos: { ...target.pos }, text: 'СТОЙКОСТЬ!', color: 'cyan' },
     { type: 'sound', sfx: 'obsidian' }
   );
@@ -89,10 +90,11 @@ export function tryTriggerMyersUndying(
 
   const label = unitId === 'mc_jebus' ? 'СПАСЕНИЕ!' : 'НЕУБИВАЕМЫЙ!';
   const def = getPieceDef(piece);
+  const burstKind = unitId === 'mc_jebus' ? 'holy_halo' : 'revive';
 
   events.push(
-    { type: 'vfx_burst', kind: 'revive', pos: oldPos },
-    { type: 'vfx_burst', kind: 'revive', pos: escapePos },
+    { type: 'vfx_burst', kind: burstKind, pos: oldPos },
+    { type: 'vfx_burst', kind: burstKind, pos: escapePos },
     { type: 'floating_text', pos: escapePos, text: label, color: 'amber' },
     { type: 'sound', sfx: 'revive' }
   );
@@ -146,24 +148,32 @@ export function eliminateChessPiece(
 
   // 2. TF2 Spy Disguise immunity (vulnerable ONLY to explosions)
   if ((victim.disguisedTurns ?? 0) > 0 && !options.isExplosion) {
-    events.push({
-      type: 'floating_text',
-      pos: { ...victim.pos },
-      text: 'МАСКИРОВКА!',
-      color: 'violet',
-    });
+    events.push(
+      { type: 'vfx_burst', kind: 'disguise_smoke', pos: { ...victim.pos } },
+      {
+        type: 'floating_text',
+        pos: { ...victim.pos },
+        text: 'МАСКИРОВКА!',
+        color: 'violet',
+      },
+      { type: 'sound', sfx: 'disguise' }
+    );
     addLog(state, `Шпион скрылся под маскировкой и избежал атаки!`, 'ability');
     return false;
   }
 
   // 3. Steve Diamond Armor: immune to indirect explosions
   if (options.isExplosion && options.isIndirect && isImmuneToIndirectExplosion(victim)) {
-    events.push({
-      type: 'floating_text',
-      pos: { ...victim.pos },
-      text: 'АЛМАЗНАЯ БРОНЯ!',
-      color: 'cyan',
-    });
+    events.push(
+      { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
+      {
+        type: 'floating_text',
+        pos: { ...victim.pos },
+        text: 'АЛМАЗНАЯ БРОНЯ!',
+        color: 'cyan',
+      },
+      { type: 'sound', sfx: 'obsidian' }
+    );
     addLog(state, 'Алмазная броня Стива заблокировала непрямой взрыв!', 'ability');
     return false;
   }
@@ -175,12 +185,16 @@ export function eliminateChessPiece(
     attackerUnit !== 'mc_tank' &&
     attackerUnit !== 'mc_hank'
   ) {
-    events.push({
-      type: 'floating_text',
-      pos: { ...victim.pos },
-      text: 'БРОНЯ GOL3M!',
-      color: 'amber',
-    });
+    events.push(
+      { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
+      {
+        type: 'floating_text',
+        pos: { ...victim.pos },
+        text: 'БРОНЯ GOL3M!',
+        color: 'amber',
+      },
+      { type: 'sound', sfx: 'obsidian' }
+    );
     addLog(
       state,
       'Голиаф (GOL3M) неуязвим для обычных атак — его пробивают только Танк, Хэнк и взрывы!',
@@ -219,7 +233,7 @@ export function eliminateChessPiece(
       victim.sithArmorCd =
         state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
       events.push(
-        { type: 'vfx_burst', kind: 'revive', pos: { ...victim.pos } },
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
         { type: 'floating_text', pos: { ...victim.pos }, text: 'БРОНЯ СИТХА!', color: 'violet' },
         { type: 'sound', sfx: 'obsidian' }
       );
@@ -248,8 +262,9 @@ export function eliminateChessPiece(
   if (options.isIndirect && victimUnit === 'vader' && (victim.sithArmorCd ?? 0) === 0) {
     victim.sithArmorCd = 3;
     events.push(
-      { type: 'vfx_burst', kind: 'revive', pos: { ...victim.pos } },
-      { type: 'floating_text', pos: { ...victim.pos }, text: 'БРОНЯ СИТХА!', color: 'violet' }
+      { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'БРОНЯ СИТХА!', color: 'violet' },
+      { type: 'sound', sfx: 'obsidian' }
     );
     addLog(state, 'Броня ситха поглотила непрямой удар (КД: 3 хода)!', 'ability');
     return false;
@@ -315,12 +330,15 @@ export function eliminateChessPiece(
       sourcePieceId: attacker.id,
       turnsRemaining: 2, // lasts through opponent's upcoming turn
     });
-    events.push({
-      type: 'floating_text',
-      pos: { ...options.attackerOrigin },
-      text: 'АДСКОЕ ПЛАМЯ!',
-      color: 'amber',
-    });
+    events.push(
+      { type: 'vfx_burst', kind: 'hellfire', pos: { ...options.attackerOrigin } },
+      {
+        type: 'floating_text',
+        pos: { ...options.attackerOrigin },
+        text: 'АДСКОЕ ПЛАМЯ!',
+        color: 'amber',
+      }
+    );
   }
 
   // Madness Rules: bloodstain on death cell (3 turns)
@@ -362,6 +380,10 @@ export function eliminateChessPiece(
 
   // Clown-minion death: stuns all surrounding pieces (radius 1) for 1 turn
   if (victimUnit === 'mc_clown') {
+    events.push(
+      { type: 'vfx_burst', kind: 'clown_chaos', pos: deathPos },
+      { type: 'sound', sfx: 'disguise' }
+    );
     for (const p of state.pieces) {
       if (chebyshevDist(p.pos, deathPos) <= 1) {
         if (!tryBlockControlWithKrypton(state, p, events)) {
@@ -413,9 +435,9 @@ export function eliminateChessPiece(
       (p) => p.id !== victim.id && chebyshevDist(p.pos, deathPos) <= 1
     );
     events.push(
-      { type: 'vfx_burst', kind: 'phase2', pos: deathPos },
+      { type: 'vfx_burst', kind: 'explosion', pos: deathPos },
       { type: 'floating_text', pos: deathPos, text: 'ПОДРЫВ!', color: 'red' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'explosion' }
     );
     addLog(state, 'Подрывник сдетонировал при гибели, накрыв радиус 1!', 'warning');
     for (const bt of blastTargets) {
@@ -541,16 +563,31 @@ export function damageHeroInRaid(
   let effectiveAmount = amount;
 
   if (!instantKill) {
+    // TF2 Spy Disguise: completely evades 1 boss telegraph attack!
+    if (heroUnit === 'tf2_spy' && (hero.disguisedTurns ?? 0) > 0) {
+      hero.disguisedTurns = 0;
+      events.push(
+        { type: 'vfx_burst', kind: 'disguise_smoke', pos: { ...hero.pos } },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'МАСКИРОВКА!', color: 'violet' },
+        { type: 'sound', sfx: 'disguise' }
+      );
+      addLog(state, `Шпион в Маскировке полностью уклонился от «${sourceName}»!`, 'ability');
+      return false;
+    }
+
     // Superman Kryptonian Resilience: reduces Boss damage by 40% once per 4 turns
     if (heroUnit === 'superman' && (hero.kryptonPassiveCd ?? 0) === 0) {
       effectiveAmount = Math.max(1, Math.round(amount * 0.6));
       hero.kryptonPassiveCd = 4;
-      events.push({
-        type: 'floating_text',
-        pos: { ...hero.pos },
-        text: 'СТОЙКОСТЬ -40%',
-        color: 'cyan',
-      });
+      events.push(
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...hero.pos } },
+        {
+          type: 'floating_text',
+          pos: { ...hero.pos },
+          text: 'СТОЙКОСТЬ -40%',
+          color: 'cyan',
+        }
+      );
       addLog(
         state,
         `Криптонская стойкость снизила урон по Супермену (${amount} → ${effectiveAmount})!`,
@@ -560,15 +597,35 @@ export function damageHeroInRaid(
       // Darth Vader Sith Armor: reduces Boss damage by 50% once per 3 turns
       effectiveAmount = Math.max(1, Math.round(amount * 0.5));
       hero.sithArmorCd = 3;
-      events.push({
-        type: 'floating_text',
-        pos: { ...hero.pos },
-        text: 'БРОНЯ -50%',
-        color: 'violet',
-      });
+      events.push(
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...hero.pos } },
+        {
+          type: 'floating_text',
+          pos: { ...hero.pos },
+          text: 'БРОНЯ -50%',
+          color: 'violet',
+        }
+      );
       addLog(
         state,
         `Броня ситха снизила урон по Дарту Вейдеру (${amount} → ${effectiveAmount})!`,
+        'ability'
+      );
+    } else if (heroUnit === 'tf2_heavy' && hero.heavySpunUp) {
+      // TF2 Heavy Spun-Up armor: reduces incoming boss damage by 25%
+      effectiveAmount = Math.max(1, Math.round(amount * 0.75));
+      events.push(
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...hero.pos } },
+        {
+          type: 'floating_text',
+          pos: { ...hero.pos },
+          text: 'РАСКРУТКА -25%',
+          color: 'amber',
+        }
+      );
+      addLog(
+        state,
+        `Раскрученный Пулемётчик снизил урон от «${sourceName}» (${amount} → ${effectiveAmount})!`,
         'ability'
       );
     }
@@ -607,6 +664,12 @@ export function damageHeroInRaid(
   // Hero falls
   const fallPos = { ...hero.pos };
   state.pieces = state.pieces.filter((p) => p.id !== hero.id);
+  state.fallenPieces.push({
+    team: hero.team,
+    type: hero.type,
+    unitId: heroUnit,
+    faction: hero.faction ?? state.factions.white,
+  });
   if (state.lockedPieceId === hero.id) {
     state.lockedPieceId = null;
   }
@@ -614,13 +677,13 @@ export function damageHeroInRaid(
   events.push({ type: 'vfx_burst', kind: 'hit', pos: fallPos });
   addLog(state, `${heroDef.name} пал от атаки «${sourceName}»!`, 'defeat');
 
-  // Boss Raid defeat condition: King (Michael Myers) dies
-  if (hero.type === 'king') {
+  // Boss Raid defeat condition: Squad King dies (Michael Myers / Heavy / Jebus)
+  if (isKingUnit(hero)) {
     state.winner = 'boss';
     if (state.matchStats && state.matchStats.endedAt === null) {
       state.matchStats.endedAt = Date.now();
     }
-    state.winReason = 'Король Майкл Майерс пал! Защита отряда прорвана.';
+    state.winReason = `Король ${heroDef.name} пал! Защита отряда прорвана.`;
     events.push(
       { type: 'sound', sfx: 'defeat' },
       { type: 'game_over', winner: 'boss', reason: state.winReason }

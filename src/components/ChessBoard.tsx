@@ -555,6 +555,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     ) : (
                       <span className={isDense ? 'text-[10px]' : 'text-sm'}>🐔</span>
                     )}
+                    {neutral.kind === 'corpse' && neutral.tamedThisTurn && (
+                      <span
+                        title="Труп под приказом в этом раунде"
+                        className="absolute -top-0.5 -left-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-[8px] font-black text-slate-950 shadow"
+                      >
+                        ✓
+                      </span>
+                    )}
                     <span className="absolute -right-0.5 -bottom-0.5 rounded bg-slate-950/95 px-0.5 text-[7.5px] font-black text-amber-200">
                       {neutral.turnsRemaining}х
                     </span>
@@ -804,9 +812,20 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             {abilityMode &&
               abilityTargets.map((t) => {
                 const { visualRow, visualCol } = visualCoords(t);
+                const isCorpseMode = Boolean(selectedCorpseId);
+                const isCorpseAttackTarget =
+                  isCorpseMode &&
+                  Boolean(
+                    getPieceAt(state, t) ||
+                      getObstacleAt(state, t)?.kind === 'turret'
+                  );
+
                 return (
                   <div
                     key={`ab-${posKey(t)}`}
+                    data-corpse-target={
+                      isCorpseMode ? (isCorpseAttackTarget ? 'attack' : 'move') : undefined
+                    }
                     style={{
                       left: `${visualCol * cellPct}%`,
                       top: `${visualRow * cellPct}%`,
@@ -815,13 +834,33 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     }}
                     className="absolute p-0.5 sm:p-1"
                   >
-                    <div className="flex h-full w-full items-center justify-center rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/20">
-                      <div
-                        className={`rounded-full bg-amber-300 shadow-[0_0_8px_#fbbf24] ${
-                          isDense ? 'h-2 w-2' : 'h-3 w-3'
-                        }`}
-                      />
-                    </div>
+                    {isCorpseMode ? (
+                      isCorpseAttackTarget ? (
+                        <div className="flex h-full w-full items-center justify-center rounded-lg border-2 border-rose-400 bg-rose-500/35 shadow-[0_0_14px_rgba(244,63,94,0.7),inset_0_0_10px_rgba(244,63,94,0.4)]">
+                          <Skull
+                            className={`text-rose-100 drop-shadow-[0_0_6px_#f43f5e] ${
+                              isDense ? 'h-3 w-3' : 'h-4 w-4'
+                            }`}
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center rounded-lg border-2 border-emerald-400 bg-emerald-500/25 shadow-[0_0_10px_rgba(16,185,129,0.5)]">
+                          <div
+                            className={`rounded-full bg-emerald-300 shadow-[0_0_8px_#34d399] ${
+                              isDense ? 'h-2.5 w-2.5' : 'h-3.5 w-3.5'
+                            }`}
+                          />
+                        </div>
+                      )
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center rounded-lg border-2 border-dashed border-amber-300 bg-amber-400/20">
+                        <div
+                          className={`rounded-full bg-amber-300 shadow-[0_0_8px_#fbbf24] ${
+                            isDense ? 'h-2 w-2' : 'h-3 w-3'
+                          }`}
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })}

@@ -233,17 +233,24 @@ export function createChessGame(
   return state;
 }
 
-export function createBossGame(bossId: BossId, seed = Date.now() >>> 0): GameState {
+export function createBossGame(
+  bossId: BossId,
+  seed = Date.now() >>> 0,
+  faction: FactionId = 'crossover'
+): GameState {
   const boss = createInitialBoss(bossId);
   const safeSeed = seed >>> 0 || 4242;
+  const squad = createBossRaidSquad(faction);
+  const kingPiece = squad.find((p) => p.type === 'king');
+  const kingName = kingPiece ? getPieceDef(kingPiece).name : 'Майкла Майерса';
   const state: GameState = {
     mode: 'boss_raid',
     boardSize: 8,
-    factions: { white: 'crossover', black: 'crossover' },
+    factions: { white: faction, black: faction },
     modifiers: { ...DEFAULT_MATCH_MODIFIERS },
     turnNumber: 1,
     activeTeam: 'white',
-    pieces: createBossRaidSquad(),
+    pieces: squad,
     obstacles: [],
     zones: [],
     neutrals: [],
@@ -275,7 +282,7 @@ export function createBossGame(bossId: BossId, seed = Date.now() >>> 0): GameSta
   seedInitialBossTelegraphs(state);
   addLog(
     state,
-    `БОСС-ФАЙТ: ${boss.name} (${boss.subtitle})! Защищай Короля Майкла Майерса и избегай красных телеграфов.`,
+    `БОСС-ФАЙТ: ${boss.name} (${boss.subtitle})! Защищай Короля (${kingName}) и избегай красных телеграфов.`,
     'boss'
   );
   return state;
@@ -392,21 +399,84 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
 
     if (state.mode === 'boss_raid' && isBossAt(state.boss, action.to)) {
       piece.hasMoved = true;
-      events.push({
-        type: 'bounce_attack',
-        pieceId: piece.id,
-        from,
-        target: { ...action.to },
-        sandevistan: isSandevistanMove,
-      });
       const def = getPieceDef(piece);
-      damageBoss(state, piece.attack, action.to, def.name, events);
+      const isRangedBossHit = unitId === 'tf2_sniper' || unitId === 'mc_sanford';
+      let raidDmg = piece.attack;
+      if (unitId === 'tf2_sniper' && piece.sniperAnchored) {
+        raidDmg = 30;
+        piece.sniperAnchored = false;
+      } else if (unitId === 'mc_hank' && piece.adrenalineActive) {
+        raidDmg = piece.attack + 6;
+      }
+      if (unitId === 'tf2_sniper') {
+        events.push(
+          { type: 'vfx_beam', kind: 'sniper_shot', from, to: { ...action.to } },
+          { type: 'sound', sfx: 'sniperShot' }
+        );
+      } else if (unitId === 'mc_sanford') {
+        events.push(
+          { type: 'vfx_beam', kind: 'harpoon', from, to: { ...action.to } },
+          { type: 'sound', sfx: 'harpoon' }
+        );
+      } else if (unitId === 'tf2_spy') {
+        events.push(
+          { type: 'vfx_beam', kind: 'backstab_slash', from, to: { ...action.to } },
+          { type: 'sound', sfx: 'silentSlash' }
+        );
+      } else if (unitId === 'mc_tank') {
+        events.push({ type: 'vfx_beam', kind: 'fire_trail', from, to: { ...action.to } });
+      } else if (unitId === 'mc_hank' && piece.adrenalineActive) {
+        events.push({ type: 'vfx_beam', kind: 'speed_dash', from, to: { ...action.to } });
+      }
+      if (!isRangedBossHit) {
+        events.push({
+          type: 'bounce_attack',
+          pieceId: piece.id,
+          from,
+          target: { ...action.to },
+          sandevistan: isSandevistanMove,
+        });
+      }
+      damageBoss(state, raidDmg, action.to, def.name, events);
+      if (unitId === 'mc_hank' && !state.winner) {
+        piece.adrenalineActive = true;
+        events.push(
+          { type: 'floating_text', pos: { ...piece.pos }, text: 'АДРЕНАЛИН!', color: 'red' },
+          { type: 'sound', sfx: 'buffFestive' }
+        );
+      }
+      if (unitId === 'tf2_demoman') piece.stickyJumpReady = false;
+      if (unitId === 'tf2_heavy') piece.heavySpunUp = false;
     } else if (state.mode === 'boss_raid' && getMinionAt(state, action.to)) {
       const minion = getMinionAt(state, action.to)!;
       const def = getPieceDef(piece);
       piece.hasMoved = true;
-      const killed = damageMinion(state, minion, piece.attack, def.name, events);
-      if (killed) {
+      const isRangedMinionHit = unitId === 'tf2_sniper' || unitId === 'mc_sanford';
+      let raidDmg = piece.attack;
+      if (unitId === 'tf2_sniper' && piece.sniperAnchored) {
+        raidDmg = 30;
+        piece.sniperAnchored = false;
+      } else if (unitId === 'mc_hank' && piece.adrenalineActive) {
+        raidDmg = piece.attack + 6;
+      }
+      if (unitId === 'tf2_sniper') {
+        events.push(
+          { type: 'vfx_beam', kind: 'sniper_shot', from, to: { ...action.to } },
+          { type: 'sound', sfx: 'sniperShot' }
+        );
+      } else if (unitId === 'mc_sanford') {
+        events.push(
+          { type: 'vfx_beam', kind: 'harpoon', from, to: { ...action.to } },
+          { type: 'sound', sfx: 'harpoon' }
+        );
+      } else if (unitId === 'tf2_spy') {
+        events.push(
+          { type: 'vfx_beam', kind: 'backstab_slash', from, to: { ...action.to } },
+          { type: 'sound', sfx: 'silentSlash' }
+        );
+      }
+      const killed = damageMinion(state, minion, raidDmg, def.name, events);
+      if (killed && !isRangedMinionHit) {
         piece.pos = { ...action.to };
         state.lastMove = { from, to: { ...action.to }, kind: 'capture', pieceId: piece.id };
         events.push({
@@ -416,7 +486,7 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           to: { ...action.to },
           sandevistan: isSandevistanMove,
         });
-      } else {
+      } else if (!isRangedMinionHit) {
         events.push({
           type: 'bounce_attack',
           pieceId: piece.id,
@@ -425,6 +495,15 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           sandevistan: isSandevistanMove,
         });
       }
+      if (unitId === 'mc_hank' && !state.winner) {
+        piece.adrenalineActive = true;
+        events.push(
+          { type: 'floating_text', pos: { ...piece.pos }, text: 'АДРЕНАЛИН!', color: 'red' },
+          { type: 'sound', sfx: 'buffFestive' }
+        );
+      }
+      if (unitId === 'tf2_demoman') piece.stickyJumpReady = false;
+      if (unitId === 'tf2_heavy') piece.heavySpunUp = false;
     } else {
       // Standard / Faction Chess move & combat
       const wasHypnotized = Boolean(piece.hypnotizedDir);
@@ -492,14 +571,34 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
             );
           }
         } else if (victim.team !== piece.team) {
-          events.push({ type: 'sound', sfx: isRangedCapture ? 'laser' : 'capture' });
-          if (isRangedCapture) {
-            events.push({
-              type: 'vfx_beam',
-              kind: unitId === 'mc_sanford' ? 'harpoon' : 'laser',
-              from,
-              to: { ...action.to },
-            });
+          if (unitId === 'tf2_sniper') {
+            events.push(
+              { type: 'vfx_beam', kind: 'sniper_shot', from, to: { ...action.to } },
+              { type: 'sound', sfx: 'sniperShot' }
+            );
+          } else if (unitId === 'mc_sanford') {
+            events.push(
+              { type: 'vfx_beam', kind: 'harpoon', from, to: { ...action.to } },
+              { type: 'sound', sfx: 'harpoon' }
+            );
+          } else if (unitId === 'tf2_spy') {
+            events.push(
+              { type: 'vfx_beam', kind: 'backstab_slash', from, to: { ...action.to } },
+              { type: 'vfx_burst', kind: 'silent_slash', pos: { ...action.to } },
+              { type: 'sound', sfx: 'silentSlash' }
+            );
+          } else if (unitId === 'mc_tank') {
+            events.push(
+              { type: 'vfx_beam', kind: 'fire_trail', from, to: { ...action.to } },
+              { type: 'sound', sfx: 'bossHit' }
+            );
+          } else if (unitId === 'mc_hank' && piece.adrenalineActive) {
+            events.push(
+              { type: 'vfx_beam', kind: 'speed_dash', from, to: { ...action.to } },
+              { type: 'sound', sfx: 'capture' }
+            );
+          } else {
+            events.push({ type: 'sound', sfx: 'capture' });
           }
           const eliminated = eliminateChessPiece(
             state,
@@ -594,16 +693,16 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           if (piece.stickyJumpReady) {
             piece.stickyJumpReady = false;
           }
-          if (capturedEnemy) {
+          if (capturedEnemy && state.mode !== 'boss_raid') {
             const blastOrigin = { ...piece.pos };
             const blastVictims = state.pieces.filter(
               (p) => p.id !== piece.id && chebyshevDist(p.pos, blastOrigin) <= 1
             );
             state.pieces = state.pieces.filter((p) => p.id !== piece.id);
             events.push(
-              { type: 'vfx_burst', kind: 'phase2', pos: blastOrigin },
+              { type: 'vfx_burst', kind: 'explosion', pos: blastOrigin },
               { type: 'floating_text', pos: blastOrigin, text: 'ПОДРЫВ!', color: 'red' },
-              { type: 'sound', sfx: 'bossRoar' }
+              { type: 'sound', sfx: 'explosion' }
             );
             addLog(state, 'Подрывник сдетонировал при взятии, накрыв радиус 1!', 'warning');
             for (const bv of blastVictims) {
@@ -622,12 +721,16 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         if (unitId === 'mc_hank') {
           piece.adrenalineActive = capturedEnemy;
           if (capturedEnemy) {
-            events.push({
-              type: 'floating_text',
-              pos: { ...piece.pos },
-              text: 'АДРЕНАЛИН!',
-              color: 'red',
-            });
+            events.push(
+              { type: 'vfx_burst', kind: 'phase_shift', pos: { ...piece.pos } },
+              {
+                type: 'floating_text',
+                pos: { ...piece.pos },
+                text: 'АДРЕНАЛИН!',
+                color: 'red',
+              },
+              { type: 'sound', sfx: 'buffFestive' }
+            );
           }
         }
         // Madness Deimos: Recoil passive (steps 1 tile back after capturing if free!)
@@ -636,13 +739,18 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           const backDc = Math.sign(from.col - action.to.col);
           const recoilPos = { row: piece.pos.row + backDr, col: piece.pos.col + backDc };
           if (isCellFree(state, recoilPos)) {
+            const preRecoil = { ...piece.pos };
             piece.pos = recoilPos;
-            events.push({
-              type: 'floating_text',
-              pos: recoilPos,
-              text: 'ОТСКОК!',
-              color: 'cyan',
-            });
+            events.push(
+              { type: 'vfx_beam', kind: 'speed_dash', from: preRecoil, to: recoilPos },
+              {
+                type: 'floating_text',
+                pos: recoilPos,
+                text: 'ОТСКОК!',
+                color: 'cyan',
+              },
+              { type: 'sound', sfx: 'waterWind' }
+            );
           }
         }
 
@@ -654,12 +762,16 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           );
           if (steppedWeb && !isImmuneToSlowAndTraps(alivePiece)) {
             alivePiece.webbedStage = 1;
-            events.push({
-              type: 'floating_text',
-              pos: { ...alivePiece.pos },
-              text: 'В ПАУТИНЕ!',
-              color: 'white',
-            });
+            events.push(
+              { type: 'vfx_burst', kind: 'web_collapse', pos: { ...alivePiece.pos } },
+              {
+                type: 'floating_text',
+                pos: { ...alivePiece.pos },
+                text: 'В ПАУТИНЕ!',
+                color: 'white',
+              },
+              { type: 'sound', sfx: 'webSnap' }
+            );
             addLog(state, `${getPieceDef(alivePiece).name} застрял в паутине на 1 ход!`, 'warning');
           }
 
@@ -671,6 +783,29 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           }
 
           zoneStepHook?.(state, alivePiece, alivePiece.pos, events);
+        }
+
+        // Boss Raid row-0 promotion for TF2 Scout -> Spy & Madness Grunt -> Grunt w/ Bat
+        const raidPromo = state.pieces.find((p) => p.id === piece.id);
+        if (raidPromo && state.mode === 'boss_raid' && raidPromo.pos.row === 0) {
+          const rUnit = resolvePieceUnitId(raidPromo);
+          if (rUnit === 'tf2_scout') {
+            promoteScoutToSpy(state, raidPromo, events);
+            raidPromo.maxHp = 42;
+            raidPromo.hp = Math.min(42, raidPromo.hp + 10);
+            raidPromo.attack = 26;
+          } else if (rUnit === 'mc_grunt') {
+            raidPromo.unitId = 'mc_grunt_bat';
+            raidPromo.maxHp = 38;
+            raidPromo.hp = Math.min(38, raidPromo.hp + 10);
+            raidPromo.attack = 18;
+            events.push(
+              { type: 'floating_text', pos: { ...raidPromo.pos }, text: 'С БИТОЙ!', color: 'red' },
+              { type: 'vfx_burst', kind: 'holy_halo', pos: { ...raidPromo.pos } },
+              { type: 'sound', sfx: 'buffFestive' }
+            );
+            addLog(state, 'Грайндхед достиг 1-го ряда и вооружился битой (+10 HP, 18 ур.)!', 'ability');
+          }
         }
 
         // Pawn Promotions across all 3 factions!
@@ -974,6 +1109,10 @@ function finishChessTurn(state: GameState, events: GameEvent[]): void {
 }
 
 function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
+  // Player TF2 Engineer Turrets auto-fire at Boss/Minions at end of squad round!
+  tickTurretsForTeam(state, 'white', events);
+  if (state.winner) return;
+
   executeBossTurn(state, events);
   if (state.winner) return;
 
@@ -990,6 +1129,7 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
     tickPieceCooldowns(p);
     if (p.frozenTurns > 0) p.frozenTurns -= 1;
     if (p.stunnedTurns && p.stunnedTurns > 0) p.stunnedTurns -= 1;
+    if (p.disguisedTurns && p.disguisedTurns > 0) p.disguisedTurns -= 1;
   }
 
   state.obstacles = state.obstacles

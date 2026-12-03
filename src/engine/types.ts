@@ -268,6 +268,10 @@ export interface NeutralEntity {
   maxHp: number;
   /** Prevents a newly spawned Corpse from acting & losing a turn on the exact turn it spawned */
   justSpawned?: boolean;
+  /** True after a player spends a turn commanding/sicking this Corpse — prevents wild wander/attack at end of round */
+  tamedThisTurn?: boolean;
+  /** Team that commanded this Corpse in the current round */
+  tamedByTeam?: Team | null;
 }
 
 export interface PendingRevive {
@@ -364,7 +368,71 @@ export type SfxName =
   | 'bossRoar'
   | 'victory'
   | 'defeat'
-  | 'uiClick';
+  | 'uiClick'
+  | 'iceFreeze'
+  | 'explosion'
+  | 'sniperShot'
+  | 'minigun'
+  | 'lightning'
+  | 'webSnap'
+  | 'disguise'
+  | 'hypnosis'
+  | 'waterWind'
+  | 'buffFestive'
+  | 'corpseBite';
+
+export type VfxBeamKind =
+  | 'laser'
+  | 'harpoon'
+  | 'choke'
+  | 'gaster'
+  | 'wall_laser'
+  | 'eye_dash'
+  | 'shadow_step'
+  | 'silent_slash'
+  | 'frost_cone'
+  | 'fire_trail'
+  | 'saber_throw'
+  | 'arm_cannon'
+  | 'speed_dash'
+  | 'backstab_slash'
+  | 'turret_tracer'
+  | 'sniper_shot'
+  | 'minigun_burst'
+  | 'medic_beam'
+  | 'chain_lightning'
+  | 'dark_tether'
+  | 'hypnosis_wave'
+  | 'web_strand'
+  | 'flood_wave'
+  | 'corpse_lunge';
+
+export type VfxBurstKind =
+  | 'obsidian'
+  | 'revive'
+  | 'freeze'
+  | 'sandevistan'
+  | 'shadow_step'
+  | 'silent_slash'
+  | 'hit'
+  | 'phase2'
+  | 'explosion'
+  | 'hellfire'
+  | 'disguise_smoke'
+  | 'turret_deploy'
+  | 'sticky_jump'
+  | 'medic_heal'
+  | 'holy_halo'
+  | 'phase_shift'
+  | 'web_collapse'
+  | 'armor_fortify'
+  | 'clown_chaos'
+  | 'corpse_bite'
+  | 'whirlwind'
+  | 'black_hole'
+  | 'confetti'
+  | 'fog_shroud'
+  | 'portal_warp';
 
 export type FloatingColor = 'cyan' | 'red' | 'amber' | 'violet' | 'lime' | 'white';
 
@@ -407,30 +475,14 @@ export type GameEvent =
     }
   | {
       type: 'vfx_beam';
-      kind:
-        | 'laser'
-        | 'harpoon'
-        | 'choke'
-        | 'gaster'
-        | 'wall_laser'
-        | 'eye_dash'
-        | 'shadow_step'
-        | 'silent_slash';
+      kind: VfxBeamKind;
       from: Pos;
       to: Pos;
       width?: number;
     }
   | {
       type: 'vfx_burst';
-      kind:
-        | 'obsidian'
-        | 'revive'
-        | 'freeze'
-        | 'sandevistan'
-        | 'shadow_step'
-        | 'silent_slash'
-        | 'hit'
-        | 'phase2';
+      kind: VfxBurstKind;
       pos: Pos;
     }
   | {
