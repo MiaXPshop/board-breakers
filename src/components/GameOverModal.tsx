@@ -122,6 +122,15 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   if (state.boardSize !== 8) modifierBadges.push(`${state.boardSize}×${state.boardSize}`);
   if (state.modifiers.twoLives) modifierBadges.push('♥ 2 жизни');
   if (state.modifiers.madnessRules) modifierBadges.push('🩸 Маднесс');
+  if (state.modifiers.corpsesEnabled) {
+    modifierBadges.push('💀 Трупы');
+  } else if (
+    state.factions.white === 'madness' ||
+    state.factions.black === 'madness' ||
+    state.modifiers.madnessRules
+  ) {
+    modifierBadges.push('💀 Без трупов');
+  }
   if (state.modifiers.randomEvents !== 'off') {
     modifierBadges.push(
       `⚡ События (${state.modifiers.randomEvents === 'every_2' ? '2х' : '3х'})`

@@ -213,7 +213,7 @@ describe('Board Breakers v1.2.1 — 100%-Controlled Neutral Corpse (Zero 50/50 R
       expect(moved.state.neutrals[0].tamedThisTurn).toBe(true);
       expect(moved.state.neutrals[0].tamedByTeam).toBe('white');
 
-      // 2. Attack adjacent enemy on red cell (3,4) -> 100% guaranteed kill + corpseBite SFX + VFX!
+      // 2. Attack adjacent enemy on red cell (3,4) -> 100% guaranteed kill + corpseBite SFX + VFX + single-use crumble!
       const attacked = applyGameAction(s, {
         type: 'LURE_CORPSE',
         neutralId: corpse.id,
@@ -223,8 +223,7 @@ describe('Board Breakers v1.2.1 — 100%-Controlled Neutral Corpse (Zero 50/50 R
       expect(attacked.state.pieces.some((p) => p.team === 'black' && p.unitId === 'mc_grunt')).toBe(
         false
       );
-      expect(attacked.state.neutrals[0].pos).toEqual({ row: 3, col: 4 });
-      expect(attacked.state.neutrals[0].tamedThisTurn).toBe(true);
+      expect(attacked.state.neutrals).toHaveLength(0);
       expect(attacked.events.some((e) => e.type === 'vfx_beam' && e.kind === 'corpse_lunge')).toBe(
         true
       );
@@ -298,8 +297,8 @@ describe('Board Breakers v1.2.1 — VFX/SFX Audit, Menu Tracks 4-5, P2P v3 & SVG
     }
   });
 
-  it('has all 86 studio MP3 SFX files and updated menu_4 (Trace Agent) / menu_5 (Subspace) tracks physically on disk', () => {
-    expect(PROTOCOL_VERSION).toBe(3);
+  it('has all 89 studio MP3 SFX files and updated menu_4 (Trace Agent) / menu_5 (Subspace) tracks physically on disk', () => {
+    expect(PROTOCOL_VERSION).toBe(4);
     expect(MUSIC_TRACK_CATALOG.menu[3].title).toBe('Trace Agent');
     expect(MUSIC_TRACK_CATALOG.menu[3].artist).toBe('Vitalezzz');
     expect(MUSIC_TRACK_CATALOG.menu[4].title).toBe('Subspace');

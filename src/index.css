@@ -488,3 +488,132 @@
 .arcade-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--bb-accent);
 }
+
+/* ========================================================================== */
+/* Winter Mode & New Year Holiday Layer (additive across Slate, Neon, Wood)   */
+/* ========================================================================== */
+
+[data-winter="on"][data-theme="slate"],
+[data-winter="on"]:root {
+  --bb-bg-image:
+    radial-gradient(circle at 15% 8%, rgba(125, 211, 252, 0.16), transparent 42%),
+    radial-gradient(circle at 86% 14%, rgba(186, 230, 253, 0.12), transparent 38%),
+    linear-gradient(180deg, rgba(14, 116, 144, 0.08) 0%, transparent 45%);
+  --bb-board-border: #7dd3fc;
+  --bb-board-shadow: 0 18px 42px rgba(0, 0, 0, 0.5), 0 0 28px rgba(125, 211, 252, 0.24), inset 0 0 16px rgba(224, 242, 254, 0.14);
+  --bb-tile-light: #e2eff8;
+  --bb-tile-dark: #4e7399;
+}
+
+[data-winter="on"][data-theme="neon"] {
+  --bb-bg-image:
+    radial-gradient(circle at 18% 10%, rgba(125, 211, 252, 0.2), transparent 40%),
+    radial-gradient(circle at 82% 16%, rgba(56, 189, 248, 0.16), transparent 40%),
+    radial-gradient(circle at 50% 92%, rgba(168, 85, 247, 0.11), transparent 44%);
+  --bb-board-border: rgba(186, 230, 253, 0.72);
+  --bb-board-shadow: 0 0 48px rgba(125, 211, 252, 0.28), inset 0 0 26px rgba(12, 74, 110, 0.55);
+  --bb-tile-light: #1b2f52;
+  --bb-tile-dark: #10203b;
+}
+
+[data-winter="on"][data-theme="wood"] {
+  --bb-bg-image:
+    radial-gradient(circle at 18% 10%, rgba(186, 230, 253, 0.14), transparent 42%),
+    radial-gradient(circle at 85% 16%, rgba(125, 211, 252, 0.11), transparent 40%);
+  --bb-board-border: #93c5fd;
+  --bb-board-shadow: 0 18px 40px rgba(0, 0, 0, 0.52), 0 0 24px rgba(147, 197, 253, 0.22);
+  --bb-tile-light: #efe5d5;
+  --bb-tile-dark: #9c7e68;
+}
+
+[data-winter="on"] .bb-mode-card {
+  border-color: rgba(125, 211, 252, 0.32);
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.16);
+}
+
+[data-winter="on"] .bb-tile-light {
+  box-shadow: inset 0 0 8px rgba(224, 242, 254, 0.22);
+}
+
+[data-winter="on"] .bb-tile-dark {
+  box-shadow: inset 0 0 8px rgba(125, 211, 252, 0.14);
+}
+
+/* Lightweight GPU-only snowfall particles */
+@keyframes bb-snowfall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--bb-snow-drift, 16px), 50vh, 0) rotate(140deg);
+  }
+  100% {
+    transform: translate3d(calc(var(--bb-snow-drift, 16px) * -0.5), 112vh, 0) rotate(280deg);
+  }
+}
+
+.bb-snowflake {
+  position: absolute;
+  top: -8vh;
+  border-radius: 9999px;
+  background-color: rgba(240, 249, 255, 0.92);
+  color: rgba(224, 242, 254, 0.9);
+  line-height: 1;
+  box-shadow: 0 0 6px rgba(186, 230, 253, 0.65);
+  will-change: transform;
+  animation-name: bb-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.bb-snowflake:not(:empty) {
+  background-color: transparent;
+  box-shadow: none;
+  text-shadow: 0 0 6px rgba(186, 230, 253, 0.75);
+}
+
+@keyframes bb-garland-twinkle {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.bb-garland-bulb {
+  animation: bb-garland-twinkle 2.2s ease-in-out infinite;
+}
+
+/* Winter Blizzard replacement for Fog of War */
+@keyframes bb-blizzard-drift {
+  0% {
+    background-position: 0 0, 0 0;
+  }
+  100% {
+    background-position: 64px 64px, -48px 48px;
+  }
+}
+
+.bb-blizzard-shroud {
+  background-color: rgba(15, 23, 42, 0.64);
+  background-image:
+    repeating-linear-gradient(
+      -35deg,
+      rgba(224, 242, 254, 0.24) 0px,
+      rgba(224, 242, 254, 0.24) 2px,
+      transparent 2px,
+      transparent 12px
+    ),
+    radial-gradient(circle at 30% 35%, rgba(186, 230, 253, 0.34), transparent 65%);
+  background-size: 64px 64px, 100% 100%;
+  animation: bb-blizzard-drift 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bb-snowflake,
+  .bb-garland-bulb,
+  .bb-blizzard-shroud {
+    animation: none !important;
+  }
+}

@@ -105,6 +105,14 @@ export function playClassicSfx(
       tone(ctx, destination, 'square', 1420, 145, t, 0.13, 0.16);
       noiseBurst(ctx, destination, t + 0.055, 0.2, 0.11, 1400);
       break;
+    case 'armCannon':
+      // Heavy cyber arm-cannon: brief capacitor chirp + deep shotgun/cannon blast + sub impact
+      tone(ctx, destination, 'triangle', 520, 1380, t, 0.035, 0.12);
+      noiseBurst(ctx, destination, t + 0.025, 0.2, 0.26, 2600);
+      tone(ctx, destination, 'sine', 145, 34, t + 0.025, 0.26, 0.28);
+      tone(ctx, destination, 'sawtooth', 420, 72, t + 0.025, 0.18, 0.2);
+      noiseBurst(ctx, destination, t + 0.09, 0.24, 0.14, 980);
+      break;
     case 'minigun':
       // 3-phase rotary minigun: spin-up (0..0.30s) -> continuous hum + 8 heavy shots (0.30..1.04s) -> spin-down (1.04..1.32s)
       tone(ctx, destination, 'sawtooth', 52, 210, t, 0.3, 0.09);

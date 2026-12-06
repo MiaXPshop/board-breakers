@@ -14,6 +14,7 @@ import {
   samePos,
 } from '../engine/board';
 import { getAbilityCooldown, getActiveAbilities } from '../engine/characters';
+import { isKingUnit } from '../engine/factions';
 import {
   GameState,
   LastMoveInfo,
@@ -42,6 +43,11 @@ import {
   ObsidianBlockIcon,
   ServantIcon,
 } from './svg/CharacterIcons';
+import {
+  HolidayGarland,
+  PieceSnowCapOverlay,
+  SantaHatOverlay,
+} from './svg/WinterOverlays';
 import { FloatingNumbers, FloatingPopup } from './FloatingNumbers';
 import { HoveredEntity } from './PieceTooltip';
 import {
@@ -75,6 +81,8 @@ interface ChessBoardProps {
   popups: FloatingPopup[];
   flipped?: boolean;
   viewerTeam?: 'white' | 'black';
+  winterMode?: boolean;
+  holidayMode?: boolean;
   onCellClick: (pos: Pos) => void;
   onHoverEntity: (entity: HoveredEntity | null) => void;
 }
@@ -97,6 +105,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   popups,
   flipped = false,
   viewerTeam,
+  winterMode = false,
+  holidayMode = false,
   onCellClick,
   onHoverEntity,
 }) => {
@@ -227,6 +237,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
       {/* Inner Board Container */}
       <div className="relative w-full">
+        {/* New Year Holiday Garland draped delicately along the top board rim (zero overlap on row 0 or Sans cannons) */}
+        {holidayMode && (
+          <HolidayGarland
+            testId="board-holiday-garland"
+            className="pointer-events-none absolute -top-2 inset-x-2 z-25 overflow-hidden"
+          />
+        )}
+
         {/* Sans Gaster Blaster edge indicators (Boss Raid 8x8) */}
         {gasterEdgeCannons.map((zone) => {
           if (zone.axis === 'col' && zone.lineIndex !== undefined) {
@@ -439,9 +457,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </div>
                     )}
 
-                    {/* Fog of War dark shroud */}
+                    {/* Fog of War dark shroud (transforms into Winter Blizzard when Winter Mode is active) */}
                     {state.fogTurns > 0 && !isCellVisibleInFog(pos) && (
-                      <div className="pointer-events-none absolute inset-0 z-[18] bg-slate-950/75 backdrop-blur-[1px]" />
+                      <div
+                        data-testid={winterMode ? 'blizzard-shroud-cell' : 'fog-shroud-cell'}
+                        className={`pointer-events-none absolute inset-0 z-[18] flex items-center justify-center backdrop-blur-[1px] ${
+                          winterMode ? 'bb-blizzard-shroud' : 'bg-slate-950/75'
+                        }`}
+                      >
+                        {winterMode && (
+                          <Snowflake className="h-3.5 w-3.5 text-sky-100/55 animate-pulse" />
+                        )}
+                      </div>
                     )}
 
                     {/* Boss red danger telegraph layer */}
@@ -513,6 +540,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 phase={state.boss.phase}
                 className="h-full w-full drop-shadow-[0_0_18px_rgba(239,68,68,0.65)]"
               />
+              {holidayMode && <SantaHatOverlay variant={state.boss.id} />}
               {state.boss.id === 'sans' && (
                 <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-950/90 px-1.5 py-0.5 text-[9px] font-black text-cyan-300 ring-1 ring-cyan-400/60">
                   Уворот: {state.boss.dodgeCharges}
@@ -687,6 +715,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       showRaidCrown={isBossMode && piece.type === 'king'}
                       className="h-full w-full drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)]"
                     />
+
+                    {/* Universal Winter Snow Cap / Frost Rim & New Year Santa Hat on Kings */}
+                    {holidayMode && isKingUnit(piece) ? (
+                      <>
+                        <PieceSnowCapOverlay rimOnly />
+                        <SantaHatOverlay variant="king" />
+                      </>
+                    ) : (
+                      winterMode && <PieceSnowCapOverlay />
+                    )}
 
                     {/* Golden Crown Marker on King in Boss Raid */}
                     {isBossMode && piece.type === 'king' && (
@@ -979,6 +1017,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             afterimages={afterimages}
             boardSize={boardSize}
             flipped={flipped}
+            winterMode={winterMode}
+            holidayMode={holidayMode}
           />
 
           {/* Layer 6 (z-40): Floating Damage & Status Numbers */}

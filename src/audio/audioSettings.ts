@@ -2,12 +2,14 @@ export type SoundPack = 'epic' | 'classic';
 export type MusicMood = 'menu' | 'chess' | 'boss';
 export type TrackIndex = 0 | 1 | 2 | 3 | 4 | 5;
 export type SfxVariantIndex = 0 | 1 | 2;
-export type TrackChoice = TrackIndex | 'random';
+export type PlaylistSource = 'builtin' | 'mixed' | 'custom';
+export type CustomTrackChoice = `custom:${string}`;
+export type TrackChoice = TrackIndex | 'random' | CustomTrackChoice;
 export type TrackPreferences = Record<MusicMood, TrackChoice>;
 export type SfxVariantMode = 'random' | SfxVariantIndex;
 
 export const AUDIO_SETTINGS_VERSION = 2;
-export const AUDIO_ASSET_CACHE_VERSION = '1.2.1-2';
+export const AUDIO_ASSET_CACHE_VERSION = '1.2.5-1';
 
 export interface AudioSettings {
   version: number;
@@ -16,6 +18,7 @@ export interface AudioSettings {
   musicVolume: number; // 0..1
   sfxVolume: number; // 0..1
   soundPack: SoundPack;
+  playlistSource: PlaylistSource;
   trackSelection: TrackPreferences;
   sfxVariantMode: SfxVariantMode;
 }
@@ -36,6 +39,7 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   musicVolume: 0.42,
   sfxVolume: 0.82,
   soundPack: 'epic',
+  playlistSource: 'builtin',
   trackSelection: { ...DEFAULT_TRACK_PREFERENCES },
   sfxVariantMode: 'random',
 };
@@ -43,6 +47,14 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
 export function clampVolume(value: number): number {
   if (!Number.isFinite(value)) return 0.5;
   return Math.max(0, Math.min(1, Math.round(value * 100) / 100));
+}
+
+export function isCustomTrackChoice(value: unknown): value is CustomTrackChoice {
+  return typeof value === 'string' && value.startsWith('custom:') && value.length > 7;
+}
+
+export function isValidPlaylistSource(value: unknown): value is PlaylistSource {
+  return value === 'builtin' || value === 'mixed' || value === 'custom';
 }
 
 export function isValidTrackChoice(value: unknown): value is TrackChoice {
@@ -53,7 +65,8 @@ export function isValidTrackChoice(value: unknown): value is TrackChoice {
     value === 3 ||
     value === 4 ||
     value === 5 ||
-    value === 'random'
+    value === 'random' ||
+    isCustomTrackChoice(value)
   );
 }
 
@@ -111,6 +124,9 @@ export function loadAudioSettings(storage?: StorageLike | null): AudioSettings {
           parsed.soundPack === 'classic' || parsed.soundPack === 'epic'
             ? parsed.soundPack
             : DEFAULT_AUDIO_SETTINGS.soundPack,
+        playlistSource: isValidPlaylistSource(parsed.playlistSource)
+          ? parsed.playlistSource
+          : DEFAULT_AUDIO_SETTINGS.playlistSource,
         trackSelection: {
           menu: isValidTrackChoice(rawTracks.menu)
             ? rawTracks.menu

@@ -35,7 +35,7 @@ import {
   isKingUnit,
   resolvePieceUnitId,
 } from './index';
-import { GameEvent, GameState, MoveOption, Piece, Pos, Team } from '../types';
+import { GameEvent, GameState, MoveOption, NeutralEntity, Piece, Pos, Team } from '../types';
 
 /**
  * Computes raw movement/attack options for Madness Combat units (base + specials).
@@ -1285,11 +1285,46 @@ export function detonateBomberMine(
 }
 
 /**
- * v1.2.1 Reworked Neutral Corpse Command (100% deterministic — ZERO 50/50 RNG!):
- * - Green cell (empty adjacent cell): 100% guaranteed move of Corpse to `to`.
- * - Red cell (adjacent enemy piece or enemy turret): 100% guaranteed attack ("натравить Труп")!
- * - Marks `tamedThisTurn = true` & `tamedByTeam = state.activeTeam` so the Corpse will NOT
- *   wander randomly or strike allied pieces at the end of this round.
+ * Returns all legal command target cells for a Neutral Corpse:
+ * - moveCells (green): adjacent free cells (Corpse stays on board after moving)
+ * - attackCells (red): adjacent enemy non-King pieces or enemy turrets (Corpse crumbles right after attacking!)
+ */
+export function getCorpseCommandTargets(
+  state: GameState,
+  corpse: NeutralEntity,
+  team: Team = state.activeTeam
+): { moveCells: Pos[]; attackCells: Pos[] } {
+  const boardSize = getBoardSize(state);
+  const moveCells: Pos[] = [];
+  const attackCells: Pos[] = [];
+
+  for (const d of ALL_EIGHT_DIRS) {
+    const p = { row: corpse.pos.row + d.row, col: corpse.pos.col + d.col };
+    if (!inBounds(p, boardSize)) continue;
+    if (isCellFree(state, p)) {
+      moveCells.push(p);
+      continue;
+    }
+    const occ = getPieceAt(state, p);
+    if (occ && occ.team !== team && !isKingUnit(occ)) {
+      attackCells.push(p);
+      continue;
+    }
+    const obs = getObstacleAt(state, p);
+    if (obs && obs.kind === 'turret' && obs.owner !== team) {
+      attackCells.push(p);
+    }
+  }
+
+  return { moveCells, attackCells };
+}
+
+/**
+ * v1.2.5 Balanced Neutral Corpse Command (100% deterministic — ZERO 50/50 RNG!):
+ * - Green cell (empty adjacent cell): 100% guaranteed move of Corpse to `to` (Corpse remains on board).
+ * - Red cell (adjacent enemy non-King piece or enemy turret): 100% guaranteed attack ("натравить Труп"),
+ *   after which the Corpse immediately crumbles and disappears from the board!
+ * - Kings can NEVER be targeted or attacked by Corpses.
  */
 export function executeCorpseLure(
   state: GameState,
@@ -1306,17 +1341,13 @@ export function executeCorpseLure(
   const from = { ...corpse.pos };
   const activeTeam = state.activeTeam;
 
-  // Case 1: Adjacent enemy piece -> 100% guaranteed attack ("Натравить Труп")
+  // Case 1: Adjacent enemy piece -> 100% guaranteed single-use attack (NEVER Kings, NEVER allies!)
   const victim = getPieceAt(state, to);
   if (victim) {
-    if (victim.team === activeTeam) {
-      // Never allow sicking Corpse onto own ally
+    if (victim.team === activeTeam || isKingUnit(victim)) {
       return false;
     }
     const vDef = getPieceDef(victim);
-    corpse.tamedThisTurn = true;
-    corpse.tamedByTeam = activeTeam;
-    corpse.justSpawned = false;
 
     events.push(
       { type: 'vfx_beam', kind: 'corpse_lunge', from, to: { ...to } },
@@ -1324,30 +1355,25 @@ export function executeCorpseLure(
       { type: 'floating_text', pos: { ...to }, text: 'НАТРАВИЛ!', color: 'red' },
       { type: 'sound', sfx: 'corpseBite' }
     );
-    const killed = eliminateChessPiece(state, victim, null, events, 'Приказ Нейтральному Трупу', {
+    eliminateChessPiece(state, victim, null, events, 'Приказ Нейтральному Трупу', {
       isIndirect: true,
+      suppressCorpseSpawn: true,
     });
-    if (killed && isCellFree(state, to)) {
-      corpse.pos = { ...to };
-    }
+    // Single-use attack: Corpse immediately crumbles and disappears from the board!
+    state.neutrals = (state.neutrals ?? []).filter((n) => n.id !== corpse.id);
     addLog(
       state,
-      `Приказ Трупу: Нейтральный Труп атаковал ${vDef.name} на ${formatCoord(to, boardSize)} (100% успех, не тронет ваших в этом раунде)!`,
+      `Приказ Трупу: Нейтральный Труп атаковал ${vDef.name} на ${formatCoord(to, boardSize)} и рассыпался!`,
       'ability'
     );
     return true;
   }
 
-  // Case 2: Adjacent enemy turret -> 100% guaranteed smash
+  // Case 2: Adjacent enemy turret -> 100% guaranteed smash, then Corpse crumbles!
   const obs = getObstacleAt(state, to);
   if (obs && obs.kind === 'turret' && obs.owner !== activeTeam) {
-    corpse.tamedThisTurn = true;
-    corpse.tamedByTeam = activeTeam;
-    corpse.justSpawned = false;
     state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
-    if (isCellFree(state, to)) {
-      corpse.pos = { ...to };
-    }
+    state.neutrals = (state.neutrals ?? []).filter((n) => n.id !== corpse.id);
     events.push(
       { type: 'vfx_beam', kind: 'corpse_lunge', from, to: { ...to } },
       { type: 'vfx_burst', kind: 'corpse_bite', pos: { ...to } },
@@ -1356,13 +1382,13 @@ export function executeCorpseLure(
     );
     addLog(
       state,
-      `Приказ Трупу: Нейтральный Труп разнёс вражескую турель на ${formatCoord(to, boardSize)}!`,
+      `Приказ Трупу: Нейтральный Труп разнёс вражескую турель на ${formatCoord(to, boardSize)} и рассыпался!`,
       'ability'
     );
     return true;
   }
 
-  // Case 3: Free adjacent square -> 100% guaranteed move!
+  // Case 3: Free adjacent square -> 100% guaranteed move (Corpse stays on board!)
   if (!isCellFree(state, to)) {
     return false;
   }
@@ -1504,7 +1530,10 @@ export function tickMadnessEndOfTurn(
           }
 
           if (n.kind === 'corpse' && !state.winner) {
-            const victims = state.pieces.filter((p) => chebyshevDist(p.pos, n.pos) <= 1);
+            // Wild Corpses NEVER attack Kings and crumble immediately after any attack!
+            const victims = state.pieces.filter(
+              (p) => !isKingUnit(p) && chebyshevDist(p.pos, n.pos) <= 1
+            );
             if (victims.length > 0) {
               const hit = pickRandom(state, victims);
               events.push(
@@ -1514,10 +1543,15 @@ export function tickMadnessEndOfTurn(
               );
               addLog(
                 state,
-                `Дикий Нейтральный Труп побрёл на ${formatCoord(n.pos, boardSize)} и атаковал ${getPieceDef(hit).name}!`,
+                `Дикий Нейтральный Труп побрёл на ${formatCoord(n.pos, boardSize)}, атаковал ${getPieceDef(hit).name} и рассыпался!`,
                 'warning'
               );
-              eliminateChessPiece(state, hit, null, events, 'Дикий Нейтральный Труп', { isIndirect: true });
+              eliminateChessPiece(state, hit, null, events, 'Дикий Нейтральный Труп', {
+                isIndirect: true,
+                suppressCorpseSpawn: true,
+              });
+              n.turnsRemaining = 0; // Single-use attack -> crumbles immediately!
+              continue;
             } else if (!samePos(prevPos, n.pos)) {
               addLog(
                 state,

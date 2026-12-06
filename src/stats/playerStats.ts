@@ -8,7 +8,7 @@ export const PLAYER_STATS_SCHEMA_VERSION = 1;
 export const PLAYTIME_AUTOSAVE_INTERVAL_MS = 15_000;
 
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0';
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.5';
 
 export interface CompetitiveModeStats {
   games: number;

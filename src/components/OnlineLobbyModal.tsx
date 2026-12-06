@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MatchModifiers } from '../engine/types';
 import { P2PConnectionStatus } from '../network/p2p';
 import { buildRoomInviteUrl, normalizeRoomCode } from '../network/protocol';
 import {
@@ -29,6 +30,8 @@ interface OnlineLobbyModalProps {
   status: P2PConnectionStatus | 'idle';
   roomCode: string;
   errorMessage: string | null;
+  modifiers?: MatchModifiers;
+  onChangeModifiers?: React.Dispatch<React.SetStateAction<MatchModifiers>>;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
   onCancelPending: () => void;
@@ -41,6 +44,8 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   status,
   roomCode,
   errorMessage,
+  modifiers,
+  onChangeModifiers,
   onCreateRoom,
   onJoinRoom,
   onCancelPending,
@@ -136,9 +141,9 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 </h2>
                 <InfoTooltip
                   testId="help-online-p2p"
-                  title="Онлайн P2P v2"
-                  ariaLabel="Подробнее о P2P v2"
-                  content="Прямое соединение без сервера. Протокол v2 автоматически проверяет совпадение версий игры у обоих игроков и передаёт общий rngSeed — случайные события, телепорты и Труп работают 100% синхронно."
+                  title="Онлайн P2P v4"
+                  ariaLabel="Подробнее о P2P v4"
+                  content="Прямое соединение без сервера. Протокол v4 автоматически проверяет совпадение версий игры у обоих игроков и передаёт общий rngSeed и все модификаторы (включая Трупы) — партии работают 100% синхронно."
                 />
               </div>
               <p className="text-[11px] text-slate-400">
@@ -281,10 +286,98 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 <p className="mt-1 text-xs text-slate-400">Подключаемся через публичные STUN-серверы</p>
               </div>
             ) : (
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/75 p-5 text-center">
+              <div className="rounded-2xl border border-slate-800 bg-slate-950/75 p-4 text-center sm:p-5">
                 <p className="text-xs leading-relaxed text-slate-300">
                   Вы станете <strong className="text-cyan-300">Хостом (Белые)</strong>. После создания комнаты отправьте другу 5-значный код или прямую ссылку с <code className="text-cyan-300">?room=...</code>.
                 </p>
+
+                {modifiers && onChangeModifiers && (
+                  <div
+                    data-testid="p2p-modifiers-bar"
+                    className="mt-3.5 rounded-xl border border-slate-800 bg-slate-900/75 p-2.5 text-left"
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-2 text-[10.5px] font-black uppercase tracking-wider text-slate-400">
+                      <span>Модификаторы матча (Хост)</span>
+                      <div className="flex gap-1">
+                        {(
+                          [
+                            ['off', 'Соб: Выкл'],
+                            ['every_3', '3х'],
+                            ['every_2', '2х'],
+                          ] as const
+                        ).map(([freq, lbl]) => (
+                          <button
+                            key={freq}
+                            type="button"
+                            onClick={() => {
+                              hapticFeedback('tap');
+                              onChangeModifiers((prev) => ({ ...prev, randomEvents: freq }));
+                            }}
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                              modifiers.randomEvents === freq
+                                ? 'bg-cyan-500 text-slate-950'
+                                : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="p2p-mod-two-lives"
+                        onClick={() => {
+                          hapticFeedback('tap');
+                          onChangeModifiers((prev) => ({ ...prev, twoLives: !prev.twoLives }));
+                        }}
+                        className={`min-h-[30px] flex-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                          modifiers.twoLives
+                            ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                            : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        ♥ 2 жизни
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="p2p-mod-madness"
+                        onClick={() => {
+                          hapticFeedback('tap');
+                          onChangeModifiers((prev) => ({ ...prev, madnessRules: !prev.madnessRules }));
+                        }}
+                        className={`min-h-[30px] flex-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                          modifiers.madnessRules
+                            ? 'border-rose-500 bg-rose-500/20 text-rose-200'
+                            : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        🩸 Маднесс
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="p2p-mod-corpses"
+                        aria-pressed={Boolean(modifiers.corpsesEnabled)}
+                        onClick={() => {
+                          hapticFeedback('tap');
+                          onChangeModifiers((prev) => ({
+                            ...prev,
+                            corpsesEnabled: !prev.corpsesEnabled,
+                          }));
+                        }}
+                        className={`min-h-[30px] flex-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                          modifiers.corpsesEnabled
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                            : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        💀 Трупы: {modifiers.corpsesEnabled ? 'Вкл' : 'Выкл'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={onCreateRoom}

@@ -279,7 +279,12 @@ export function cloneState(state: GameState): GameState {
     ...state,
     factions: { ...(state.factions ?? { white: 'crossover', black: 'crossover' }) },
     modifiers: {
-      ...(state.modifiers ?? { randomEvents: 'off', twoLives: false, madnessRules: false }),
+      ...(state.modifiers ?? {
+        randomEvents: 'off',
+        twoLives: false,
+        madnessRules: false,
+        corpsesEnabled: false,
+      }),
     },
     pieces: state.pieces.map(clonePiece),
     obstacles: state.obstacles.map((o) => ({ ...o, pos: { ...o.pos } })),

@@ -18,6 +18,10 @@ import { HoveredEntity, PieceTooltip } from './components/PieceTooltip';
 import { OnlineHudInfo, Sidebar } from './components/Sidebar';
 import { StatsModal } from './components/StatsModal';
 import { ThemeControl } from './components/ThemeControl';
+import { WinterEffectsLayer } from './components/WinterEffectsLayer';
+import { WinterToggleButton } from './components/WinterToggleButton';
+import { HolidayGarland } from './components/svg/WinterOverlays';
+import { useWinterMode } from './theme/winterSettings';
 import {
   ActiveAfterimageVfx,
   ActiveBeamVfx,
@@ -34,11 +38,11 @@ import {
   getPieceAt,
   inBounds,
   isBossAt,
-  isCellFree,
   samePos,
 } from './engine/board';
 import './engine/events';
 import { getActiveAbilities } from './engine/characters';
+import { getCorpseCommandTargets } from './engine/factions/madnessLogic';
 import {
   applyGameAction,
   applyResign,
@@ -129,11 +133,44 @@ export const App: React.FC = () => {
   const [blackFaction, setBlackFaction] = useState<FactionId>('crossover');
   const [bossFaction, setBossFaction] = useState<FactionId>('crossover');
   const [modifiers, setModifiers] = useState<MatchModifiers>({ ...DEFAULT_MATCH_MODIFIERS });
+  const corpsesManualOverrideRef = useRef(false);
+
+  const handleChangeModifiers: React.Dispatch<React.SetStateAction<MatchModifiers>> = useCallback(
+    (updater) => {
+      setModifiers((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        if (next.corpsesEnabled !== prev.corpsesEnabled) {
+          corpsesManualOverrideRef.current = true;
+        } else if (next.madnessRules !== prev.madnessRules && !corpsesManualOverrideRef.current) {
+          const shouldEnable =
+            whiteFaction === 'madness' || blackFaction === 'madness' || next.madnessRules;
+          return { ...next, corpsesEnabled: shouldEnable };
+        }
+        return next;
+      });
+    },
+    [whiteFaction, blackFaction]
+  );
+
+  // Auto-sync corpsesEnabled default with Madness faction selection unless player manually toggled it
+  useEffect(() => {
+    if (corpsesManualOverrideRef.current) return;
+    setModifiers((prev) => {
+      const expected =
+        whiteFaction === 'madness' || blackFaction === 'madness' || prev.madnessRules;
+      return prev.corpsesEnabled === expected ? prev : { ...prev, corpsesEnabled: expected };
+    });
+  }, [whiteFaction, blackFaction]);
   const [abilityFirstTarget, setAbilityFirstTarget] = useState<Pos | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<{ pieceId: string; to: Pos } | null>(null);
   const [selectedCorpseId, setSelectedCorpseId] = useState<string | null>(null);
   const customSetupRef = useRef<CustomBoardSetup | null>(null);
   const isTouch = useIsTouchDevice();
+  const { winterEnabled, newYearDecor } = useWinterMode();
+  const winterEnabledRef = useRef(winterEnabled);
+  useEffect(() => {
+    winterEnabledRef.current = winterEnabled;
+  }, [winterEnabled]);
 
   // P2P Online State
   const initialRoomFromUrl = useMemo(
@@ -477,6 +514,7 @@ export const App: React.FC = () => {
             ev.sfx === 'bossLaser' ||
             ev.sfx === 'iceFreeze' ||
             ev.sfx === 'sniperShot' ||
+            ev.sfx === 'armCannon' ||
             ev.sfx === 'minigun' ||
             ev.sfx === 'lightning' ||
             ev.sfx === 'webSnap' ||
@@ -586,6 +624,16 @@ export const App: React.FC = () => {
           }, 580);
           break;
         }
+
+        case 'capture':
+          if (winterEnabledRef.current) {
+            const id = nextVfxId();
+            setBursts((prev) => [...prev, { id, kind: 'winter_capture', pos: ev.pos }]);
+            window.setTimeout(() => {
+              setBursts((prev) => prev.filter((b) => b.id !== id));
+            }, 620);
+          }
+          break;
 
         case 'boss_hit':
           queueHaptic('heavy');
@@ -1266,19 +1314,12 @@ export const App: React.FC = () => {
   const displayedAbilityTargets = useMemo(() => {
     if (!gameState) return [] as Pos[];
     if (selectedCorpse) {
-      const size = getBoardSize(gameState);
-      return ALL_EIGHT_DIRS.map((d) => ({
-        row: selectedCorpse.pos.row + d.row,
-        col: selectedCorpse.pos.col + d.col,
-      })).filter((p) => {
-        if (!inBounds(p, size)) return false;
-        if (isCellFree(gameState, p)) return true;
-        const occ = getPieceAt(gameState, p);
-        if (occ && occ.team !== gameState.activeTeam) return true;
-        const obs = getObstacleAt(gameState, p);
-        if (obs && obs.kind === 'turret' && obs.owner !== gameState.activeTeam) return true;
-        return false;
-      });
+      const { moveCells, attackCells } = getCorpseCommandTargets(
+        gameState,
+        selectedCorpse,
+        gameState.activeTeam
+      );
+      return [...moveCells, ...attackCells];
     }
     if (!activeAbilityId || !selectedPiece) return [];
     if (abilityFirstTarget && activeAbilityInfo.twoStepTarget) {
@@ -1528,6 +1569,7 @@ export const App: React.FC = () => {
   if (!gameState) {
     return (
       <>
+        <WinterEffectsLayer enabled={winterEnabled} />
         <MainMenu
           whiteFaction={whiteFaction}
           blackFaction={blackFaction}
@@ -1536,7 +1578,7 @@ export const App: React.FC = () => {
           onChangeWhiteFaction={setWhiteFaction}
           onChangeBlackFaction={setBlackFaction}
           onChangeBossFaction={setBossFaction}
-          onChangeModifiers={setModifiers}
+          onChangeModifiers={handleChangeModifiers}
           onStartChess={(vsAi) => startChessMatch(vsAi, null)}
           onOpenOnlineLobby={() => handleOpenOnlineLobby(false)}
           onOpenConstructor={() => setConstructorOpen(true)}
@@ -1552,6 +1594,8 @@ export const App: React.FC = () => {
             status={onlineStatus}
             roomCode={onlineRoomCode}
             errorMessage={onlineError}
+            modifiers={modifiers}
+            onChangeModifiers={handleChangeModifiers}
             onCreateRoom={handleCreateOnlineRoom}
             onJoinRoom={handleJoinOnlineRoom}
             onCancelPending={handleCancelLobbyPending}
@@ -1601,15 +1645,17 @@ export const App: React.FC = () => {
     : null;
 
   return (
-    <div className="safe-app-shell mx-auto flex w-full max-w-[1220px] flex-col">
-      {/* Top Arcade Header (single non-overflowing row on 360px, full title on sm+) */}
-      <header className="mb-2.5 flex items-center justify-between gap-1.5 rounded-2xl border border-bb-border bg-bb-card/95 px-2.5 py-2 shadow-lg sm:mb-3 sm:gap-2 sm:px-4 sm:py-2.5">
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+    <>
+      <WinterEffectsLayer enabled={winterEnabled} />
+      <div className="safe-app-shell relative z-10 mx-auto flex w-full max-w-[1220px] flex-col">
+        {/* Top Arcade Header (single non-overflowing row on 360px including Boss Raid status pill + 5 right icons!) */}
+        <header className="mb-2 flex items-center justify-between gap-1 rounded-2xl border border-bb-border bg-bb-card px-2 py-1.5 shadow-lg sm:mb-3 sm:gap-2 sm:px-4 sm:py-2.5">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-3">
           <button
             type="button"
             aria-label="В меню"
             onClick={handleBackToMenu}
-            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-bb-border bg-bb-inset px-2.5 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent sm:px-3 cursor-pointer"
+            className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-bb-border bg-bb-inset px-2 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent sm:min-h-[38px] sm:px-3 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
             <span className="hidden sm:inline">Меню</span>
@@ -1624,21 +1670,21 @@ export const App: React.FC = () => {
           {/* Compact Mobile Turn / Action Points Status Pill (< lg) */}
           <div
             data-testid="mobile-turn-pill"
-            className="flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/85 px-2.5 py-1.5 text-[11px] font-black lg:hidden"
+            className="flex min-w-0 items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/85 px-2 py-1 text-[10.5px] font-black lg:hidden"
           >
             {gameState.mode === 'boss_raid' ? (
               <>
                 <span className="shrink-0 font-mono text-[10px] text-slate-400">
                   Х.{gameState.turnNumber}
                 </span>
-                <span className="truncate rounded-full bg-cyan-500/20 px-2 py-0.5 text-[10.5px] font-black text-cyan-200 ring-1 ring-cyan-400/45">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-black text-cyan-200 ring-1 ring-cyan-400/45">
                   ОД {gameState.actionPoints}/{gameState.maxActionPoints}
                 </span>
               </>
             ) : isOnlineMode && onlineHudInfo ? (
               <>
                 <span
-                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     onlineHudInfo.isMyTurn
                       ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
                       : 'bg-amber-400 shadow-[0_0_6px_#fbbf24]'
@@ -1659,7 +1705,7 @@ export const App: React.FC = () => {
             ) : (
               <>
                 <span
-                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     gameState.activeTeam === 'white'
                       ? 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]'
                       : 'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
@@ -1673,7 +1719,7 @@ export const App: React.FC = () => {
                       : 'Чёрные'}
                 </span>
                 <span className="shrink-0 font-mono text-[10px] text-slate-400">
-                  • Х.{gameState.turnNumber}
+                  ·Х.{gameState.turnNumber}
                 </span>
               </>
             )}
@@ -1681,7 +1727,7 @@ export const App: React.FC = () => {
         </div>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          {/* Universal Match Video Recorder button (offscreen canvas + MediaRecorder — works on PC & Android APK!) */}
+          {/* Universal Match Video Recorder button (compact icon on 360px, full label on sm+) */}
           {recordingSupported && !gameState.winner && (
             <button
               type="button"
@@ -1689,7 +1735,7 @@ export const App: React.FC = () => {
               aria-label={isRecording ? 'Остановить запись партии' : 'Записать видео партии'}
               title={isRecording ? 'Остановить запись видео' : 'Записать видео партии (для сохранения или баг-репорта)'}
               onClick={handleToggleRecording}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-black transition sm:gap-1.5 sm:px-2.5 cursor-pointer ${
+              className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-black transition sm:min-h-[38px] sm:gap-1.5 sm:px-2.5 cursor-pointer ${
                 isRecording
                   ? 'border-rose-500 bg-rose-600/25 text-rose-200 shadow-[0_0_12px_rgba(244,63,94,0.35)]'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-rose-400/70 hover:text-rose-200'
@@ -1698,15 +1744,14 @@ export const App: React.FC = () => {
               {isRecording ? (
                 <>
                   <Square className="h-3 w-3 shrink-0 fill-rose-400 text-rose-400 animate-pulse" />
-                  <span className="font-mono text-[10.5px]">
+                  <span className="font-mono text-[10px]">
                     {formatRecordingClock(recordingElapsedMs)}
                   </span>
                 </>
               ) : (
                 <>
-                  <Circle className="h-3 w-3 shrink-0 fill-rose-500 text-rose-500" />
+                  <Circle className="h-3.5 w-3.5 shrink-0 fill-rose-500 text-rose-500" />
                   <span className="hidden sm:inline">Запись</span>
-                  <span className="text-[10px] sm:hidden">REC</span>
                 </>
               )}
             </button>
@@ -1740,7 +1785,7 @@ export const App: React.FC = () => {
                 data-testid="online-resign-btn"
                 aria-label="Сдаться"
                 onClick={() => setConfirmResign(true)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-950/35 px-2.5 py-1.5 text-xs font-bold text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/50 sm:px-3 cursor-pointer"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-950/35 px-2 py-1.5 text-xs font-bold text-rose-200 transition hover:border-rose-400 hover:bg-rose-900/50 sm:min-h-[38px] sm:px-3 cursor-pointer"
               >
                 <Flag className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Сдаться</span>
@@ -1751,21 +1796,28 @@ export const App: React.FC = () => {
               type="button"
               aria-label="Начать заново"
               onClick={handleRematch}
-              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-200 transition hover:border-amber-400/60 hover:text-amber-200 sm:px-3 cursor-pointer"
+              className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-bold text-slate-200 transition hover:border-amber-400/60 hover:text-amber-200 sm:min-h-[38px] sm:px-3 cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Заново</span>
             </button>
           )}
 
+          <WinterToggleButton compact />
           <ThemeControl />
           <AudioControl />
         </div>
       </header>
+      {newYearDecor && (
+        <HolidayGarland
+          testId="match-holiday-garland"
+          className="pointer-events-none -mt-1.5 mb-1.5 w-full overflow-hidden"
+        />
+      )}
 
       {/* Non-fatal Online Notice Banner (e.g. rejected action or retry prompt) */}
       {onlineNotice && (
-        <div className="mb-2.5 flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 sm:mb-3 sm:px-3.5">
+        <div className="mb-2.5 flex items-center gap-2 rounded-xl border border-amber-400/50 bg-obsidian-900 bg-gradient-to-r from-amber-950/70 to-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 sm:mb-3 sm:px-3.5">
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
           <span>{onlineNotice}</span>
         </div>
@@ -1801,6 +1853,8 @@ export const App: React.FC = () => {
               popups={popups}
               flipped={boardFlipped}
               viewerTeam={isOnlineMode ? localOnlineTeam : gameState.mode === 'chess_ai' ? 'white' : gameState.activeTeam}
+              winterMode={winterEnabled}
+              holidayMode={newYearDecor}
               onCellClick={handleCellClick}
               onHoverEntity={setHoveredEntity}
             />
@@ -1929,7 +1983,8 @@ export const App: React.FC = () => {
         recordedClip={recordedClip}
         onClose={() => setBugReportOpen(false)}
       />
-    </div>
+      </div>
+    </>
   );
 };
 

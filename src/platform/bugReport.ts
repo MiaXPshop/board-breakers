@@ -118,6 +118,10 @@ export function formatBugReportMessage(input: BugReportFormatInput): string {
     const mods: string[] = [];
     if (gs.modifiers.twoLives) mods.push('2 жизни');
     if (gs.modifiers.madnessRules) mods.push('Маднесс');
+    if (gs.modifiers.corpsesEnabled) mods.push('Трупы:Вкл');
+    else if (gs.factions.white === 'madness' || gs.factions.black === 'madness' || gs.modifiers.madnessRules) {
+      mods.push('Трупы:Выкл');
+    }
     if (gs.modifiers.randomEvents !== 'off') mods.push(`События:${gs.modifiers.randomEvents}`);
     modeInfo = `${gs.mode} (${gs.boardSize}×${gs.boardSize}, ход ${gs.turnNumber}, ${gs.factions.white} vs ${gs.factions.black}${
       mods.length > 0 ? `, ${mods.join('/')}` : ''

@@ -34,6 +34,7 @@ import {
 } from './factions';
 import {
   executeCorpseLure,
+  getCorpseCommandTargets,
   tickMadnessEndOfTurn,
 } from './factions/madnessLogic';
 import { promoteScoutToSpy, tickTurretsForTeam } from './factions/tf2Logic';
@@ -124,8 +125,15 @@ export function hasAnyLegalAction(state: GameState, team: Team = state.activeTea
     }
   }
 
-  // Neutral corpse lure is also a valid action if a corpse exists
-  if (!state.lockedPieceId && (state.neutrals ?? []).some((n) => n.kind === 'corpse')) {
+  // Neutral corpse command is also a valid action if a corpse has at least one legal target
+  if (
+    !state.lockedPieceId &&
+    (state.neutrals ?? []).some((n) => {
+      if (n.kind !== 'corpse') return false;
+      const t = getCorpseCommandTargets(state, n, team);
+      return t.moveCells.length > 0 || t.attackCells.length > 0;
+    })
+  ) {
     return true;
   }
 
@@ -142,9 +150,18 @@ export function createChessGame(
   const boardSize: BoardSize = opts.customSetup?.boardSize ?? opts.boardSize ?? 8;
   const whiteFaction: FactionId = opts.whiteFaction ?? 'crossover';
   const blackFaction: FactionId = opts.blackFaction ?? 'crossover';
+  const hasMadnessContext =
+    whiteFaction === 'madness' ||
+    blackFaction === 'madness' ||
+    Boolean(opts.modifiers?.madnessRules);
+  const resolvedCorpsesEnabled =
+    typeof opts.modifiers?.corpsesEnabled === 'boolean'
+      ? opts.modifiers.corpsesEnabled
+      : hasMadnessContext;
   const modifiers: MatchModifiers = {
     ...DEFAULT_MATCH_MODIFIERS,
     ...(opts.modifiers ?? {}),
+    corpsesEnabled: resolvedCorpsesEnabled,
   };
   const safeSeed = (opts.seed ?? Date.now()) >>> 0 || 1337;
 

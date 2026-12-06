@@ -5,7 +5,7 @@ import { applyGameAction, hasAnyLegalAction } from '../engine/gameReducer';
 import { AbilityId, GameAction, GameEvent, GameState, Pos, Team, UnitId } from '../engine/types';
 
 export const ROOM_PREFIX = 'bb-';
-export const PROTOCOL_VERSION = 3 as const;
+export const PROTOCOL_VERSION = 4 as const;
 export const PUBLIC_GAME_URL = 'https://miaxpshop.github.io/board-breakers/';
 const ROOM_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -335,6 +335,23 @@ function isValidNeutralEntity(val: unknown): boolean {
   return true;
 }
 
+const VALID_RANDOM_EVENT_FREQUENCIES = new Set(['off', 'every_3', 'every_2']);
+
+function isValidMatchModifiers(val: unknown): boolean {
+  if (val === undefined) return true;
+  if (!isRecord(val)) return false;
+  if (typeof val.randomEvents !== 'string' || !VALID_RANDOM_EVENT_FREQUENCIES.has(val.randomEvents)) {
+    return false;
+  }
+  if (typeof val.twoLives !== 'boolean' || typeof val.madnessRules !== 'boolean') {
+    return false;
+  }
+  if (val.corpsesEnabled !== undefined && typeof val.corpsesEnabled !== 'boolean') {
+    return false;
+  }
+  return true;
+}
+
 function isValidGameStateShape(val: unknown): val is GameState {
   if (!isRecord(val)) return false;
   return (
@@ -346,6 +363,7 @@ function isValidGameStateShape(val: unknown): val is GameState {
     Number.isInteger(val.turnNumber) &&
     val.turnNumber >= 1 &&
     isValidTeam(val.activeTeam) &&
+    isValidMatchModifiers(val.modifiers) &&
     Array.isArray(val.pieces) &&
     val.pieces.every(isValidPieceExtraFields) &&
     Array.isArray(val.obstacles) &&

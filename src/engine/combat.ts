@@ -108,12 +108,15 @@ export function tryTriggerMyersUndying(
   return true;
 }
 
+export const MAX_ACTIVE_CORPSES = 2;
+
 export interface EliminateOptions {
   isExplosion?: boolean;
   isIndirect?: boolean;
   attackerOrigin?: Pos;
   allowTwoLivesBounce?: boolean;
   attackerOccupiesDeathPos?: boolean;
+  suppressCorpseSpawn?: boolean;
 }
 
 /**
@@ -452,16 +455,21 @@ export function eliminateChessPiece(
     }
   }
 
-  // Madness Neutral Corpse spawn (if Madness faction is active or Madness Rules enabled, and not King death)
+  // Madness Neutral Corpse spawn (controlled by corpsesEnabled modifier, capped at MAX_ACTIVE_CORPSES = 2)
   const hasMadnessContext =
     state.factions?.white === 'madness' ||
     state.factions?.black === 'madness' ||
     Boolean(state.modifiers?.madnessRules);
+  const corpsesActive =
+    typeof state.modifiers?.corpsesEnabled === 'boolean'
+      ? state.modifiers.corpsesEnabled
+      : hasMadnessContext;
   if (
-    hasMadnessContext &&
+    corpsesActive &&
+    !options.suppressCorpseSpawn &&
     !isKingUnit(victim) &&
     !state.winner &&
-    (state.neutrals ?? []).filter((n) => n.kind === 'corpse').length < 3
+    (state.neutrals ?? []).filter((n) => n.kind === 'corpse').length < MAX_ACTIVE_CORPSES
   ) {
     const corpseSpawnPos = options.attackerOccupiesDeathPos
       ? findMyersEscapeSquare(state, deathPos, '')

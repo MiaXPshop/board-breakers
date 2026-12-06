@@ -56,7 +56,7 @@ export const ThemeControl: React.FC = () => {
           hapticFeedback('tap');
           setOpen((v) => !v);
         }}
-        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-bb-border bg-bb-card px-2.5 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent sm:px-3 cursor-pointer"
+        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border border-bb-border bg-bb-card px-2 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent sm:min-h-[38px] sm:px-3 cursor-pointer"
         title={`Тема: ${activeMeta.name}`}
       >
         <Palette className="h-4 w-4 shrink-0 text-bb-accent" />

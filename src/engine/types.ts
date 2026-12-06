@@ -125,12 +125,15 @@ export interface MatchModifiers {
   randomEvents: RandomEventFrequency;
   twoLives: boolean;
   madnessRules: boolean;
+  /** Enables spawning Neutral Corpses after non-King kills (defaults to true for Madness faction / madnessRules). */
+  corpsesEnabled?: boolean;
 }
 
 export const DEFAULT_MATCH_MODIFIERS: MatchModifiers = {
   randomEvents: 'off',
   twoLives: false,
   madnessRules: false,
+  corpsesEnabled: false,
 };
 
 export interface CustomBoardSetup {
@@ -372,6 +375,7 @@ export type SfxName =
   | 'iceFreeze'
   | 'explosion'
   | 'sniperShot'
+  | 'armCannon'
   | 'minigun'
   | 'lightning'
   | 'webSnap'

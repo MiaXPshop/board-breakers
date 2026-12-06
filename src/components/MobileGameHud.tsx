@@ -78,7 +78,7 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
   return (
     <div
       data-testid="mobile-boss-strip"
-      className="w-full max-w-[660px] rounded-2xl border border-rose-500/45 bg-gradient-to-r from-rose-950/45 via-obsidian-900 to-obsidian-950 px-2.5 py-2 shadow-[0_0_20px_rgba(244,63,94,0.14)] lg:hidden"
+      className="w-full max-w-[660px] rounded-2xl border border-rose-500/45 bg-obsidian-900 bg-gradient-to-r from-rose-950/45 via-obsidian-900 to-obsidian-950 px-2.5 py-2 shadow-[0_0_20px_rgba(244,63,94,0.14)] lg:hidden"
     >
       <div className="flex items-center gap-2.5">
         <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-rose-500/50 bg-slate-950 p-0.5">
@@ -239,7 +239,7 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
     return (
       <div
         data-testid="mobile-inspect-card"
-        className="w-full max-w-[660px] rounded-2xl border border-cyan-500/45 bg-obsidian-900/95 p-3 shadow-[0_0_24px_rgba(34,211,238,0.14)] lg:hidden"
+        className="w-full max-w-[660px] rounded-2xl border border-cyan-500/45 bg-obsidian-900 p-3 shadow-[0_0_24px_rgba(34,211,238,0.14)] lg:hidden"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -456,12 +456,13 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
   return (
     <div
       data-testid="mobile-action-dock"
-      className="w-full max-w-[660px] rounded-2xl border border-slate-800 bg-obsidian-900/95 p-2.5 shadow-lg lg:hidden"
+      className="w-full max-w-[660px] rounded-2xl border border-slate-800 bg-obsidian-900 p-2.5 shadow-lg lg:hidden"
     >
-      {/* Active v1.2.0 Modifiers & Event Countdown */}
+      {/* Active Match Modifiers & Event Countdown */}
       {!isBossMode &&
         (state.modifiers.twoLives ||
           state.modifiers.madnessRules ||
+          state.modifiers.corpsesEnabled ||
           state.modifiers.randomEvents !== 'off' ||
           state.fogTurns > 0 ||
           state.boardSize !== 8) && (
@@ -480,6 +481,19 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
               <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-200 ring-1 ring-red-400/30">
                 🩸 Маднесс
               </span>
+            )}
+            {state.modifiers.corpsesEnabled ? (
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-200 ring-1 ring-amber-400/30">
+                💀 Трупы
+              </span>
+            ) : (
+              (state.factions.white === 'madness' ||
+                state.factions.black === 'madness' ||
+                state.modifiers.madnessRules) && (
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">
+                  💀 Без трупов
+                </span>
+              )
             )}
             {state.modifiers.randomEvents !== 'off' && (
               <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-200 ring-1 ring-amber-400/30">
@@ -547,7 +561,7 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  100% управление • Безопасен для своих
+                  100% управление • Не бьёт Королей • Макс. 2 на доске
                 </div>
               </div>
             </div>
@@ -569,11 +583,11 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
           <div className="flex flex-wrap gap-x-3 gap-y-1 rounded-xl border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 text-[10.5px]">
             <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              Зелёная = 100% шаг
+              Зелёная = шаг (остаётся)
             </span>
             <span className="inline-flex items-center gap-1 font-bold text-rose-300">
               <span className="h-2 w-2 rounded-full bg-rose-400" />
-              Красная = 100% атака врага
+              Красная = 1× атака (рассыпается)
             </span>
           </div>
         </div>
@@ -842,7 +856,7 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
             hapticFeedback('tap');
             setDrawerTab('log');
           }}
-          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-obsidian-900/90 px-3 py-2 text-xs font-bold text-slate-200 transition active:scale-[0.98] hover:border-cyan-500/50 cursor-pointer"
+          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-obsidian-900 px-3 py-2 text-xs font-bold text-slate-200 transition active:scale-[0.98] hover:border-cyan-500/50 cursor-pointer"
         >
           <ScrollText className="h-4 w-4 text-cyan-400" />
           <span>Лог боя</span>
@@ -858,7 +872,7 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
             hapticFeedback('tap');
             setDrawerTab('guide');
           }}
-          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-obsidian-900/90 px-3 py-2 text-xs font-bold text-slate-200 transition active:scale-[0.98] hover:border-cyan-500/50 cursor-pointer"
+          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-obsidian-900 px-3 py-2 text-xs font-bold text-slate-200 transition active:scale-[0.98] hover:border-cyan-500/50 cursor-pointer"
         >
           <HelpCircle className="h-4 w-4 text-amber-400" />
           <span>Как играть</span>
@@ -874,7 +888,7 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
               hapticFeedback('tap');
               onDownloadRecording();
             }}
-            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-2 text-emerald-300 transition active:scale-95 cursor-pointer"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-obsidian-900 bg-gradient-to-br from-emerald-950/45 to-emerald-950/30 px-2.5 py-2 text-emerald-300 transition active:scale-95 cursor-pointer"
           >
             <Download className="h-4 w-4" />
           </button>
@@ -890,7 +904,7 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
               hapticFeedback('tap');
               onOpenBugReport();
             }}
-            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-rose-500/40 bg-rose-950/25 px-2.5 py-2 text-rose-300 transition active:scale-95 cursor-pointer"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-rose-500/40 bg-obsidian-900 bg-gradient-to-br from-rose-950/45 to-rose-950/30 px-2.5 py-2 text-rose-300 transition active:scale-95 cursor-pointer"
           >
             <Bug className="h-4 w-4" />
           </button>
@@ -900,7 +914,7 @@ export const MobileUtilityBar: React.FC<MobileUtilityBarProps> = ({
           <button
             type="button"
             onClick={handleShareRoom}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/35 px-2.5 py-2 font-mono text-[11px] font-bold text-emerald-200 transition active:scale-95 cursor-pointer"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-obsidian-900 bg-gradient-to-br from-emerald-950/45 to-emerald-950/35 px-2.5 py-2 font-mono text-[11px] font-bold text-emerald-200 transition active:scale-95 cursor-pointer"
             title="Поделиться кодом комнаты"
           >
             {onlineInfo.status === 'connected' ? (

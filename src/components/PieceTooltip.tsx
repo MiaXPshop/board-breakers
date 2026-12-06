@@ -38,7 +38,7 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
 
   if (!entity) {
     return (
-      <div className="flex min-h-[62px] items-center justify-between rounded-xl border border-slate-800/80 bg-slate-950/75 px-3.5 py-2 text-xs text-slate-400">
+      <div className="flex min-h-[62px] items-center justify-between rounded-xl border border-slate-800/80 bg-obsidian-950 px-3.5 py-2 text-xs text-slate-400">
         <span>
           {isTouch
             ? 'Нажмите на любую фигуру, обсидиан или босса, чтобы увидеть подробности и способности.'
@@ -60,7 +60,7 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
     const isMulti = def.abilities.length > 1;
 
     return (
-      <div className="flex min-h-[62px] flex-col justify-center gap-1.5 rounded-xl border border-cyan-500/35 bg-slate-900/95 px-3.5 py-2 shadow-[0_0_20px_rgba(34,211,238,0.12)]">
+      <div className="flex min-h-[62px] flex-col justify-center gap-1.5 rounded-xl border border-cyan-500/35 bg-obsidian-900 px-3.5 py-2 shadow-[0_0_20px_rgba(34,211,238,0.12)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-bold text-white">{def.name}</span>
@@ -169,7 +169,7 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
   if (entity.kind === 'boss') {
     const { boss } = entity;
     return (
-      <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/45 bg-rose-950/35 px-3.5 py-2 shadow-[0_0_20px_rgba(244,63,94,0.18)]">
+      <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/45 bg-obsidian-900 bg-gradient-to-r from-rose-950/55 to-rose-950/35 px-3.5 py-2 shadow-[0_0_20px_rgba(244,63,94,0.18)]">
         <div className="flex items-center gap-2">
           <span className="font-black text-rose-300">{boss.name}</span>
           <span className="rounded bg-rose-900/60 px-1.5 py-0.5 text-[11px] font-semibold text-rose-200">
@@ -189,7 +189,7 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
   if (entity.kind === 'minion') {
     const { minion } = entity;
     return (
-      <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/35 bg-slate-900/95 px-3.5 py-2 text-xs">
+      <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/35 bg-obsidian-900 px-3.5 py-2 text-xs">
         <div className="flex items-center gap-2">
           <span className="font-bold text-rose-300">{minion.name}</span>
           <span className="text-emerald-300">
@@ -207,7 +207,7 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
 
   const isTurret = entity.obstacle.kind === 'turret';
   return (
-    <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-500/40 bg-slate-900/95 px-3.5 py-2 text-xs">
+    <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-500/40 bg-obsidian-900 px-3.5 py-2 text-xs">
       <div className="flex items-center gap-2">
         <span className={`font-bold ${isTurret ? 'text-amber-300' : 'text-purple-300'}`}>
           {isTurret ? 'Авто-турель (Инженер / Ящик)' : 'Блок обсидиана (Стив)'}

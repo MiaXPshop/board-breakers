@@ -1,6 +1,6 @@
-Board Breakers — Local Audio Asset Credits (Verified Remaster v2.3 — 18 Tracks + 86 SFX)
+Board Breakers — Local Audio Asset Credits (Verified Remaster v2.4 — 18 Tracks + 89 SFX)
 =============================================================================
-Total public/audio/ size: ~61.96 MB (Music: 55.78 MB lazy-loaded per track, SFX: ~6.18 MB)
+Total public/audio/ size: ~62.03 MB (Music: 55.78 MB lazy-loaded per track, SFX: ~6.25 MB)
 
 -----------------------------------------------------------------
 1. MUSIC TRACKS (public/audio/music/ — 18 tracks: 6 per mood, CC0 / CC-BY)
@@ -193,7 +193,7 @@ License URL: https://mixkit.co/license/#sfxFree
 - uiClick_3.mp3      — Interface click (#1126)                       |  12.7 KB | 199.8 kbps | 44.1 kHz Stereo | 0.52s
 
 -----------------------------------------------------------------
-2B. EXPANDED v1.2.1 CC0 STUDIO SFX (33 files: 11 new SfxName x 3)
+2B. EXPANDED v1.2.1–v1.2.5 CC0 STUDIO SFX (36 files: 12 new SfxName x 3)
 -----------------------------------------------------------------
 License: CC0 1.0 Public Domain (OpenGameArt.org packs)
 Sources:
@@ -213,10 +213,15 @@ Sources:
 - explosion_2.mp3    — Explosion Crunch 001 (150 Game SFX, CC0)      |  22.1 KB | 130.7 kbps | 44.1 kHz Stereo | 1.38s
 - explosion_3.mp3    — Blast Impact 01 (150 Game SFX, CC0)           |  10.7 KB | 133.7 kbps | 44.1 kHz Stereo | 0.65s
 
-[sniperShot — TF2 Sniper, A.T.P. Sniper & David Arm Cannon]
+[sniperShot — TF2 Sniper & A.T.P. Sniper]
 - sniperShot_1.mp3   — Tikka T3 high-caliber rifle (Free Firearm Library, CC0)       |  15.3 KB | 166.0 kbps | 44.1 kHz Stereo | 0.76s
 - sniperShot_2.mp3   — Springfield M1917 .30-06 rifle (Free Firearm Library, CC0)    |  15.9 KB | 165.8 kbps | 44.1 kHz Stereo | 0.78s
 - sniperShot_3.mp3   — Mosin Nagant 7.62x54R rifle (Free Firearm Library, CC0)       |  16.4 KB | 165.6 kbps | 44.1 kHz Stereo | 0.81s
+
+[armCannon — David Martinez Cybernetic Arm Cannon (v1.2.5, mastered below -1.1 dB)]
+- armCannon_1.mp3    — Winchester Model 12 12ga shotgun + cyber punch (Firearm Lib, CC0) | 24.2 KB | 165.1 kbps | 44.1 kHz Stereo | 1.20s | peak -1.7 dB
+- armCannon_2.mp3    — Mossberg 500 12ga shotgun + cyber punch (Firearm Lib, CC0)        | 24.2 KB | 165.0 kbps | 44.1 kHz Stereo | 1.20s | peak -1.9 dB
+- armCannon_3.mp3    — Benelli Nova 12ga magnum + cyber punch (Firearm Lib, CC0)         | 24.2 KB | 165.0 kbps | 44.1 kHz Stereo | 1.20s | peak -1.4 dB
 
 [minigun — TF2 Heavy 3-Phase Rotary Minigun (Spin-Up + 8-Shot Burst + Spin-Down) & Engineer Turret]
 - minigun_1.mp3      — 3-phase rotary + AK-47/AR-15 8-shot burst (Firearm Lib, CC0)  |  28.6 KB | 163.2 kbps | 44.1 kHz Stereo | 1.44s
@@ -261,8 +266,8 @@ Sources:
 -----------------------------------------------------------------
 3. WEB AUDIO MASTERING BUS & CLASSIC PROFILE
 -----------------------------------------------------------------
-- 'classic' profile: Original synthesized retro SFX preserved intact (+11 new v1.2.1 synths) in src/audio/classicSynth.ts.
-- 'epic' mastering bus: Pure local studio MP3 playback (84 variants + 2 v1 layers = 86 files) with
+- 'classic' profile: Original synthesized retro SFX preserved intact (+12 new v1.2.1–v1.2.5 synths) in src/audio/classicSynth.ts.
+- 'epic' mastering bus: Pure local studio MP3 playback (87 variants + 2 v1 layers = 89 files) with
   automatic leading-silence trim, 50ms overlapping voice-steal ducking, Low/High-Shelf EQ,
   Stereo Hall ConvolverNode, and DynamicsCompressor/Limiter in src/audio/soundEngine.ts.
 - Emergency offline fallback: Procedural EpicSynth / DarksynthSequencer (active only if HTTP fetch fails).

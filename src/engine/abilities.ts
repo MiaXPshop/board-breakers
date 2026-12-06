@@ -587,7 +587,7 @@ export function executeAbilityOnState(
             abilityDef.id === 'saber_throw'
               ? 'silentSlash'
               : abilityDef.id === 'arm_cannon'
-                ? 'sniperShot'
+                ? 'armCannon'
                 : 'laser',
         }
       );

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AudioSettings,
   MusicMood,
+  PlaylistSource,
   SfxVariantIndex,
   SfxVariantMode,
   SoundPack,
@@ -18,9 +19,11 @@ import {
   subscribeHapticsPreference,
   useBackHandler,
 } from '../platform/device';
+import { CustomTracksModal } from './CustomTracksModal';
 import {
   ChevronDown,
   Disc3,
+  FileMusic,
   Flame,
   Music,
   Play,
@@ -59,8 +62,15 @@ const SFX_VARIANT_INDICES: readonly SfxVariantIndex[] = [0, 1, 2];
  * - Optional Haptics toggle (ONLY shown when navigator.vibrate is genuinely supported!)
  * Closes cleanly on outside click, Escape key, or unified Back stack.
  */
+const PLAYLIST_SOURCES: ReadonlyArray<{ id: PlaylistSource; label: string; title: string }> = [
+  { id: 'builtin', label: 'Игра', title: 'Только 6 встроенных треков' },
+  { id: 'mixed', label: 'Общий', title: 'Встроенные треки вперемешку со своими' },
+  { id: 'custom', label: 'Свои', title: 'Только добавленные пользовательские треки' },
+];
+
 export const AudioControl: React.FC = () => {
   const [open, setOpen] = useState(false);
+  const [customModalOpen, setCustomModalOpen] = useState(false);
   const [settings, setSettings] = useState<AudioSettings>(() => soundEngine.getSettings());
   const [hapticsOn, setHapticsOn] = useState<boolean>(() => isHapticsEnabled());
   const [, setSyncTick] = useState(0);
@@ -82,9 +92,9 @@ export const AudioControl: React.FC = () => {
   // Unified Back stack (Escape now / hardware Back in future Capacitor app)
   useBackHandler(open, () => setOpen(false), 50);
 
-  // Close popover on outside click
+  // Close popover on outside click (keep open when CustomTracksModal is active)
   useEffect(() => {
-    if (!open) return;
+    if (!open || customModalOpen) return;
 
     const handleMouseDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -96,13 +106,17 @@ export const AudioControl: React.FC = () => {
     return () => {
       document.removeEventListener('mousedown', handleMouseDown);
     };
-  }, [open]);
+  }, [open, customModalOpen]);
 
   const allMuted = settings.musicMuted && settings.sfxMuted;
   const mood = soundEngine.getCurrentMood();
   const bossIntense = soundEngine.isBossIntense();
   const trackCatalog = soundEngine.getTrackCatalog(mood);
   const activeTrack = soundEngine.getActiveTrackMeta(mood);
+  const playlistSource = settings.playlistSource;
+  const allCustomTracks = soundEngine.getCustomTracks();
+  const moodCustomTracks = soundEngine.getCustomTracksForMood(mood);
+  const customFallbackActive = soundEngine.isCustomFallbackActive(mood);
   const musicPlaybackMode = soundEngine.getMusicPlaybackMode();
   const isSequencerFallback = musicPlaybackMode === 'sequencer';
   const trackChoice: TrackChoice = settings.trackSelection[mood];
@@ -169,10 +183,10 @@ export const AudioControl: React.FC = () => {
         aria-haspopup="dialog"
         aria-label="Настройки аудио"
         onClick={handleToggleOpen}
-        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition sm:gap-2 sm:px-3 cursor-pointer ${
+        className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-bold transition sm:min-h-[38px] sm:gap-2 sm:px-3 cursor-pointer ${
           open
-            ? 'border-cyan-400/75 bg-cyan-950/50 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.22)]'
-            : 'border-slate-700 bg-obsidian-900/90 text-slate-200 hover:border-cyan-400/60 hover:text-cyan-200'
+            ? 'border-cyan-400/75 bg-obsidian-900 bg-gradient-to-br from-cyan-950/60 to-cyan-950/40 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.22)]'
+            : 'border-slate-700 bg-obsidian-900 text-slate-200 hover:border-cyan-400/60 hover:text-cyan-200'
         }`}
       >
         {allMuted ? (
@@ -180,7 +194,7 @@ export const AudioControl: React.FC = () => {
         ) : (
           <Volume2 className="h-4 w-4 shrink-0 text-cyan-400" />
         )}
-        <span className="hidden xs:inline sm:inline">Аудио</span>
+        <span className="hidden sm:inline">Аудио</span>
         <span
           className={`hidden rounded px-1.5 py-0.5 text-[10px] font-black uppercase sm:inline ${
             settings.soundPack === 'epic'
@@ -191,7 +205,7 @@ export const AudioControl: React.FC = () => {
           {settings.soundPack === 'epic' ? 'Эпик' : 'Классика'}
         </span>
         <ChevronDown
-          className={`h-3.5 w-3.5 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`hidden h-3.5 w-3.5 text-slate-400 transition-transform min-[400px]:inline ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
@@ -282,7 +296,59 @@ export const AudioControl: React.FC = () => {
                 className="arcade-slider h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-fuchsia-400"
               />
 
-              {/* Per-mode Track Selector (1 / 2 / 3 / Random) + Active Track Title */}
+              {/* Playlist Source Switch (Игра | Общий | Свои) + "Мои треки" */}
+              <div className="flex items-center justify-between gap-1.5">
+                <div
+                  data-testid="playlist-source-switch"
+                  className="grid flex-1 grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-950/90 p-0.5"
+                >
+                  {PLAYLIST_SOURCES.map((src) => (
+                    <button
+                      key={src.id}
+                      type="button"
+                      data-testid={`playlist-source-${src.id}`}
+                      title={src.title}
+                      onClick={() => {
+                        soundEngine.unlockAudio();
+                        hapticFeedback('tap');
+                        soundEngine.setPlaylistSource(src.id);
+                      }}
+                      className={`min-h-[28px] rounded-lg px-1.5 py-0.5 text-[10px] font-black transition cursor-pointer ${
+                        playlistSource === src.id
+                          ? 'bg-fuchsia-500/30 text-fuchsia-100 ring-1 ring-fuchsia-400/65'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {src.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  data-testid="open-custom-tracks-btn"
+                  onClick={() => {
+                    soundEngine.unlockAudio();
+                    hapticFeedback('tap');
+                    setCustomModalOpen(true);
+                  }}
+                  className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-xl border border-cyan-500/45 bg-cyan-950/45 px-2 py-1 text-[10px] font-black text-cyan-200 transition hover:border-cyan-400 hover:bg-cyan-900/55 cursor-pointer"
+                >
+                  <FileMusic className="h-3 w-3 shrink-0" />
+                  <span>Мои ({allCustomTracks.length})</span>
+                </button>
+              </div>
+
+              {customFallbackActive && (
+                <div
+                  data-testid="custom-fallback-hint"
+                  className="rounded-lg border border-amber-400/40 bg-amber-950/35 px-2 py-1 text-[10px] leading-snug text-amber-200"
+                >
+                  Нет своих треков для «{MOOD_LABELS[mood]}» — играет встроенная музыка. Добавьте
+                  треки в «Мои».
+                </div>
+              )}
+
+              {/* Per-mode Track Selector + Active Track Title */}
               <div className="rounded-xl border border-slate-800/90 bg-slate-950/75 p-2">
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <span
@@ -329,6 +395,13 @@ export const AudioControl: React.FC = () => {
                     >
                       SYNTH
                     </span>
+                  ) : activeTrack.source === 'custom' ? (
+                    <span
+                      data-testid="custom-track-active-badge"
+                      className="shrink-0 rounded bg-cyan-950/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-300 ring-1 ring-cyan-500/30"
+                    >
+                      СВОЙ
+                    </span>
                   ) : (
                     activeTrack.bpm && (
                       <span className="shrink-0 rounded bg-fuchsia-950/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-fuchsia-300 ring-1 ring-fuchsia-500/25">
@@ -339,35 +412,41 @@ export const AudioControl: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-4 gap-1">
-                  {TRACK_INDICES.map((idx) => {
-                    const meta = trackCatalog[idx];
-                    const isSelected = trackChoice === idx;
-                    const isActiveRandom = trackChoice === 'random' && activeTrack.index === idx;
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        data-testid={`track-choice-${idx}`}
-                        title={`${meta.title} — ${meta.artist}`}
-                        onClick={() => handleSelectTrack(idx)}
-                        className={`min-h-[32px] rounded-lg px-1.5 py-1 text-[10px] font-black transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-fuchsia-500/30 text-fuchsia-100 ring-1 ring-fuchsia-400/70 shadow-[0_0_10px_rgba(217,70,239,0.28)]'
-                            : isActiveRandom
-                              ? 'bg-slate-800/90 text-fuchsia-300 ring-1 ring-fuchsia-500/35 hover:bg-slate-800'
-                              : 'bg-slate-900/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                        }`}
-                      >
-                        Трек {idx + 1}
-                      </button>
-                    );
-                  })}
+                  {(playlistSource !== 'custom' || customFallbackActive) &&
+                    TRACK_INDICES.map((idx) => {
+                      const meta = trackCatalog[idx];
+                      const isSelected = trackChoice === idx;
+                      const isActiveRandom =
+                        trackChoice === 'random' &&
+                        activeTrack.source !== 'custom' &&
+                        activeTrack.index === idx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          data-testid={`track-choice-${idx}`}
+                          title={`${meta.title} — ${meta.artist}`}
+                          onClick={() => handleSelectTrack(idx)}
+                          className={`min-h-[32px] rounded-lg px-1.5 py-1 text-[10px] font-black transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-fuchsia-500/30 text-fuchsia-100 ring-1 ring-fuchsia-400/70 shadow-[0_0_10px_rgba(217,70,239,0.28)]'
+                              : isActiveRandom
+                                ? 'bg-slate-800/90 text-fuchsia-300 ring-1 ring-fuchsia-500/35 hover:bg-slate-800'
+                                : 'bg-slate-900/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                          }`}
+                        >
+                          Трек {idx + 1}
+                        </button>
+                      );
+                    })}
                   <button
                     type="button"
                     data-testid="track-choice-random"
-                    title="Случайный трек из 6 (нажмите повторно для смены)"
+                    title="Случайный трек с автосменой после завершения (нажмите повторно для смены)"
                     onClick={() => handleSelectTrack('random')}
-                    className={`col-span-2 inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-black transition cursor-pointer ${
+                    className={`${
+                      playlistSource === 'custom' && !customFallbackActive ? 'col-span-4' : 'col-span-2'
+                    } inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-black transition cursor-pointer ${
                       trackChoice === 'random'
                         ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/70 shadow-[0_0_10px_rgba(34,211,238,0.25)]'
                         : 'bg-slate-900/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
@@ -377,6 +456,36 @@ export const AudioControl: React.FC = () => {
                     <span>Случайный</span>
                   </button>
                 </div>
+
+                {/* Custom track quick chips when in 'mixed' or 'custom' mode */}
+                {playlistSource !== 'builtin' && moodCustomTracks.length > 0 && (
+                  <div className="mt-1.5 max-h-24 space-y-1 overflow-y-auto arcade-scroll border-t border-slate-800/80 pt-1.5">
+                    {moodCustomTracks.map((ct) => {
+                      const choiceKey = `custom:${ct.id}` as const;
+                      const isSelected = trackChoice === choiceKey;
+                      const isActiveRandom =
+                        trackChoice === 'random' && activeTrack.customId === ct.id;
+                      return (
+                        <button
+                          key={ct.id}
+                          type="button"
+                          data-testid={`custom-track-choice-${ct.id}`}
+                          onClick={() => handleSelectTrack(choiceKey)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[10px] font-bold transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-cyan-500/25 text-cyan-100 ring-1 ring-cyan-400/70'
+                              : isActiveRandom
+                                ? 'bg-slate-800/90 text-cyan-300 ring-1 ring-cyan-500/35'
+                                : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="truncate">♪ {ct.name}</span>
+                          {isSelected && <span className="shrink-0 text-[9px] text-cyan-300">LOOP</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -528,7 +637,7 @@ export const AudioControl: React.FC = () => {
               <div className="mt-2 flex items-center justify-between gap-2 text-[10px] leading-snug text-slate-400">
                 <span>
                   {settings.soundPack === 'epic'
-                    ? '51 студийный SFX (×3 на эффект) + мастеринг.'
+                    ? '89 студийных SFX (×3 на эффект) + мастеринг.'
                     : 'Исходный ретро-синтезатор без сэмплов.'}
                 </span>
                 {lastPreview && SHOWCASE_LABELS[lastPreview] && (
@@ -572,6 +681,8 @@ export const AudioControl: React.FC = () => {
           </div>
         </>
       )}
+
+      <CustomTracksModal open={customModalOpen} onClose={() => setCustomModalOpen(false)} />
     </div>
   );
 };

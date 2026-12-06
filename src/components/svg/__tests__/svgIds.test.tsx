@@ -6,6 +6,7 @@ import { BossId, PieceType } from '../../../engine/types';
 import { VfxOverlay } from '../../VfxOverlay';
 import { BossSprite, GasterBlasterIcon } from '../BossIcons';
 import { BloodDropIcon, CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../CharacterIcons';
+import { HolidayGarland, PieceSnowCapOverlay, SantaHatOverlay } from '../WinterOverlays';
 
 function collectSvgIdsAndRefs(markup: string): {
   ids: string[];
@@ -150,6 +151,39 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
     const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
     expect(ids.length).toBe(8);
     expect(refs.length).toBe(8);
+    expect(duplicates).toEqual([]);
+    expect(unresolvedRefs).toEqual([]);
+  });
+
+  it('generates unique <defs> IDs across Winter & New Year SVG overlays (PieceSnowCapOverlay, SantaHatOverlay, HolidayGarland, VfxOverlay winterMode)', () => {
+    const markup = renderToStaticMarkup(
+      <div>
+        <PieceSnowCapOverlay />
+        <PieceSnowCapOverlay />
+        <PieceSnowCapOverlay rimOnly />
+        <SantaHatOverlay variant="king" />
+        <SantaHatOverlay variant="sans" />
+        <SantaHatOverlay variant="eye_of_cthulhu" />
+        <SantaHatOverlay variant="wall_of_flesh" />
+        <HolidayGarland testId="g1" />
+        <HolidayGarland testId="g2" />
+        <VfxOverlay
+          winterMode
+          holidayMode
+          beams={[]}
+          bursts={[
+            { id: 'wc1', kind: 'winter_capture', pos: { row: 3, col: 3 } },
+            { id: 'wf1', kind: 'fog_shroud', pos: { row: 4, col: 4 } },
+            { id: 'wh1', kind: 'confetti', pos: { row: 2, col: 2 } },
+          ]}
+          afterimages={[]}
+        />
+      </div>
+    );
+
+    const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
+    expect(ids.length).toBeGreaterThanOrEqual(17);
+    expect(refs.length).toBeGreaterThanOrEqual(14);
     expect(duplicates).toEqual([]);
     expect(unresolvedRefs).toEqual([]);
   });

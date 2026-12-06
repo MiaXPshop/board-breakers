@@ -5,6 +5,7 @@ import {
   AUDIO_STORAGE_KEY,
   AudioSettings,
   MusicMood,
+  PlaylistSource,
   SfxVariantIndex,
   SfxVariantMode,
   SoundPack,
@@ -14,11 +15,19 @@ import {
   appendAudioCacheVersion,
   clampVolume,
   cloneAudioSettings,
+  isCustomTrackChoice,
   loadAudioSettings,
   resolveAudioAssetUrl,
   saveAudioSettings,
 } from './audioSettings';
 import { playClassicSfx } from './classicSynth';
+import {
+  AddCustomTrackInput,
+  CustomTrackCategory,
+  CustomTrackMeta,
+  CustomTracksStore,
+  createIndexedDbCustomTracksStore,
+} from './customTracksDb';
 import { DarksynthSequencer } from './darksynthSequencer';
 import { EpicSynthEngine } from './epicSynth';
 import { subscribeAppLifecycle } from '../platform/device';
@@ -29,6 +38,10 @@ export interface MusicTrackMeta {
   title: string;
   artist: string;
   bpm?: number;
+  source?: 'builtin' | 'custom';
+  customId?: string;
+  category?: CustomTrackCategory;
+  key?: string;
 }
 
 export const MUSIC_TRACK_CATALOG: Record<MusicMood, readonly MusicTrackMeta[]> = {
@@ -169,7 +182,7 @@ export const ALL_MUSIC_TRACK_PATHS: readonly string[] = [
   ...MUSIC_TRACK_CATALOG.boss.map((t) => t.path),
 ];
 
-/** 3 distinct studio-grade variants for every one of the 28 SfxName events (84 primary variants + 2 v1 layers = 86 files) */
+/** 3 distinct studio-grade variants for every one of the 29 SfxName events (87 primary variants + 2 v1 layers = 89 files) */
 export const SFX_VARIANT_PATHS: Record<SfxName, readonly [string, string, string]> = {
   sandevistan: [
     'audio/sfx/sandevistan_1.mp3',
@@ -206,6 +219,11 @@ export const SFX_VARIANT_PATHS: Record<SfxName, readonly [string, string, string
     'audio/sfx/sniperShot_1.mp3',
     'audio/sfx/sniperShot_2.mp3',
     'audio/sfx/sniperShot_3.mp3',
+  ],
+  armCannon: [
+    'audio/sfx/armCannon_1.mp3',
+    'audio/sfx/armCannon_2.mp3',
+    'audio/sfx/armCannon_3.mp3',
   ],
   minigun: ['audio/sfx/minigun_1.mp3', 'audio/sfx/minigun_2.mp3', 'audio/sfx/minigun_3.mp3'],
   lightning: ['audio/sfx/lightning_1.mp3', 'audio/sfx/lightning_2.mp3', 'audio/sfx/lightning_3.mp3'],
@@ -255,6 +273,7 @@ export const SFX_SAMPLE_PATHS: Record<SfxName, string> = {
   iceFreeze: SFX_VARIANT_PATHS.iceFreeze[0],
   explosion: SFX_VARIANT_PATHS.explosion[0],
   sniperShot: SFX_VARIANT_PATHS.sniperShot[0],
+  armCannon: SFX_VARIANT_PATHS.armCannon[0],
   minigun: SFX_VARIANT_PATHS.minigun[0],
   lightning: SFX_VARIANT_PATHS.lightning[0],
   webSnap: SFX_VARIANT_PATHS.webSnap[0],
@@ -474,6 +493,15 @@ const SFX_MIX_PROFILES: Record<SfxName, SfxMixProfile> = {
     fadeOutSec: 0.22,
     silenceThreshold: 0.016,
   },
+  armCannon: {
+    gain: 1.24,
+    reverbSend: 0.22,
+    lowBoostDb: 4.2,
+    highBoostDb: 2.6,
+    maxDurationSec: 1.75,
+    fadeOutSec: 0.24,
+    silenceThreshold: 0.015,
+  },
   minigun: {
     gain: 1.24,
     reverbSend: 0.16,
@@ -562,6 +590,7 @@ export interface AudioElementLike {
   volume: number;
   playbackRate: number;
   currentTime: number;
+  readonly duration?: number;
   readonly paused: boolean;
   readonly error: { code: number } | null;
   playsInline?: boolean;
@@ -575,6 +604,10 @@ export interface AudioElementLike {
 export interface AudioDiagnostics {
   soundPack: SoundPack;
   mood: MusicMood;
+  playlistSource: PlaylistSource;
+  activeTrackSource: 'builtin' | 'custom';
+  customTrackCount: number;
+  deckLoop: boolean;
   activeTrackChoice: TrackChoice;
   activeTrackIndex: TrackIndex;
   activeTrackTitle: string;
@@ -605,10 +638,33 @@ export interface SoundEngineDeps {
   onFallback?: (kind: 'sfx' | 'music', key: string) => void;
   lifecycleSubscribe?: (onBackground: () => void, onForeground: () => void) => () => void;
   createAudioElement?: () => AudioElementLike;
+  customTracksStore?: CustomTracksStore;
+  createObjectUrl?: (blob: Blob) => string;
+  revokeObjectUrl?: (url: string) => void;
+  crossfadeDurationMs?: number;
+}
+
+interface MusicDeckState {
+  id: 0 | 1;
+  audio: AudioElementLike;
+  trackPath: string | null;
+  trackUrl: string | null;
+  mood: MusicMood | null;
+  customObjectUrl: string | null;
+  customTrackId: string | null;
+  fadeGain: number;
+  fadingOut: boolean;
+  earlyCrossfadeTriggered: boolean;
+  fadeTimer: ReturnType<typeof setInterval> | null;
 }
 
 const VOICE_STEAL_FADE_SEC = 0.05; // 50 ms smooth fade-out for overlapping tails of same SFX
 const INFLIGHT_WAIT_MS = 500;
+const DEFAULT_CROSSFADE_MS = 1350; // Smooth 1.35s equal-power dual-deck crossfade
+const DEFAULT_FADE_IN_MS = 600; // Gentle fade-in when starting/resuming from silence
+const CROSSFADE_STEP_MS = 30; // ~33 Hz volume envelope step
+const EARLY_RANDOM_CROSSFADE_LEAD_SEC = 1.9; // Start random next-track crossfade ~1.9s before end
+const EARLY_RANDOM_MIN_DURATION_SEC = 6.0; // Only early-crossfade tracks longer than 6s
 
 /**
  * Automatically detects leading silence at the beginning of a decoded AudioBuffer
@@ -676,27 +732,36 @@ export class ArcadeSoundEngine {
   private lastSfxVariantIndex: SfxVariantIndex | null = null;
   private lastSfxSource: 'sample' | 'classic' | 'fallback' | null = null;
 
-  // Single persistent pre-created HTMLAudioElement deck (lazy preload="none", reused across all
-  // tracks so iOS Safari / Android Chrome per-element gesture blessing persists & tracks never overlap!)
+  // Two pre-created reusable HTMLAudioElement decks (lazy preload="none") for smooth equal-power
+  // crossfades across modes, manual switches, playlist sources & random auto-advance while preserving
+  // mobile/Android WebView autoplay unlock reliability!
   private unlocked = false;
   private musicDeckUnlocked = false;
   private pendingMusicRetry = false;
   private unlockListenersAttached = false;
   private gestureHandler: (() => void) | null = null;
   private isBackgroundPaused = false;
+  private isPreviewPaused = false;
   private unsubscribeLifecycle: (() => void) | null = null;
   private desiredMood: MusicMood = 'menu';
   private activeMood: MusicMood | null = null;
   private activeTrackPath: string | null = null;
   private resolvedTrackIndex: Record<MusicMood, TrackIndex>;
+  private resolvedTrackKey: Record<MusicMood, string>;
   private bossIntense = false;
-  private musicDeck: AudioElementLike | null = null;
-  private deckTrackPath: string | null = null;
-  private deckTrackUrl: string | null = null;
+  private musicDecks: [MusicDeckState, MusicDeckState] | null = null;
+  private activeDeckIndex: 0 | 1 = 0;
+  private volumeWritable = true;
+  private crossfadeDurationMs: number;
   private activeAudio: AudioElementLike | null = null;
   private musicPlayToken = 0;
   private musicFailed = new Set<string>();
-  private fadeTimers = new WeakMap<AudioElementLike, number>();
+
+  // Custom user tracks (IndexedDB metadata cache; per-deck ObjectURLs revoked strictly after fade-out)
+  private customStore: CustomTracksStore;
+  private customTracks: CustomTrackMeta[] = [];
+  private createObjectUrlFn: (blob: Blob) => string;
+  private revokeObjectUrlFn: (url: string) => void;
 
   private storage?: StorageLike | null;
   private baseUrl?: string;
@@ -715,6 +780,21 @@ export class ArcadeSoundEngine {
     this.randomFn = deps.randomFn ?? Math.random;
     this.onFallback = deps.onFallback;
     this.createAudioElement = deps.createAudioElement;
+    this.crossfadeDurationMs =
+      deps.crossfadeDurationMs !== undefined
+        ? Math.max(0, deps.crossfadeDurationMs)
+        : DEFAULT_CROSSFADE_MS;
+    this.customStore = deps.customTracksStore ?? createIndexedDbCustomTracksStore();
+    this.createObjectUrlFn =
+      deps.createObjectUrl ??
+      ((blob: Blob) => (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : ''));
+    this.revokeObjectUrlFn =
+      deps.revokeObjectUrl ??
+      ((url: string) => {
+        if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(url);
+        }
+      });
     this.settings = loadAudioSettings(this.storage);
     this.persistMigratedSchemaIfNeeded();
     this.resolvedTrackIndex = {
@@ -722,13 +802,21 @@ export class ArcadeSoundEngine {
       chess: this.resolveInitialIndex('chess'),
       boss: this.resolveInitialIndex('boss'),
     };
-    this.ensureMusicDeck();
+    this.resolvedTrackKey = {
+      menu: this.resolveInitialKey('menu'),
+      chess: this.resolveInitialKey('chess'),
+      boss: this.resolveInitialKey('boss'),
+    };
+    this.ensureMusicDecks();
     this.attachAutoplayUnlockListeners();
     const subLifecycle = deps.lifecycleSubscribe ?? subscribeAppLifecycle;
     this.unsubscribeLifecycle = subLifecycle(
       () => this.pauseForBackground(),
       () => this.resumeFromBackground()
     );
+    if (typeof indexedDB !== 'undefined' || deps.customTracksStore) {
+      void this.refreshCustomTracks();
+    }
   }
 
   public isPausedForBackground(): boolean {
@@ -755,14 +843,7 @@ export class ArcadeSoundEngine {
     this.musicPlayToken += 1;
 
     this.sequencer.stop();
-    if (this.musicDeck) {
-      this.clearFadeFor(this.musicDeck);
-      try {
-        this.musicDeck.pause();
-      } catch {
-        // ignore pause errors in headless env
-      }
-    }
+    this.pauseAllDecksForSuspension();
     if (this.ctx && typeof this.ctx.suspend === 'function' && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
     }
@@ -794,6 +875,7 @@ export class ArcadeSoundEngine {
       this.unsubscribeLifecycle = null;
     }
     this.detachAutoplayUnlockListeners();
+    this.stopAllDecksImmediately(true);
   }
 
   public getSettings(): AudioSettings {
@@ -819,21 +901,319 @@ export class ArcadeSoundEngine {
     return MUSIC_TRACK_CATALOG[mood];
   }
 
+  public getPlaylistSource(): PlaylistSource {
+    return this.settings.playlistSource;
+  }
+
+  public getCustomTracks(): readonly CustomTrackMeta[] {
+    return this.customTracks;
+  }
+
+  public getCustomTracksForMood(mood: MusicMood = this.desiredMood): CustomTrackMeta[] {
+    return this.customTracks.filter((t) => t.category === 'all' || t.category === mood);
+  }
+
+  public isCustomFallbackActive(mood: MusicMood = this.desiredMood): boolean {
+    return (
+      this.settings.playlistSource === 'custom' &&
+      this.getCustomTracksForMood(mood).length === 0
+    );
+  }
+
+  public async getCustomTrackBlob(id: string): Promise<Blob | null> {
+    return this.customStore.getTrackBlob(id);
+  }
+
+  public pauseMusicForPreview(): void {
+    if (this.isPreviewPaused) return;
+    this.isPreviewPaused = true;
+    this.musicPlayToken += 1;
+    this.sequencer.stop();
+    this.pauseAllDecksForSuspension();
+  }
+
+  public resumeMusicAfterPreview(): void {
+    if (!this.isPreviewPaused) return;
+    this.isPreviewPaused = false;
+    if (!this.isBackgroundPaused && this.unlocked && !this.settings.musicMuted && this.settings.musicVolume > 0) {
+      this.syncMusicPlayback(true);
+    }
+  }
+
+  public async refreshCustomTracks(): Promise<CustomTrackMeta[]> {
+    try {
+      const list = await this.customStore.listTracks();
+      const prevCustomFallback = this.isCustomFallbackActive(this.desiredMood);
+      this.customTracks = list;
+      const moods: MusicMood[] = ['menu', 'chess', 'boss'];
+      for (const m of moods) {
+        const choice = this.settings.trackSelection[m];
+        if (isCustomTrackChoice(choice)) {
+          const id = choice.slice(7);
+          const exists = list.some((t) => t.id === id);
+          if (exists) {
+            this.resolvedTrackKey[m] = choice;
+          } else {
+            this.resolvedTrackKey[m] = this.pickRandomPoolKey(m);
+          }
+        } else if (this.settings.playlistSource === 'custom') {
+          const matching = this.getCustomTracksForMood(m);
+          if (matching.length > 0 && !this.resolvedTrackKey[m].startsWith('custom:')) {
+            this.resolvedTrackKey[m] = `custom:${matching[0].id}`;
+          }
+        }
+      }
+      if (
+        prevCustomFallback &&
+        this.settings.playlistSource === 'custom' &&
+        this.getCustomTracksForMood(this.desiredMood).length > 0 &&
+        this.unlocked &&
+        !this.isBackgroundPaused &&
+        !this.isPreviewPaused &&
+        !this.settings.musicMuted &&
+        this.settings.musicVolume > 0
+      ) {
+        this.syncMusicPlayback(true);
+      }
+      this.notifyListeners();
+      return list;
+    } catch {
+      return this.customTracks;
+    }
+  }
+
+  public async addCustomTracks(
+    inputs: readonly AddCustomTrackInput[],
+    category: CustomTrackCategory
+  ): Promise<{ added: CustomTrackMeta[]; errors: string[] }> {
+    const wasFallback = this.isCustomFallbackActive(this.desiredMood);
+    const added: CustomTrackMeta[] = [];
+    const errors: string[] = [];
+
+    for (const input of inputs) {
+      try {
+        const meta = await this.customStore.addTrack(input, category);
+        added.push(meta);
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : `Не удалось добавить «${input.name}».`);
+      }
+    }
+
+    if (added.length > 0) {
+      this.customTracks = await this.customStore.listTracks();
+      const matchingNew = added.find(
+        (t) => t.category === 'all' || t.category === this.desiredMood
+      );
+      if (this.settings.playlistSource === 'custom' && wasFallback && matchingNew) {
+        this.resolvedTrackKey[this.desiredMood] = `custom:${matchingNew.id}`;
+        this.musicFailed.delete(`custom:${matchingNew.id}`);
+        if (this.unlocked && !this.isBackgroundPaused && !this.isPreviewPaused) {
+          this.syncMusicPlayback(true);
+        }
+      }
+      this.notifyListeners();
+    }
+
+    return { added, errors };
+  }
+
+  public async updateCustomTrackCategory(
+    id: string,
+    category: CustomTrackCategory
+  ): Promise<CustomTrackMeta | null> {
+    const wasFallback = this.isCustomFallbackActive(this.desiredMood);
+    const updated = await this.customStore.updateTrackCategory(id, category);
+    this.customTracks = await this.customStore.listTracks();
+
+    if (
+      updated &&
+      this.settings.playlistSource === 'custom' &&
+      wasFallback &&
+      (updated.category === 'all' || updated.category === this.desiredMood)
+    ) {
+      this.resolvedTrackKey[this.desiredMood] = `custom:${updated.id}`;
+      if (this.unlocked && !this.isBackgroundPaused && !this.isPreviewPaused) {
+        this.syncMusicPlayback(true);
+      }
+    }
+
+    this.notifyListeners();
+    return updated;
+  }
+
+  public async deleteCustomTrack(id: string): Promise<void> {
+    const targetKey = `custom:${id}`;
+    await this.customStore.deleteTrack(id);
+    this.customTracks = await this.customStore.listTracks();
+    this.musicFailed.delete(targetKey);
+
+    let wasActive = this.activeTrackPath === targetKey;
+    if (this.musicDecks) {
+      for (const deck of this.musicDecks) {
+        if (deck.customTrackId === id || deck.trackPath === targetKey) {
+          if (deck === this.getActiveDeck()) {
+            wasActive = true;
+          }
+          this.stopDeckImmediately(deck, true);
+        }
+      }
+    }
+    if (wasActive) {
+      this.activeAudio = null;
+      this.activeTrackPath = null;
+    }
+
+    let selectionChanged = false;
+    const nextTrackSel = { ...this.settings.trackSelection };
+    const moods: MusicMood[] = ['menu', 'chess', 'boss'];
+    for (const m of moods) {
+      if (nextTrackSel[m] === targetKey) {
+        nextTrackSel[m] = 'random';
+        selectionChanged = true;
+      }
+      if (this.resolvedTrackKey[m] === targetKey) {
+        this.resolvedTrackKey[m] = this.pickRandomPoolKey(m);
+      }
+    }
+
+    if (selectionChanged) {
+      this.updateSettings({ trackSelection: nextTrackSel });
+    } else {
+      this.notifyListeners();
+    }
+
+    if (wasActive && this.unlocked && !this.isBackgroundPaused && !this.isPreviewPaused) {
+      this.syncMusicPlayback(true);
+    }
+  }
+
+  public async clearCustomTracks(): Promise<void> {
+    const activeDeck = this.getActiveDeck();
+    const wasPlayingCustom =
+      Boolean(activeDeck?.customTrackId) || Boolean(this.activeTrackPath?.startsWith('custom:'));
+    await this.customStore.clearAll();
+    this.customTracks = [];
+
+    if (this.musicDecks) {
+      for (const deck of this.musicDecks) {
+        if (deck.customTrackId !== null || deck.customObjectUrl !== null) {
+          this.stopDeckImmediately(deck, true);
+        }
+      }
+    }
+    if (wasPlayingCustom) {
+      this.activeAudio = null;
+      this.activeTrackPath = null;
+    }
+
+    let selectionChanged = false;
+    const nextTrackSel = { ...this.settings.trackSelection };
+    const moods: MusicMood[] = ['menu', 'chess', 'boss'];
+    for (const m of moods) {
+      if (isCustomTrackChoice(nextTrackSel[m])) {
+        nextTrackSel[m] = 'random';
+        selectionChanged = true;
+      }
+      if (this.resolvedTrackKey[m].startsWith('custom:')) {
+        this.resolvedTrackKey[m] = this.pickRandomPoolKey(m);
+      }
+    }
+
+    if (selectionChanged) {
+      this.updateSettings({ trackSelection: nextTrackSel });
+    } else {
+      this.notifyListeners();
+    }
+
+    if (wasPlayingCustom && this.unlocked && !this.isBackgroundPaused && !this.isPreviewPaused) {
+      this.syncMusicPlayback(true);
+    }
+  }
+
+  public setPlaylistSource(source: PlaylistSource): void {
+    if (this.settings.playlistSource === source) return;
+    const nextTrackSel = { ...this.settings.trackSelection };
+    const moods: MusicMood[] = ['menu', 'chess', 'boss'];
+    for (const m of moods) {
+      const choice = nextTrackSel[m];
+      if (source === 'builtin' && isCustomTrackChoice(choice)) {
+        nextTrackSel[m] = 'random';
+      } else if (source === 'custom' && typeof choice === 'number') {
+        nextTrackSel[m] = 'random';
+      }
+    }
+
+    this.settings = cloneAudioSettings({
+      ...this.settings,
+      playlistSource: source,
+      trackSelection: nextTrackSel,
+      version: AUDIO_SETTINGS_VERSION,
+    });
+
+    for (const m of moods) {
+      const choice = this.settings.trackSelection[m];
+      if (choice === 'random') {
+        const pool = this.getTrackPoolForMood(m).items;
+        const stillInPool = pool.some((item) => item.key === this.resolvedTrackKey[m]);
+        if (!stillInPool) {
+          this.resolvedTrackKey[m] = this.pickRandomPoolKey(m);
+        }
+      } else if (typeof choice === 'number') {
+        this.resolvedTrackIndex[m] = choice;
+        this.resolvedTrackKey[m] = this.builtinKey(m, choice);
+      } else if (isCustomTrackChoice(choice)) {
+        this.resolvedTrackKey[m] = choice;
+      }
+    }
+
+    saveAudioSettings(this.settings, this.storage);
+    this.notifyListeners();
+
+    if (this.unlocked && !this.isBackgroundPaused && !this.isPreviewPaused) {
+      this.syncMusicPlayback(true);
+    }
+  }
+
   public getTrackChoice(mood: MusicMood): TrackChoice {
     return this.settings.trackSelection[mood];
   }
 
   public getActiveTrackMeta(mood: MusicMood = this.desiredMood): MusicTrackMeta {
+    const key = this.resolvedTrackKey[mood];
+    if (key && key.startsWith('custom:')) {
+      const id = key.slice(7);
+      const found = this.customTracks.find((t) => t.id === id);
+      if (found) {
+        return this.toCustomTrackMeta(found);
+      }
+    }
+    const pool = this.getTrackPoolForMood(mood).items;
+    const matched = pool.find((item) => item.key === key);
+    if (matched) return matched;
     const idx = this.resolvedTrackIndex[mood];
-    return MUSIC_TRACK_CATALOG[mood][idx] ?? MUSIC_TRACK_CATALOG[mood][0];
+    const builtin = MUSIC_TRACK_CATALOG[mood][idx] ?? MUSIC_TRACK_CATALOG[mood][0];
+    return {
+      ...builtin,
+      source: 'builtin',
+      key: this.builtinKey(mood, builtin.index),
+    };
   }
 
   public setTrackChoice(mood: MusicMood, choice: TrackChoice): MusicTrackMeta {
-    const prevResolved = this.resolvedTrackIndex[mood];
-    const nextResolved: TrackIndex =
-      choice === 'random' ? this.pickRandomTrackIndex(prevResolved) : choice;
+    if (choice === 'random') {
+      const nextKey = this.pickRandomPoolKey(mood, this.resolvedTrackKey[mood]);
+      this.resolvedTrackKey[mood] = nextKey;
+      const parsedIdx = this.parseBuiltinIndex(nextKey);
+      if (parsedIdx !== null) {
+        this.resolvedTrackIndex[mood] = parsedIdx;
+      }
+    } else if (typeof choice === 'number') {
+      this.resolvedTrackIndex[mood] = choice;
+      this.resolvedTrackKey[mood] = this.builtinKey(mood, choice);
+    } else if (isCustomTrackChoice(choice)) {
+      this.resolvedTrackKey[mood] = choice;
+    }
 
-    this.resolvedTrackIndex[mood] = nextResolved;
     const nextMeta = this.getActiveTrackMeta(mood);
 
     // Explicit user click -> unlock Web Audio and allow retrying this track cleanly in gesture stack
@@ -981,7 +1361,12 @@ export class ArcadeSoundEngine {
 
     // Roll a fresh random track whenever entering a mood configured to 'random'
     if (moodChanged && this.settings.trackSelection[mood] === 'random') {
-      this.resolvedTrackIndex[mood] = this.pickRandomTrackIndex(this.resolvedTrackIndex[mood]);
+      const nextKey = this.pickRandomPoolKey(mood, this.resolvedTrackKey[mood]);
+      this.resolvedTrackKey[mood] = nextKey;
+      const parsedIdx = this.parseBuiltinIndex(nextKey);
+      if (parsedIdx !== null) {
+        this.resolvedTrackIndex[mood] = parsedIdx;
+      }
     }
 
     this.syncMusicPlayback();
@@ -1268,6 +1653,10 @@ export class ArcadeSoundEngine {
     return {
       soundPack: this.settings.soundPack,
       mood: this.desiredMood,
+      playlistSource: this.settings.playlistSource,
+      activeTrackSource: meta.source ?? 'builtin',
+      customTrackCount: this.customTracks.length,
+      deckLoop: Boolean(this.getActiveDeck()?.audio.loop),
       activeTrackChoice: this.settings.trackSelection[this.desiredMood],
       activeTrackIndex: meta.index,
       activeTrackTitle: meta.title,
@@ -1313,12 +1702,90 @@ export class ArcadeSoundEngine {
     }
   }
 
+  private builtinKey(mood: MusicMood, idx: TrackIndex): string {
+    return `builtin:${mood}:${idx}`;
+  }
+
+  private parseBuiltinIndex(key: string): TrackIndex | null {
+    const m = /^builtin:(?:menu|chess|boss):([0-5])$/.exec(key);
+    return m ? (Number(m[1]) as TrackIndex) : null;
+  }
+
+  private toCustomTrackMeta(track: CustomTrackMeta): MusicTrackMeta {
+    return {
+      index: 0,
+      path: `custom:${track.id}`,
+      title: track.name,
+      artist: 'Свой трек',
+      source: 'custom',
+      customId: track.id,
+      category: track.category,
+      key: `custom:${track.id}`,
+    };
+  }
+
+  private getTrackPoolForMood(mood: MusicMood): {
+    items: MusicTrackMeta[];
+    isCustomFallback: boolean;
+  } {
+    const builtins: MusicTrackMeta[] = MUSIC_TRACK_CATALOG[mood].map((t) => ({
+      ...t,
+      source: 'builtin' as const,
+      key: this.builtinKey(mood, t.index),
+    }));
+    const customs: MusicTrackMeta[] = this.getCustomTracksForMood(mood).map((t) =>
+      this.toCustomTrackMeta(t)
+    );
+
+    if (this.settings.playlistSource === 'builtin') {
+      return { items: builtins, isCustomFallback: false };
+    }
+    if (this.settings.playlistSource === 'mixed') {
+      return { items: [...builtins, ...customs], isCustomFallback: false };
+    }
+    if (customs.length > 0) {
+      return { items: customs, isCustomFallback: false };
+    }
+    return { items: builtins, isCustomFallback: true };
+  }
+
   private resolveInitialIndex(mood: MusicMood): TrackIndex {
     const choice = this.settings.trackSelection[mood];
-    if (choice === 'random') {
-      return this.pickRandomTrackIndex();
+    if (typeof choice === 'number') {
+      return choice;
     }
-    return choice;
+    return this.pickRandomTrackIndex();
+  }
+
+  private resolveInitialKey(mood: MusicMood): string {
+    const choice = this.settings.trackSelection[mood];
+    if (isCustomTrackChoice(choice)) {
+      return choice;
+    }
+    return this.builtinKey(mood, this.resolvedTrackIndex[mood]);
+  }
+
+  private pickRandomPoolKey(mood: MusicMood, avoidKey?: string): string {
+    const pool = this.getTrackPoolForMood(mood).items;
+    if (pool.length === 0) return this.builtinKey(mood, 0);
+    const filtered =
+      avoidKey && pool.length > 1 ? pool.filter((item) => item.key !== avoidKey) : pool;
+    const choices = filtered.length > 0 ? filtered : pool;
+    const r = Math.max(0, Math.min(0.999999, this.randomFn()));
+    const picked = choices[Math.floor(r * choices.length)] ?? choices[0];
+    return picked.key ?? this.builtinKey(mood, 0);
+  }
+
+  private revokeDeckCustomObjectUrl(deck: MusicDeckState): void {
+    if (deck.customObjectUrl) {
+      try {
+        this.revokeObjectUrlFn(deck.customObjectUrl);
+      } catch {
+        // ignore revoke errors
+      }
+      deck.customObjectUrl = null;
+      deck.customTrackId = null;
+    }
   }
 
   private pickRandomTrackIndex(avoid?: TrackIndex): TrackIndex {
@@ -1513,7 +1980,13 @@ export class ArcadeSoundEngine {
 
   private applyLiveMusicVolume(): void {
     const targetVol = this.settings.musicMuted ? 0 : this.settings.musicVolume;
-    if (this.activeAudio) {
+    if (this.musicDecks) {
+      for (const deck of this.musicDecks) {
+        if (!deck.audio.paused || deck.fadeTimer !== null) {
+          this.safeSetVolume(deck.audio, deck.fadeGain * targetVol);
+        }
+      }
+    } else if (this.activeAudio) {
       this.safeSetVolume(this.activeAudio, targetVol);
     }
     if (this.musicMasterGain) {
@@ -1719,58 +2192,330 @@ export class ArcadeSoundEngine {
     }
   }
 
-  private stopMusicDeckImmediately(): void {
-    const deck = this.musicDeck;
-    if (!deck) return;
-    this.clearFadeFor(deck);
-    try {
-      deck.pause();
-      deck.currentTime = 0;
-    } catch {
-      // ignore in headless/stub environments
+  private clearDeckFadeTimer(deck: MusicDeckState): void {
+    if (deck.fadeTimer !== null) {
+      globalThis.clearInterval(deck.fadeTimer);
+      deck.fadeTimer = null;
     }
   }
 
-  private ensureMusicDeck(): AudioElementLike | null {
-    if (this.musicDeck) return this.musicDeck;
+  private getActiveDeck(): MusicDeckState | null {
+    if (!this.musicDecks) return null;
+    return this.musicDecks[this.activeDeckIndex];
+  }
 
-    let deck: AudioElementLike | null = null;
-    if (this.createAudioElement) {
-      deck = this.createAudioElement();
-    } else if (typeof Audio !== 'undefined') {
-      deck = new Audio() as unknown as AudioElementLike;
+  private getStandbyDeck(): MusicDeckState | null {
+    if (!this.musicDecks) return null;
+    return this.musicDecks[this.activeDeckIndex === 0 ? 1 : 0];
+  }
+
+  private stopDeckImmediately(deck: MusicDeckState, revokeCustomUrl: boolean): void {
+    this.clearDeckFadeTimer(deck);
+    deck.fadingOut = false;
+    deck.earlyCrossfadeTriggered = false;
+    deck.fadeGain = 0;
+    this.safeSetVolume(deck.audio, 0);
+    try {
+      deck.audio.pause();
+      deck.audio.currentTime = 0;
+    } catch {
+      // ignore in headless/stub environments
     }
-    if (!deck) return null;
+    if (revokeCustomUrl) {
+      this.revokeDeckCustomObjectUrl(deck);
+      deck.trackPath = null;
+      deck.trackUrl = null;
+      deck.mood = null;
+    }
+  }
 
-    deck.loop = true;
-    deck.preload = 'none';
-    if ('playsInline' in deck) {
+  private stopAllDecksImmediately(revokeCustomUrls: boolean): void {
+    if (!this.musicDecks) return;
+    for (const deck of this.musicDecks) {
+      this.stopDeckImmediately(deck, revokeCustomUrls);
+    }
+  }
+
+  /**
+   * Suspends playback for app background or custom-track preview:
+   * cancels all active crossfade timers immediately (preventing any volume pop-up),
+   * finalizes any outgoing fading deck (revoking its ObjectURL), and pauses the active deck in place.
+   */
+  private pauseAllDecksForSuspension(): void {
+    if (!this.musicDecks) return;
+    const active = this.getActiveDeck();
+    for (const deck of this.musicDecks) {
+      this.clearDeckFadeTimer(deck);
+      if (deck !== active || deck.fadingOut) {
+        this.stopDeckImmediately(deck, true);
+      } else {
+        deck.fadeGain = 0;
+        this.safeSetVolume(deck.audio, 0);
+        try {
+          deck.audio.pause();
+        } catch {
+          // ignore pause errors in headless env
+        }
+      }
+    }
+  }
+
+  private createDeckState(id: 0 | 1): MusicDeckState | null {
+    let audio: AudioElementLike | null = null;
+    if (this.createAudioElement) {
+      audio = this.createAudioElement();
+    } else if (typeof Audio !== 'undefined') {
+      audio = new Audio() as unknown as AudioElementLike;
+    }
+    if (!audio) return null;
+
+    audio.loop = this.settings.trackSelection[this.desiredMood] !== 'random';
+    audio.preload = 'none';
+    if ('playsInline' in audio) {
       try {
-        deck.playsInline = true;
+        audio.playsInline = true;
       } catch {
         // ignore read-only playsInline
       }
     }
 
-    deck.addEventListener('error', () => {
-      // MEDIA_ERR_ABORTED (code 1) occurs naturally during src swap -> never fallback!
-      const errCode = deck?.error?.code;
-      if (errCode === 1) return;
+    const deckState: MusicDeckState = {
+      id,
+      audio,
+      trackPath: null,
+      trackUrl: null,
+      mood: null,
+      customObjectUrl: null,
+      customTrackId: null,
+      fadeGain: 0,
+      fadingOut: false,
+      earlyCrossfadeTriggered: false,
+      fadeTimer: null,
+    };
 
-      const failedPath = this.deckTrackPath;
-      if (!failedPath || !deck?.src) return;
-      if (this.activeTrackPath !== failedPath || this.settings.musicMuted) return;
-
-      this.musicFailed.add(failedPath);
-      this.activeAudio = null;
-      this.pendingMusicRetry = false;
-      this.onFallback?.('music', failedPath);
-      this.startSequencerFallback(this.desiredMood);
-      this.notifyListeners();
+    audio.addEventListener('ended', () => {
+      this.handleMusicDeckEnded(deckState);
     });
 
-    this.musicDeck = deck;
-    return deck;
+    audio.addEventListener('timeupdate', () => {
+      this.handleMusicDeckTimeUpdate(deckState);
+    });
+
+    audio.addEventListener('error', () => {
+      this.handleMusicDeckError(deckState);
+    });
+
+    return deckState;
+  }
+
+  private ensureMusicDecks(): [MusicDeckState, MusicDeckState] | null {
+    if (this.musicDecks) return this.musicDecks;
+
+    const deckA = this.createDeckState(0);
+    const deckB = this.createDeckState(1);
+    if (!deckA || !deckB) return null;
+
+    // Detect read-only audio.volume (iOS Safari) so two tracks never overlap at full volume
+    try {
+      deckA.audio.volume = 0.5;
+      this.volumeWritable = Math.abs(deckA.audio.volume - 0.5) < 0.05;
+      deckA.audio.volume = 0;
+    } catch {
+      this.volumeWritable = false;
+    }
+
+    this.musicDecks = [deckA, deckB];
+    return this.musicDecks;
+  }
+
+  private handleMusicDeckError(deck: MusicDeckState): void {
+    // MEDIA_ERR_ABORTED (code 1) occurs naturally during src swap -> never fallback!
+    const errCode = deck.audio.error?.code;
+    if (errCode === 1) return;
+
+    // Strictly ignore errors from an outgoing / inactive deck
+    if (deck !== this.getActiveDeck() || deck.fadingOut) return;
+
+    const failedPath = deck.trackPath;
+    if (!failedPath || !deck.audio.src) return;
+    if (this.activeTrackPath !== failedPath || this.settings.musicMuted) return;
+
+    this.stopDeckImmediately(deck, true);
+    this.musicFailed.add(failedPath);
+    this.activeAudio = null;
+    this.pendingMusicRetry = false;
+    this.onFallback?.('music', failedPath);
+    this.startSequencerFallback(this.desiredMood);
+    this.notifyListeners();
+  }
+
+  private handleMusicDeckTimeUpdate(deck: MusicDeckState): void {
+    if (deck !== this.getActiveDeck() || deck.fadingOut || deck.earlyCrossfadeTriggered) return;
+    if (deck.audio.paused) return;
+    if (this.isBackgroundPaused || this.isPreviewPaused) return;
+    if (this.settings.musicMuted || this.settings.musicVolume <= 0) return;
+    if (!deck.trackPath || deck.trackPath !== this.activeTrackPath) return;
+
+    const mood = this.desiredMood;
+    if (this.settings.trackSelection[mood] !== 'random') return;
+
+    const duration = deck.audio.duration;
+    if (
+      typeof duration !== 'number' ||
+      !Number.isFinite(duration) ||
+      duration <= EARLY_RANDOM_MIN_DURATION_SEC
+    ) {
+      return;
+    }
+
+    const rate = deck.audio.playbackRate > 0 ? deck.audio.playbackRate : 1;
+    const remainingWallSec = (duration - deck.audio.currentTime) / rate;
+    if (remainingWallSec <= 0 || remainingWallSec > EARLY_RANDOM_CROSSFADE_LEAD_SEC) {
+      return;
+    }
+
+    const pool = this.getTrackPoolForMood(mood).items;
+    if (pool.length <= 1) return;
+
+    deck.earlyCrossfadeTriggered = true;
+    this.advanceRandomTrack(mood);
+  }
+
+  private handleMusicDeckEnded(deck: MusicDeckState): void {
+    // If an outgoing fading deck naturally hits EOF before its fade timer ends, finalize & revoke cleanly
+    if (deck !== this.getActiveDeck() || deck.fadingOut) {
+      if (deck.fadingOut || deck.customObjectUrl) {
+        this.stopDeckImmediately(deck, true);
+      }
+      return;
+    }
+
+    if (this.isBackgroundPaused || this.isPreviewPaused) return;
+    if (this.settings.musicMuted || this.settings.musicVolume <= 0) return;
+    if (!deck.trackPath || deck.trackPath !== this.activeTrackPath) return;
+
+    const mood = this.desiredMood;
+    if (this.settings.trackSelection[mood] !== 'random') return;
+    if (deck.earlyCrossfadeTriggered) return;
+
+    const pool = this.getTrackPoolForMood(mood).items;
+    if (pool.length <= 1) {
+      try {
+        deck.audio.currentTime = 0;
+        this.safeSetPlaybackRate(deck.audio, mood === 'boss' && this.bossIntense ? 1.08 : 1.0);
+        const fadeMs =
+          this.crossfadeDurationMs > 0 && this.volumeWritable
+            ? Math.min(DEFAULT_FADE_IN_MS, this.crossfadeDurationMs)
+            : 0;
+        if (fadeMs > 0) {
+          deck.fadeGain = 0;
+          this.safeSetVolume(deck.audio, 0);
+        } else {
+          deck.fadeGain = 1;
+          this.safeSetVolume(deck.audio, this.settings.musicVolume);
+        }
+        const p = deck.audio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+        if (fadeMs > 0) {
+          this.startDeckFadeIn(deck, fadeMs);
+        }
+      } catch {
+        // ignore
+      }
+      this.notifyListeners();
+      return;
+    }
+
+    this.advanceRandomTrack(mood);
+  }
+
+  private advanceRandomTrack(mood: MusicMood): void {
+    const currentKey = this.resolvedTrackKey[mood];
+    const nextKey = this.pickRandomPoolKey(mood, currentKey);
+    this.resolvedTrackKey[mood] = nextKey;
+    const parsedIdx = this.parseBuiltinIndex(nextKey);
+    if (parsedIdx !== null) {
+      this.resolvedTrackIndex[mood] = parsedIdx;
+    }
+    this.syncMusicPlayback(true);
+    this.notifyListeners();
+  }
+
+  private startDeckFadeIn(deck: MusicDeckState, durationMs: number): void {
+    this.clearDeckFadeTimer(deck);
+    deck.fadingOut = false;
+
+    if (durationMs <= 0 || !this.volumeWritable) {
+      deck.fadeGain = 1;
+      const targetVol = this.settings.musicMuted ? 0 : this.settings.musicVolume;
+      this.safeSetVolume(deck.audio, targetVol);
+      return;
+    }
+
+    const startGain = Math.max(0, Math.min(1, deck.fadeGain));
+    const startedAt = Date.now();
+    this.safeSetVolume(deck.audio, startGain * this.settings.musicVolume);
+
+    deck.fadeTimer = globalThis.setInterval(() => {
+      if (
+        this.settings.musicMuted ||
+        this.settings.musicVolume <= 0 ||
+        this.isBackgroundPaused ||
+        this.isPreviewPaused ||
+        deck !== this.getActiveDeck() ||
+        deck.fadingOut
+      ) {
+        this.clearDeckFadeTimer(deck);
+        return;
+      }
+
+      const progress = Math.min(1, (Date.now() - startedAt) / durationMs);
+      // Smooth equal-power sine curve: soft start from 0 -> full target without loudness jump
+      const eased = Math.sin(progress * Math.PI * 0.5);
+      deck.fadeGain = startGain + (1 - startGain) * eased;
+      this.safeSetVolume(deck.audio, deck.fadeGain * this.settings.musicVolume);
+
+      if (progress >= 1) {
+        deck.fadeGain = 1;
+        this.safeSetVolume(deck.audio, this.settings.musicVolume);
+        this.clearDeckFadeTimer(deck);
+      }
+    }, CROSSFADE_STEP_MS);
+  }
+
+  private startDeckFadeOut(deck: MusicDeckState, durationMs: number): void {
+    this.clearDeckFadeTimer(deck);
+    deck.fadingOut = true;
+
+    if (durationMs <= 0 || !this.volumeWritable || deck.audio.paused) {
+      this.stopDeckImmediately(deck, true);
+      return;
+    }
+
+    const startGain = deck.fadeGain > 0 ? Math.min(1, deck.fadeGain) : 1;
+    const startedAt = Date.now();
+
+    deck.fadeTimer = globalThis.setInterval(() => {
+      if (
+        this.settings.musicMuted ||
+        this.settings.musicVolume <= 0 ||
+        this.isBackgroundPaused ||
+        this.isPreviewPaused ||
+        !deck.fadingOut
+      ) {
+        this.stopDeckImmediately(deck, true);
+        return;
+      }
+
+      const progress = Math.min(1, (Date.now() - startedAt) / durationMs);
+      // Equal-power cosine fade-out pairs with sine fade-in (sin^2 + cos^2 = 1)
+      deck.fadeGain = startGain * Math.cos(progress * Math.PI * 0.5);
+      this.safeSetVolume(deck.audio, deck.fadeGain * this.settings.musicVolume);
+
+      if (progress >= 1) {
+        this.stopDeckImmediately(deck, true);
+      }
+    }, CROSSFADE_STEP_MS);
   }
 
   private syncMusicPlayback(forceRetry = false): void {
@@ -1779,7 +2524,7 @@ export class ArcadeSoundEngine {
     if (this.settings.musicMuted || this.settings.musicVolume <= 0) {
       this.musicPlayToken += 1;
       this.sequencer.stop();
-      this.stopMusicDeckImmediately();
+      this.stopAllDecksImmediately(true);
       this.activeAudio = null;
       this.activeMood = null;
       this.activeTrackPath = null;
@@ -1787,31 +2532,38 @@ export class ArcadeSoundEngine {
       return;
     }
 
-    if (!this.unlocked || this.isBackgroundPaused) return;
+    if (!this.unlocked || this.isBackgroundPaused || this.isPreviewPaused) return;
 
     const mood = this.desiredMood;
     const trackMeta = this.getActiveTrackMeta(mood);
     const targetPath = trackMeta.path;
+    const shouldLoop = this.settings.trackSelection[mood] !== 'random';
+    const decks = this.ensureMusicDecks();
+
+    if (trackMeta.source === 'custom' && trackMeta.customId) {
+      this.syncCustomTrackPlayback(mood, trackMeta.customId, targetPath, shouldLoop, forceRetry);
+      return;
+    }
+
     const targetUrl = this.resolveRuntimeAssetUrl(targetPath);
+    const currentDeck = this.getActiveDeck();
 
-    const deck = this.ensureMusicDeck();
-
-    // Already actively playing the exact target MP3 on the persistent deck
+    // Already actively playing the exact target MP3 on the active deck -> update loop/speed smoothly
     if (
-      !forceRetry &&
-      deck &&
-      this.activeAudio === deck &&
-      this.activeMood === mood &&
+      currentDeck &&
+      !currentDeck.fadingOut &&
+      this.activeAudio === currentDeck.audio &&
       this.activeTrackPath === targetPath &&
-      this.deckTrackPath === targetPath &&
-      this.deckTrackUrl === targetUrl &&
-      !deck.paused &&
+      currentDeck.trackPath === targetPath &&
+      currentDeck.trackUrl === targetUrl &&
+      !currentDeck.audio.paused &&
       !this.pendingMusicRetry
     ) {
+      this.activeMood = mood;
+      currentDeck.mood = mood;
+      currentDeck.audio.loop = shouldLoop;
       this.applyLiveMusicVolume();
-      if (mood === 'boss') {
-        this.safeSetPlaybackRate(deck, this.bossIntense ? 1.08 : 1.0);
-      }
+      this.safeSetPlaybackRate(currentDeck.audio, mood === 'boss' && this.bossIntense ? 1.08 : 1.0);
       return;
     }
 
@@ -1830,7 +2582,7 @@ export class ArcadeSoundEngine {
     // Real permanent media load error for this specific file -> fallback to sequencer
     if (this.musicFailed.has(targetPath)) {
       this.musicPlayToken += 1;
-      this.stopMusicDeckImmediately();
+      this.stopAllDecksImmediately(true);
       this.activeAudio = null;
       this.activeMood = mood;
       this.activeTrackPath = targetPath;
@@ -1840,7 +2592,7 @@ export class ArcadeSoundEngine {
       return;
     }
 
-    if (!deck) {
+    if (!decks) {
       this.activeAudio = null;
       this.activeMood = mood;
       this.activeTrackPath = targetPath;
@@ -1850,59 +2602,252 @@ export class ArcadeSoundEngine {
     }
 
     const token = ++this.musicPlayToken;
-    this.sequencer.stop();
-    this.clearFadeFor(deck);
+    this.startTrackTransition(mood, targetPath, targetUrl, shouldLoop, token, null, null);
+  }
 
-    // Guarantee previous track is immediately halted & reset before swapping src
-    // (critical on iOS Safari where audio.volume is read-only and crossfade cannot silence old deck)
-    const needsTrackSwap = this.deckTrackPath !== targetPath || this.deckTrackUrl !== targetUrl;
-    if (needsTrackSwap) {
-      if (this.deckTrackPath !== null) {
-        try {
-          deck.pause();
-          deck.currentTime = 0;
-        } catch {
-          // ignore
-        }
-      }
-      deck.src = targetUrl;
-      this.deckTrackPath = targetPath;
-      this.deckTrackUrl = targetUrl;
-      if (typeof deck.load === 'function') {
-        try {
-          deck.load();
-        } catch {
-          // ignore
-        }
-      }
+  private syncCustomTrackPlayback(
+    mood: MusicMood,
+    customId: string,
+    targetPath: string,
+    shouldLoop: boolean,
+    forceRetry: boolean
+  ): void {
+    const decks = this.ensureMusicDecks();
+    if (!decks) return;
+
+    const currentDeck = this.getActiveDeck();
+
+    // Fast path: already playing this exact custom track on its live ObjectURL
+    if (
+      currentDeck &&
+      !currentDeck.fadingOut &&
+      this.activeAudio === currentDeck.audio &&
+      this.activeTrackPath === targetPath &&
+      currentDeck.customTrackId === customId &&
+      currentDeck.customObjectUrl &&
+      !currentDeck.audio.paused &&
+      !this.pendingMusicRetry
+    ) {
+      this.activeMood = mood;
+      currentDeck.mood = mood;
+      currentDeck.audio.loop = shouldLoop;
+      this.applyLiveMusicVolume();
+      this.safeSetPlaybackRate(currentDeck.audio, mood === 'boss' && this.bossIntense ? 1.08 : 1.0);
+      return;
     }
 
+    const token = ++this.musicPlayToken;
+    // If active deck is paused (e.g. returning from background/preview) on the exact same custom track, reuse its ObjectURL
+    if (
+      currentDeck &&
+      !currentDeck.fadingOut &&
+      currentDeck.customTrackId === customId &&
+      currentDeck.customObjectUrl &&
+      (!forceRetry || currentDeck.audio.paused)
+    ) {
+      this.startTrackTransition(
+        mood,
+        targetPath,
+        currentDeck.customObjectUrl,
+        shouldLoop,
+        token,
+        customId,
+        currentDeck.customObjectUrl
+      );
+      return;
+    }
+
+    void this.customStore
+      .getTrackBlob(customId)
+      .then((blob) => {
+        if (this.musicPlayToken !== token) return;
+        if (this.settings.musicMuted || this.isBackgroundPaused || this.isPreviewPaused) return;
+
+        if (!blob) {
+          this.customTracks = this.customTracks.filter((t) => t.id !== customId);
+          this.musicFailed.add(targetPath);
+          this.resolvedTrackKey[mood] = this.pickRandomPoolKey(mood, targetPath);
+          this.notifyListeners();
+          this.syncMusicPlayback(true);
+          return;
+        }
+
+        const objectUrl = this.createObjectUrlFn(blob);
+        if (!objectUrl) {
+          this.musicFailed.add(targetPath);
+          this.startSequencerFallback(mood);
+          this.notifyListeners();
+          return;
+        }
+
+        this.startTrackTransition(mood, targetPath, objectUrl, shouldLoop, token, customId, objectUrl);
+      })
+      .catch(() => {
+        if (this.musicPlayToken !== token) return;
+        this.musicFailed.add(targetPath);
+        this.startSequencerFallback(mood);
+        this.notifyListeners();
+      });
+  }
+
+  private startTrackTransition(
+    mood: MusicMood,
+    targetPath: string,
+    targetUrl: string,
+    shouldLoop: boolean,
+    token: number,
+    customId: string | null,
+    customObjectUrl: string | null
+  ): void {
+    const decks = this.ensureMusicDecks();
+    if (!decks) return;
+
+    this.sequencer.stop();
+
+    const currentDeck = this.getActiveDeck()!;
+    const standbyDeck = this.getStandbyDeck()!;
+
+    const isSameTrackPausedResume =
+      !currentDeck.fadingOut &&
+      currentDeck.trackPath === targetPath &&
+      currentDeck.trackUrl === targetUrl &&
+      currentDeck.audio.paused;
+
+    const canDualCrossfade =
+      !isSameTrackPausedResume &&
+      !currentDeck.audio.paused &&
+      !currentDeck.fadingOut &&
+      currentDeck.trackPath !== null &&
+      this.crossfadeDurationMs > 0 &&
+      this.volumeWritable;
+
+    let targetDeck: MusicDeckState;
+    let outgoingDeck: MusicDeckState | null = null;
+    let fadeInMs: number;
+
+    if (canDualCrossfade) {
+      // Smooth dual-deck crossfade: currentDeck fades out on its own ObjectURL while standbyDeck fades in!
+      if (standbyDeck.fadingOut || standbyDeck.trackPath !== null || standbyDeck.customObjectUrl) {
+        this.stopDeckImmediately(standbyDeck, true);
+      }
+      targetDeck = standbyDeck;
+      outgoingDeck = currentDeck;
+      fadeInMs = this.crossfadeDurationMs;
+    } else if (isSameTrackPausedResume) {
+      // Resuming the same track on currentDeck (e.g. foreground resume / retry after NotAllowedError)
+      if (standbyDeck.fadingOut || !standbyDeck.audio.paused || standbyDeck.customObjectUrl) {
+        this.stopDeckImmediately(standbyDeck, true);
+      }
+      targetDeck = currentDeck;
+      fadeInMs =
+        this.crossfadeDurationMs > 0 && this.volumeWritable
+          ? Math.min(DEFAULT_FADE_IN_MS, this.crossfadeDurationMs)
+          : 0;
+    } else {
+      // Starting from silence or read-only volume (iOS Safari) or crossfadeDurationMs === 0:
+      // Switch to standbyDeck if currentDeck just ended, or reuse currentDeck cleanly after revoking old URL
+      if (standbyDeck.fadingOut || !standbyDeck.audio.paused || standbyDeck.customObjectUrl) {
+        this.stopDeckImmediately(standbyDeck, true);
+      }
+      const hadDifferentTrackOnCurrent =
+        currentDeck.trackPath !== null &&
+        (currentDeck.trackPath !== targetPath || currentDeck.trackUrl !== targetUrl);
+
+      if (hadDifferentTrackOnCurrent && currentDeck.audio.paused) {
+        // Ended/paused previous track: clean up currentDeck (revoking any old custom URL) and load standbyDeck
+        this.stopDeckImmediately(currentDeck, true);
+        targetDeck = standbyDeck;
+      } else {
+        if (hadDifferentTrackOnCurrent) {
+          this.stopDeckImmediately(currentDeck, true);
+        }
+        targetDeck = currentDeck;
+      }
+      fadeInMs =
+        this.crossfadeDurationMs > 0 && this.volumeWritable
+          ? Math.min(DEFAULT_FADE_IN_MS, this.crossfadeDurationMs)
+          : 0;
+    }
+
+    this.clearDeckFadeTimer(targetDeck);
+    targetDeck.fadingOut = false;
+    targetDeck.earlyCrossfadeTriggered = false;
+    targetDeck.audio.loop = shouldLoop;
+
+    const needsTrackSwap =
+      targetDeck.trackPath !== targetPath || targetDeck.trackUrl !== targetUrl;
+    if (needsTrackSwap) {
+      if (
+        targetDeck.customObjectUrl &&
+        targetDeck.customObjectUrl !== customObjectUrl
+      ) {
+        this.revokeDeckCustomObjectUrl(targetDeck);
+      }
+      if (targetDeck.trackPath !== null) {
+        try {
+          targetDeck.audio.pause();
+          targetDeck.audio.currentTime = 0;
+        } catch {
+          // ignore
+        }
+      }
+      targetDeck.audio.src = targetUrl;
+      targetDeck.trackPath = targetPath;
+      targetDeck.trackUrl = targetUrl;
+      targetDeck.customTrackId = customId;
+      targetDeck.customObjectUrl = customObjectUrl;
+      if (typeof targetDeck.audio.load === 'function') {
+        try {
+          targetDeck.audio.load();
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      targetDeck.customTrackId = customId;
+      targetDeck.customObjectUrl = customObjectUrl;
+    }
+
+    targetDeck.mood = mood;
+    this.activeDeckIndex = targetDeck.id;
     this.activeMood = mood;
     this.activeTrackPath = targetPath;
-    this.activeAudio = deck;
+    this.activeAudio = targetDeck.audio;
     this.pendingMusicRetry = false;
 
-    this.safeSetVolume(deck, this.settings.musicVolume);
-    this.safeSetPlaybackRate(deck, mood === 'boss' && this.bossIntense ? 1.08 : 1.0);
+    this.safeSetPlaybackRate(targetDeck.audio, mood === 'boss' && this.bossIntense ? 1.08 : 1.0);
+
+    if (fadeInMs > 0) {
+      targetDeck.fadeGain = 0;
+      this.safeSetVolume(targetDeck.audio, 0);
+    } else {
+      targetDeck.fadeGain = 1;
+      this.safeSetVolume(targetDeck.audio, this.settings.musicVolume);
+    }
 
     // Invoke play() synchronously inside the current user gesture stack!
-    const playPromise = deck.play();
+    const playPromise = targetDeck.audio.play();
+    if (outgoingDeck) {
+      this.startDeckFadeOut(outgoingDeck, this.crossfadeDurationMs);
+    }
+
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
         .then(() => {
           if (this.musicPlayToken !== token) return;
-          if (this.settings.musicMuted || this.isBackgroundPaused) {
-            try {
-              deck.pause();
-            } catch {
-              // ignore
-            }
+          if (this.settings.musicMuted || this.isBackgroundPaused || this.isPreviewPaused) {
+            this.stopDeckImmediately(targetDeck, false);
             return;
           }
           this.musicDeckUnlocked = true;
           this.pendingMusicRetry = false;
           this.detachAutoplayUnlockListeners();
-          this.safeSetVolume(deck, this.settings.musicVolume);
+          if (fadeInMs > 0) {
+            this.startDeckFadeIn(targetDeck, fadeInMs);
+          } else {
+            targetDeck.fadeGain = 1;
+            this.safeSetVolume(targetDeck.audio, this.settings.musicVolume);
+          }
           this.notifyListeners();
         })
         .catch((err: unknown) => {
@@ -1912,6 +2857,11 @@ export class ArcadeSoundEngine {
             err && typeof err === 'object' && 'name' in err
               ? String((err as { name?: unknown }).name ?? '')
               : '';
+
+          this.clearDeckFadeTimer(targetDeck);
+          if (outgoingDeck) {
+            this.stopDeckImmediately(outgoingDeck, true);
+          }
 
           // Autoplay restriction (e.g. pointerdown on iOS Safari / initial mobile lock):
           // NEVER blacklist track and NEVER start darksynthSequencer — retry exact MP3 on next tap!
@@ -1936,6 +2886,7 @@ export class ArcadeSoundEngine {
           }
 
           // Genuine unsupported media / decode / network failure -> fallback to procedural darksynth
+          this.stopDeckImmediately(targetDeck, true);
           this.activeAudio = null;
           this.pendingMusicRetry = false;
           this.musicFailed.add(targetPath);
@@ -1947,6 +2898,12 @@ export class ArcadeSoundEngine {
       this.musicDeckUnlocked = true;
       this.pendingMusicRetry = false;
       this.detachAutoplayUnlockListeners();
+      if (fadeInMs > 0) {
+        this.startDeckFadeIn(targetDeck, fadeInMs);
+      } else {
+        targetDeck.fadeGain = 1;
+        this.safeSetVolume(targetDeck.audio, this.settings.musicVolume);
+      }
       this.notifyListeners();
     }
   }
@@ -1957,14 +2914,6 @@ export class ArcadeSoundEngine {
     if (!ctx || !this.musicMasterGain) return;
     this.musicMasterGain.gain.value = this.settings.musicVolume;
     this.sequencer.start(ctx, this.musicMasterGain, mood, this.bossIntense);
-  }
-
-  private clearFadeFor(audio: AudioElementLike): void {
-    const existing = this.fadeTimers.get(audio);
-    if (existing !== undefined && typeof window !== 'undefined') {
-      window.clearInterval(existing);
-      this.fadeTimers.delete(audio);
-    }
   }
 }
 

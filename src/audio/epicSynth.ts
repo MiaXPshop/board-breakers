@@ -209,6 +209,15 @@ export class EpicSynthEngine {
         this.filteredNoise(ctx, destination, rev, t + 0.045, 0.26, 0.22 * scale, 'bandpass', 1150, 1.1, 0.42);
         break;
 
+      case 'armCannon':
+        // Heavy cybernetic arm-cannon blast: micro-capacitor snap + booming cannon punch + wide concussive tail
+        this.filteredOsc(ctx, destination, 'triangle', 620, 1680, t, 0.032, 0.18 * scale, 3200);
+        this.subPunch(ctx, destination, 170, 32, t + 0.022, 0.3, 0.44 * scale);
+        this.distortedSweep(ctx, destination, rev, 'sawtooth', 520, 68, t + 0.022, 0.24, 0.32 * scale, 80, 0.3);
+        this.filteredNoise(ctx, destination, rev, t + 0.022, 0.22, 0.36 * scale, 'bandpass', 1800, 0.85, 0.34);
+        this.filteredNoise(ctx, destination, rev, t + 0.09, 0.32, 0.22 * scale, 'lowpass', 1100, 1.0, 0.42);
+        break;
+
       case 'minigun':
         // 3-phase rotary minigun:
         // Phase 1 (0..0.30s): electric motor & 6-barrel cluster spin-up

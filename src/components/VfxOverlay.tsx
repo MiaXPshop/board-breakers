@@ -9,9 +9,11 @@ export interface ActiveBeamVfx {
   width?: number;
 }
 
+export type UiVfxBurstKind = VfxBurstKind | 'winter_capture';
+
 export interface ActiveBurstVfx {
   id: string;
-  kind: VfxBurstKind;
+  kind: UiVfxBurstKind;
   pos: Pos;
 }
 
@@ -27,6 +29,8 @@ interface VfxOverlayProps {
   afterimages: ActiveAfterimageVfx[];
   boardSize?: BoardSize;
   flipped?: boolean;
+  winterMode?: boolean;
+  holidayMode?: boolean;
 }
 
 function cellCenter(pos: Pos, boardSize: number, flipped: boolean): { x: number; y: number } {
@@ -74,6 +78,8 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
   afterimages,
   boardSize = 8,
   flipped = false,
+  winterMode = false,
+  holidayMode = false,
 }) => {
   const glowId = `vfx-glow-${useId().replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   const glowFilter = `url(#${glowId})`;
@@ -459,6 +465,37 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
         const c = cellCenter(burst.pos, boardSize, flipped);
 
         switch (burst.kind) {
+          case 'winter_capture':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="44" fill="#38bdf8" fillOpacity="0.2" stroke="#bae6fd" strokeWidth="4" strokeDasharray="10 8" />
+                  {[0, 60, 120, 180, 240, 300].map((deg) => {
+                    const rad = (deg * Math.PI) / 180;
+                    return (
+                      <g key={deg}>
+                        <line
+                          x1={Math.cos(rad) * 10}
+                          y1={Math.sin(rad) * 10}
+                          x2={Math.cos(rad) * 44}
+                          y2={Math.sin(rad) * 44}
+                          stroke="#e0f2fe"
+                          strokeWidth="3.5"
+                          strokeLinecap="round"
+                        />
+                        <polygon
+                          points={`${Math.cos(rad) * 36},${Math.sin(rad) * 36} ${Math.cos(rad + 0.16) * 48},${Math.sin(rad + 0.16) * 48} ${Math.cos(rad - 0.16) * 48},${Math.sin(rad - 0.16) * 48}`}
+                          fill="#7dd3fc"
+                          fillOpacity="0.88"
+                        />
+                      </g>
+                    );
+                  })}
+                  <circle r="12" fill="#ffffff" fillOpacity="0.85" />
+                </g>
+              </g>
+            );
+
           case 'explosion':
             return (
               <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
@@ -475,12 +512,23 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
                         y1={Math.sin(rad) * 26}
                         x2={Math.cos(rad) * 60}
                         y2={Math.sin(rad) * 60}
-                        stroke="#fde047"
+                        stroke={winterMode && deg % 90 === 45 ? '#bae6fd' : '#fde047'}
                         strokeWidth="4.5"
                         strokeLinecap="round"
                       />
                     );
                   })}
+                  {winterMode &&
+                    [22, 112, 202, 292].map((deg) => {
+                      const rad = (deg * Math.PI) / 180;
+                      const sx = Math.cos(rad) * 52;
+                      const sy = Math.sin(rad) * 52;
+                      return (
+                        <g key={`ice-${deg}`} transform={`translate(${sx}, ${sy})`}>
+                          <polygon points="0,-9 6,0 0,9 -6,0" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="2" />
+                        </g>
+                      );
+                    })}
                 </g>
               </g>
             );
@@ -668,6 +716,35 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
             );
 
           case 'confetti':
+            if (winterMode) {
+              // Winter Holiday Firework: glowing snowflakes + golden/cyan festive lights
+              const sparkColors = holidayMode
+                ? ['#ef4444', '#fbbf24', '#38bdf8', '#34d399', '#e0f2fe', '#f43f8e']
+                : ['#bae6fd', '#38bdf8', '#facc15', '#ffffff', '#7dd3fc', '#fde68a'];
+              return (
+                <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                  <g className="animate-shockwave">
+                    <circle r="50" fill="#38bdf8" fillOpacity="0.18" stroke="#bae6fd" strokeWidth="4" strokeDasharray="10 8" />
+                    {sparkColors.map((col, idx) => {
+                      const rad = (idx * 60 * Math.PI) / 180;
+                      const px = Math.cos(rad) * 38;
+                      const py = Math.sin(rad) * 38;
+                      return (
+                        <g key={idx}>
+                          <line x1="0" y1="0" x2={px} y2={py} stroke={col} strokeWidth="3" strokeDasharray="6 6" />
+                          <circle cx={px} cy={py} r="7" fill={col} />
+                          <circle cx={px} cy={py} r="3" fill="#ffffff" />
+                        </g>
+                      );
+                    })}
+                    {/* Center snowflake */}
+                    <line x1="0" y1="-20" x2="0" y2="20" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" />
+                    <line x1="-17" y1="-10" x2="17" y2="10" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" />
+                    <line x1="17" y1="-10" x2="-17" y2="10" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" />
+                  </g>
+                </g>
+              );
+            }
             return (
               <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
                 <g className="animate-shockwave">
@@ -683,6 +760,20 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
             );
 
           case 'fog_shroud':
+            if (winterMode) {
+              // Winter Blizzard burst
+              return (
+                <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                  <g className="animate-whirl">
+                    <circle cx="-26" cy="-12" r="38" fill="#bae6fd" fillOpacity="0.34" stroke="#e0f2fe" strokeWidth="3.5" strokeDasharray="14 10" />
+                    <circle cx="28" cy="-8" r="36" fill="#7dd3fc" fillOpacity="0.3" stroke="#ffffff" strokeWidth="3.5" strokeDasharray="12 10" />
+                    <circle cx="0" cy="18" r="42" fill="#38bdf8" fillOpacity="0.26" stroke="#bae6fd" strokeWidth="3.5" strokeDasharray="16 10" />
+                    <line x1="-42" y1="-22" x2="42" y2="22" stroke="#ffffff" strokeWidth="3.5" strokeDasharray="10 8" strokeLinecap="round" />
+                    <line x1="-42" y1="22" x2="42" y2="-22" stroke="#e0f2fe" strokeWidth="3.5" strokeDasharray="10 8" strokeLinecap="round" />
+                  </g>
+                </g>
+              );
+            }
             return (
               <g key={burst.id} transform={`translate(${c.x}, ${c.y})`}>
                 <g className="animate-pulse-ring">
@@ -750,6 +841,24 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
                   <g className="animate-beam-fade">
                     <line x1="-30" y1="-30" x2="30" y2="30" stroke="#ef4444" strokeWidth="7" strokeLinecap="round" />
                     <line x1="-26" y1="-26" x2="26" y2="26" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+                  </g>
+                )}
+                {winterMode && burst.kind === 'hit' && (
+                  <g className="animate-shockwave">
+                    {[0, 72, 144, 216, 288].map((deg) => {
+                      const rad = (deg * Math.PI) / 180;
+                      const px = Math.cos(rad) * 34;
+                      const py = Math.sin(rad) * 34;
+                      return (
+                        <polygon
+                          key={`shard-${deg}`}
+                          points={`${px},${py - 7} ${px + 5},${py} ${px},${py + 7} ${px - 5},${py}`}
+                          fill="#e0f2fe"
+                          stroke="#38bdf8"
+                          strokeWidth="1.8"
+                        />
+                      );
+                    })}
                   </g>
                 )}
               </g>

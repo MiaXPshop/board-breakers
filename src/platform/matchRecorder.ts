@@ -771,6 +771,7 @@ export class MatchCanvasRecorder {
     const mods: string[] = [];
     if (state.modifiers.twoLives) mods.push('♥2');
     if (state.modifiers.madnessRules) mods.push('🩸');
+    if (state.modifiers.corpsesEnabled) mods.push('💀');
     if (state.modifiers.randomEvents !== 'off') mods.push(`⚡${state.turnsUntilNextEvent}х`);
     ctx.fillStyle = palette.muted;
     ctx.font = 'bold 13px system-ui, sans-serif';

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { soundEngine } from '../audio/soundEngine';
 import { getFileLabels, getRankLabels, samePos } from '../engine/board';
 import {
@@ -67,6 +67,12 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
   const [paletteTab, setPaletteTab] = useState<PaletteTab>('crossover');
   const [brush, setBrush] = useState<BrushSelection>({ kind: 'unit', unitId: 'superman' });
   const [modifiers, setModifiers] = useState<MatchModifiers>(initialModifiers);
+
+  useEffect(() => {
+    if (open) {
+      setModifiers(initialModifiers);
+    }
+  }, [open, initialModifiers]);
 
   useBackHandler(open, onClose, 35);
 
@@ -530,7 +536,7 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
                   testId="help-constructor-modifiers"
                   title="Модификаторы"
                   ariaLabel="Подробнее о модификаторах в Конструкторе"
-                  content={`${MODIFIER_TOOLTIPS.randomEvents} ${MODIFIER_TOOLTIPS.twoLives} ${MODIFIER_TOOLTIPS.madnessRules}`}
+                  content={`${MODIFIER_TOOLTIPS.randomEvents} ${MODIFIER_TOOLTIPS.twoLives} ${MODIFIER_TOOLTIPS.madnessRules} ${MODIFIER_TOOLTIPS.corpsesEnabled}`}
                 />
               </div>
 
@@ -574,7 +580,13 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setModifiers((m) => ({ ...m, madnessRules: !m.madnessRules }))}
+                  onClick={() =>
+                    setModifiers((m) => ({
+                      ...m,
+                      madnessRules: !m.madnessRules,
+                      corpsesEnabled: !m.madnessRules ? true : m.corpsesEnabled,
+                    }))
+                  }
                   className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
                     modifiers.madnessRules
                       ? 'border-rose-500 bg-rose-500/20 text-rose-200'
@@ -582,6 +594,21 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
                   }`}
                 >
                   🩸 Маднесс: {modifiers.madnessRules ? 'ВКЛ' : 'ВЫКЛ'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="constructor-mod-corpses"
+                  aria-pressed={Boolean(modifiers.corpsesEnabled)}
+                  onClick={() =>
+                    setModifiers((m) => ({ ...m, corpsesEnabled: !m.corpsesEnabled }))
+                  }
+                  className={`col-span-2 min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                    modifiers.corpsesEnabled
+                      ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                      : 'border-bb-border bg-bb-card text-bb-muted'
+                  }`}
+                >
+                  💀 Трупы: {modifiers.corpsesEnabled ? 'ВКЛ' : 'ВЫКЛ'}
                 </button>
               </div>
             </div>

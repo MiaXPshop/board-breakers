@@ -142,7 +142,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside className="hidden w-full shrink-0 flex-col gap-3 lg:flex lg:w-[370px] xl:w-[395px]">
       {/* Turn / Action Points Banner */}
-      <div className="rounded-2xl border border-slate-800 bg-obsidian-900/90 p-3.5 shadow-lg">
+      <div className="rounded-2xl border border-slate-800 bg-obsidian-900 p-3.5 shadow-lg">
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
@@ -273,10 +273,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* Active v1.2.0 Match Modifiers & Random Event Countdown */}
+        {/* Active Match Modifiers & Random Event Countdown */}
         {!isBossMode &&
           (state.modifiers.twoLives ||
             state.modifiers.madnessRules ||
+            state.modifiers.corpsesEnabled !== undefined ||
             state.modifiers.randomEvents !== 'off' ||
             state.fogTurns > 0 ||
             state.boardSize !== 8) && (
@@ -298,6 +299,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="rounded-md bg-red-500/15 px-2 py-0.5 text-red-200 ring-1 ring-red-400/35">
                   🩸 Маднесс
                 </span>
+              )}
+              {state.modifiers.corpsesEnabled ? (
+                <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-amber-200 ring-1 ring-amber-400/35">
+                  💀 Трупы
+                </span>
+              ) : (
+                (state.factions.white === 'madness' ||
+                  state.factions.black === 'madness' ||
+                  state.modifiers.madnessRules) && (
+                  <span className="rounded-md bg-slate-800/90 px-2 py-0.5 text-slate-400 ring-1 ring-slate-700">
+                    💀 Без трупов
+                  </span>
+                )
               )}
               {state.modifiers.randomEvents !== 'off' && (
                 <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-amber-200 ring-1 ring-amber-400/35">
@@ -373,7 +387,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Boss Status & Intent Panel (Boss Raid only) */}
       {isBossMode && state.boss && (
-        <div className="rounded-2xl border border-rose-500/45 bg-gradient-to-br from-rose-950/45 via-obsidian-900 to-obsidian-950 p-3.5 shadow-[0_0_25px_rgba(244,63,94,0.12)]">
+        <div className="rounded-2xl border border-rose-500/45 bg-obsidian-900 bg-gradient-to-br from-rose-950/45 via-obsidian-900 to-obsidian-950 p-3.5 shadow-[0_0_25px_rgba(244,63,94,0.12)]">
           <div className="flex items-center gap-3">
             <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-rose-500/50 bg-slate-950/90 p-1">
               <BossSprite bossId={state.boss.id} phase={state.boss.phase} compact />
@@ -469,7 +483,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       {/* Selected Piece / Neutral Corpse Inspector + All Abilities */}
-      <div className="rounded-2xl border border-slate-800 bg-obsidian-900/90 p-3.5 shadow-lg">
+      <div className="rounded-2xl border border-slate-800 bg-obsidian-900 p-3.5 shadow-lg">
         {selectedCorpse ? (
           <div data-testid="corpse-command-card" className="space-y-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -506,18 +520,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="flex items-center gap-2 text-emerald-300">
                 <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
                 <span>
-                  <strong>Зелёная клетка</strong> — 100% переместить Труп на 1 шаг.
+                  <strong>Зелёная клетка</strong> — 100% переместить Труп на 1 шаг (остаётся на поле).
                 </span>
               </div>
               <div className="flex items-center gap-2 text-rose-300">
                 <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-rose-400 shadow-[0_0_6px_#f43f5e]" />
                 <span>
-                  <strong>Красная клетка</strong> — 100% натравить Труп на врага!
+                  <strong>Красная клетка</strong> — одноразовая атака врага/турели (кроме Королей!),
+                  после удара Труп сразу рассыпается.
                 </span>
               </div>
               <p className="pt-1 text-[10.5px] text-slate-400">
-                Управляемый Труп безопасен для ваших фигур в этом раунде. Если не отдавать приказ —
-                в конце раунда он бродит сам как дикий зомби.
+                Управляемый Труп безопасен для ваших фигур в этом раунде. Без приказа дикий Труп
+                бродит сам (Королей не трогает, после атаки рассыпается). Лимит на доске — 2 Трупа.
               </p>
             </div>
 
@@ -722,7 +737,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Combat Event Log */}
-      <div className="rounded-2xl border border-slate-800 bg-obsidian-900/90 p-3.5 shadow-lg">
+      <div className="rounded-2xl border border-slate-800 bg-obsidian-900 p-3.5 shadow-lg">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">
             Лог боя
@@ -743,7 +758,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Built-in "Как играть" Quick Guide */}
-      <div className="rounded-2xl border border-cyan-500/25 bg-obsidian-900/85 shadow-lg">
+      <div className="rounded-2xl border border-cyan-500/25 bg-obsidian-900 shadow-lg">
         <button
           type="button"
           onClick={() => setGuideOpen((v) => !v)}
@@ -775,7 +790,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               data-testid="sidebar-download-rec-btn"
               onClick={onDownloadRecording}
-              className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 transition hover:border-emerald-400 cursor-pointer"
+              className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-obsidian-900 bg-gradient-to-r from-emerald-950/45 to-emerald-950/30 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 transition hover:border-emerald-400 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               Скачать видео
@@ -786,7 +801,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               data-testid="sidebar-bug-report-btn"
               onClick={onOpenBugReport}
-              className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-950/25 px-2.5 py-1.5 text-[11px] font-bold text-rose-200 transition hover:border-rose-400 cursor-pointer"
+              className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-obsidian-900 bg-gradient-to-r from-rose-950/45 to-rose-950/30 px-2.5 py-1.5 text-[11px] font-bold text-rose-200 transition hover:border-rose-400 cursor-pointer"
             >
               <Bug className="h-3.5 w-3.5" />
               Сообщить о баге
