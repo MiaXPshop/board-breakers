@@ -16,6 +16,7 @@ import {
 import { AbilityId, GameState, NeutralEntity, Piece, Team } from '../engine/types';
 import { P2PConnectionStatus } from '../network/p2p';
 import { PeerRole } from '../network/protocol';
+import { PeerProfileSummary } from '../profile/playerProfile';
 import { shareOrCopy } from '../platform/device';
 import {
   AlertTriangle,
@@ -40,6 +41,7 @@ import {
 } from 'lucide-react';
 import { HowToPlayGuide } from './HowToPlayGuide';
 import { InfoTooltip } from './InfoTooltip';
+import { PlayerAvatar } from './PlayerAvatar';
 import { BossSprite } from './svg/BossIcons';
 import { CharacterIcon } from './svg/CharacterIcons';
 
@@ -50,6 +52,8 @@ export interface OnlineHudInfo {
   status: P2PConnectionStatus;
   isMyTurn: boolean;
   isActionPending: boolean;
+  localProfile?: PeerProfileSummary;
+  peerProfile?: PeerProfileSummary | null;
 }
 
 interface SidebarProps {
@@ -223,46 +227,85 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Online P2P connection status & room code strip */}
+        {/* Online P2P connection status, player avatars & room code strip */}
         {isOnlineMode && onlineInfo && (
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-950/80 px-3 py-2 text-[11px]">
-            <div className="flex items-center gap-2">
-              {onlineInfo.status === 'connected' ? (
-                <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
-                  <Wifi className="h-3.5 w-3.5" /> P2P Подключено
+          <div className="mt-2.5 space-y-2 rounded-xl border border-slate-700/80 bg-slate-950/80 px-3 py-2 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {onlineInfo.status === 'connected' ? (
+                  <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
+                    <Wifi className="h-3.5 w-3.5" /> P2P Подключено
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 font-bold text-rose-400">
+                    <WifiOff className="h-3.5 w-3.5" /> Отключено
+                  </span>
+                )}
+                <span className="text-slate-600">•</span>
+                <span className="font-semibold text-slate-300">
+                  Вы:{' '}
+                  <strong
+                    className={
+                      onlineInfo.localTeam === 'white' ? 'text-cyan-300' : 'text-rose-300'
+                    }
+                  >
+                    {onlineInfo.localTeam === 'white' ? 'Белые' : 'Чёрные'}
+                  </strong>{' '}
+                  ({onlineInfo.role === 'host' ? 'Хост' : 'Гость'})
                 </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 font-bold text-rose-400">
-                  <WifiOff className="h-3.5 w-3.5" /> Отключено
-                </span>
-              )}
-              <span className="text-slate-600">•</span>
-              <span className="font-semibold text-slate-300">
-                Вы:{' '}
-                <strong
-                  className={
-                    onlineInfo.localTeam === 'white' ? 'text-cyan-300' : 'text-rose-300'
-                  }
-                >
-                  {onlineInfo.localTeam === 'white' ? 'Белые' : 'Чёрные'}
-                </strong>{' '}
-                ({onlineInfo.role === 'host' ? 'Хост' : 'Гость'})
-              </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCopyRoomCode}
+                title="Скопировать код комнаты"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-200 transition hover:border-cyan-400/60 cursor-pointer"
+              >
+                {copiedCode ? (
+                  <Check className="h-3 w-3 text-emerald-300" />
+                ) : (
+                  <Copy className="h-3 w-3 text-slate-400" />
+                )}
+                {onlineInfo.roomCode}
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleCopyRoomCode}
-              title="Скопировать код комнаты"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-200 transition hover:border-cyan-400/60 cursor-pointer"
-            >
-              {copiedCode ? (
-                <Check className="h-3 w-3 text-emerald-300" />
-              ) : (
-                <Copy className="h-3 w-3 text-slate-400" />
-              )}
-              {onlineInfo.roomCode}
-            </button>
+            {(onlineInfo.localProfile || onlineInfo.peerProfile) && (
+              <div
+                data-testid="sidebar-p2p-profiles"
+                className="flex items-center justify-between gap-2 border-t border-slate-800 pt-1.5"
+              >
+                {onlineInfo.localProfile && (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <PlayerAvatar
+                      avatar={onlineInfo.localProfile.avatar}
+                      frameId={onlineInfo.localProfile.frameId}
+                      nickname={onlineInfo.localProfile.nickname}
+                      size="xs"
+                    />
+                    <span className="truncate text-[11px] font-bold text-cyan-200">
+                      {onlineInfo.localProfile.nickname}
+                    </span>
+                  </div>
+                )}
+                <span className="shrink-0 text-[10px] font-black text-slate-500">VS</span>
+                {onlineInfo.peerProfile ? (
+                  <div className="flex min-w-0 items-center justify-end gap-1.5">
+                    <span className="truncate text-[11px] font-bold text-rose-200">
+                      {onlineInfo.peerProfile.nickname}
+                    </span>
+                    <PlayerAvatar
+                      avatar={onlineInfo.peerProfile.avatar}
+                      frameId={onlineInfo.peerProfile.frameId}
+                      nickname={onlineInfo.peerProfile.nickname}
+                      size="xs"
+                    />
+                  </div>
+                ) : (
+                  <span className="text-[10.5px] text-slate-500">Соперник</span>
+                )}
+              </div>
+            )}
           </div>
         )}
 

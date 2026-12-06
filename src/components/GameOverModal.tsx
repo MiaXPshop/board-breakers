@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { FACTION_CATALOG, UNIT_CATALOG } from '../engine/factions';
 import { AbilityId, GameState, Team, TeamMatchStats } from '../engine/types';
 import { hapticFeedback } from '../platform/device';
+import { PeerProfileSummary } from '../profile/playerProfile';
 import {
   ArrowLeftRight,
   BarChart3,
@@ -15,14 +16,21 @@ import {
   Skull,
   Sparkles,
   Trophy,
+  UserPlus,
   X,
 } from 'lucide-react';
+import { PlayerAvatar } from './PlayerAvatar';
 
 export interface OnlineRematchProps {
   localTeam: Team;
   peerConnected: boolean;
   rematchStatus: 'idle' | 'offered_by_me' | 'offered_by_peer' | 'declined';
   peerOfferSwapColors: boolean;
+  localProfile?: PeerProfileSummary;
+  peerProfile?: PeerProfileSummary | null;
+  isPeerFriend?: boolean;
+  isPeerBlocked?: boolean;
+  onAddPeerAsFriend?: () => void;
   onOfferRematch: (swapColors: boolean) => void;
   onAcceptRematch: () => void;
   onDeclineRematch: () => void;
@@ -118,6 +126,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const whiteFactionName = FACTION_CATALOG[state.factions.white]?.shortName ?? 'Кроссовер';
   const blackFactionName = FACTION_CATALOG[state.factions.black]?.shortName ?? 'Кроссовер';
 
+  const whiteProfile = isOnline && online
+    ? online.localTeam === 'white'
+      ? online.localProfile
+      : online.peerProfile
+    : null;
+  const blackProfile = isOnline && online
+    ? online.localTeam === 'black'
+      ? online.localProfile
+      : online.peerProfile
+    : null;
+
   const modifierBadges: string[] = [];
   if (state.boardSize !== 8) modifierBadges.push(`${state.boardSize}×${state.boardSize}`);
   if (state.modifiers.twoLives) modifierBadges.push('♥ 2 жизни');
@@ -168,6 +187,76 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           {title}
         </h2>
         <p className="mt-1.5 text-xs text-slate-300 sm:text-sm">{state.winReason}</p>
+
+        {/* Online Players VS Strip + 1-click Add Friend */}
+        {isOnline && online && (whiteProfile || blackProfile) && (
+          <div
+            data-testid="gameover-p2p-players"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950/85 px-3 py-2"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              {whiteProfile && (
+                <PlayerAvatar
+                  avatar={whiteProfile.avatar}
+                  frameId={whiteProfile.frameId}
+                  nickname={whiteProfile.nickname}
+                  size="sm"
+                />
+              )}
+              <div className="min-w-0 text-left">
+                <div className="truncate text-xs font-black text-cyan-200">
+                  {whiteProfile?.nickname ?? 'Белые'}
+                </div>
+                <div className="text-[9.5px] text-slate-400">Белые</div>
+              </div>
+            </div>
+
+            <span className="text-[10px] font-black text-slate-500">VS</span>
+
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="min-w-0 text-right">
+                <div className="truncate text-xs font-black text-rose-200">
+                  {blackProfile?.nickname ?? 'Чёрные'}
+                </div>
+                <div className="text-[9.5px] text-slate-400">Чёрные</div>
+              </div>
+              {blackProfile && (
+                <PlayerAvatar
+                  avatar={blackProfile.avatar}
+                  frameId={blackProfile.frameId}
+                  nickname={blackProfile.nickname}
+                  size="sm"
+                />
+              )}
+            </div>
+
+            {online.peerProfile &&
+              !online.isPeerBlocked &&
+              online.onAddPeerAsFriend && (
+                <div className="w-full border-t border-slate-800/80 pt-2 text-center">
+                  {online.isPeerFriend ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300">
+                      <Check className="h-3.5 w-3.5" />
+                      {online.peerProfile.nickname} уже в друзьях
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="gameover-add-friend-btn"
+                      onClick={() => {
+                        hapticFeedback('tap');
+                        online.onAddPeerAsFriend?.();
+                      }}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3 py-1 text-[11px] font-black text-emerald-200 transition hover:bg-emerald-500/25 cursor-pointer"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Добавить «{online.peerProfile.nickname}» в друзья
+                    </button>
+                  )}
+                </div>
+              )}
+          </div>
+        )}
 
         {/* Compact Switcher: Итоги | Отчёт партии (zero horizontal overflow on 360px!) */}
         <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-800 bg-slate-950/90 p-1">
@@ -302,11 +391,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               <div className="overflow-hidden rounded-xl border border-slate-800">
                 <div className="grid grid-cols-[1.25fr_1fr_1fr] bg-slate-900/95 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider">
                   <span className="text-slate-400">Показатель</span>
-                  <span className="text-center text-cyan-300">
-                    Белые{isOnline && online?.localTeam === 'white' ? ' (Вы)' : ''}
+                  <span className="truncate text-center text-cyan-300">
+                    {whiteProfile ? whiteProfile.nickname : 'Белые'}
+                    {isOnline && online?.localTeam === 'white' ? ' (Вы)' : ''}
                   </span>
-                  <span className="text-center text-rose-300">
-                    Чёрные{isOnline && online?.localTeam === 'black' ? ' (Вы)' : ''}
+                  <span className="truncate text-center text-rose-300">
+                    {blackProfile ? blackProfile.nickname : 'Чёрные'}
+                    {isOnline && online?.localTeam === 'black' ? ' (Вы)' : ''}
                   </span>
                 </div>
                 <div className="divide-y divide-slate-800/90 bg-slate-950/75 text-[11px]">

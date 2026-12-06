@@ -31,6 +31,7 @@ import {
 import { DarksynthSequencer } from './darksynthSequencer';
 import { EpicSynthEngine } from './epicSynth';
 import { subscribeAppLifecycle } from '../platform/device';
+import { achievementsManager } from '../stats/achievements';
 
 export interface MusicTrackMeta {
   index: TrackIndex;
@@ -1000,6 +1001,7 @@ export class ArcadeSoundEngine {
     }
 
     if (added.length > 0) {
+      achievementsManager.unlock('custom_dj');
       this.customTracks = await this.customStore.listTracks();
       const matchingNew = added.find(
         (t) => t.category === 'all' || t.category === this.desiredMood

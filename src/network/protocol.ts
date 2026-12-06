@@ -3,6 +3,7 @@ import { ALL_ABILITY_IDS, getAbilityDef } from '../engine/characters';
 import { ALL_UNIT_IDS } from '../engine/factions';
 import { applyGameAction, hasAnyLegalAction } from '../engine/gameReducer';
 import { AbilityId, GameAction, GameEvent, GameState, Pos, Team, UnitId } from '../engine/types';
+import { PeerProfileSummary, sanitizePeerProfileSummary } from '../profile/playerProfile';
 
 export const ROOM_PREFIX = 'bb-';
 export const PROTOCOL_VERSION = 4 as const;
@@ -12,7 +13,7 @@ const ROOM_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export type PeerRole = 'host' | 'guest';
 
 export type P2PMessage =
-  | { type: 'hello'; version: number | null; appVersion?: string }
+  | { type: 'hello'; version: number | null; appVersion?: string; profile?: PeerProfileSummary }
   | {
       type: 'version_mismatch';
       protocolVersion: number;
@@ -399,7 +400,14 @@ export function parseP2PMessage(raw: unknown): P2PMessage | null {
       const version =
         typeof obj.version === 'number' && Number.isInteger(obj.version) ? obj.version : null;
       const appVersion = typeof obj.appVersion === 'string' ? obj.appVersion : undefined;
-      return { type: 'hello', version, appVersion };
+      const profile =
+        obj.profile !== undefined ? (sanitizePeerProfileSummary(obj.profile) ?? undefined) : undefined;
+      return {
+        type: 'hello',
+        version,
+        appVersion,
+        ...(profile ? { profile } : {}),
+      };
     }
 
     case 'version_mismatch':

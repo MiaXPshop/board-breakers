@@ -613,7 +613,50 @@
 @media (prefers-reduced-motion: reduce) {
   .bb-snowflake,
   .bb-garland-bulb,
-  .bb-blizzard-shroud {
+  .bb-blizzard-shroud,
+  .bb-frame-neon-pulse,
+  .bb-frame-gold-shimmer,
+  .bb-frame-blood-pulse,
+  .bb-frame-frost-shimmer,
+  .bb-frame-dj-glow,
+  .bb-frame-prism-pulse {
     animation: none !important;
   }
+}
+
+/* ========================================================================== */
+/* Unlockable Player Avatar Frame Animations                                  */
+/* ========================================================================== */
+
+@keyframes bb-frame-glow-pulse {
+  0%, 100% {
+    filter: brightness(1) saturate(1);
+  }
+  50% {
+    filter: brightness(1.18) saturate(1.22);
+  }
+}
+
+.bb-frame-neon-pulse {
+  animation: bb-frame-glow-pulse 2.6s ease-in-out infinite;
+}
+
+.bb-frame-gold-shimmer {
+  animation: bb-frame-glow-pulse 2.8s ease-in-out infinite;
+}
+
+.bb-frame-blood-pulse {
+  animation: bb-frame-glow-pulse 2.2s ease-in-out infinite;
+}
+
+.bb-frame-frost-shimmer {
+  animation: bb-frame-glow-pulse 3.1s ease-in-out infinite;
+}
+
+.bb-frame-dj-glow {
+  animation: bb-frame-glow-pulse 2.0s ease-in-out infinite;
+}
+
+.bb-frame-prism-pulse {
+  animation: bb-frame-glow-pulse 2.9s ease-in-out infinite;
 }

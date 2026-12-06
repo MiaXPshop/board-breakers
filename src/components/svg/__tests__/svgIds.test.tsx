@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ALL_UNIT_IDS } from '../../../engine/factions';
 import { BossId, PieceType } from '../../../engine/types';
+import { ALL_AVATAR_FRAME_IDS } from '../../../profile/avatarFrames';
+import { PlayerAvatar } from '../../PlayerAvatar';
 import { VfxOverlay } from '../../VfxOverlay';
 import { BossSprite, GasterBlasterIcon } from '../BossIcons';
 import { BloodDropIcon, CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../CharacterIcons';
@@ -15,7 +17,7 @@ function collectSvgIdsAndRefs(markup: string): {
   unresolvedRefs: string[];
 } {
   const ids: string[] = [];
-  const idRegex = /\bid="([^"]+)"/g;
+  const idRegex = /\sid="([^"]+)"/g;
   let m: RegExpExecArray | null;
   while ((m = idRegex.exec(markup)) !== null) {
     ids.push(m[1]);
@@ -184,6 +186,38 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
     const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
     expect(ids.length).toBeGreaterThanOrEqual(17);
     expect(refs.length).toBeGreaterThanOrEqual(14);
+    expect(duplicates).toEqual([]);
+    expect(unresolvedRefs).toEqual([]);
+    expect(markup).toContain('patternUnits="userSpaceOnUse"');
+    expect(markup).not.toContain('preserveAspectRatio="none"');
+  });
+
+  it('generates unique <defs> IDs across PlayerAvatar instances with all 9 frames (unit, boss & photo)', () => {
+    const samplePhoto = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const markup = renderToStaticMarkup(
+      <div>
+        {ALL_AVATAR_FRAME_IDS.map((frameId, idx) => (
+          <React.Fragment key={frameId}>
+            <PlayerAvatar
+              avatar={idx % 3 === 0 ? { kind: 'unit', unitId: 'david' } : idx % 3 === 1 ? { kind: 'boss', bossId: 'sans' } : { kind: 'photo', dataUrl: samplePhoto }}
+              frameId={frameId}
+              size="md"
+              nickname="Player"
+            />
+            <PlayerAvatar
+              avatar={{ kind: 'unit', unitId: 'mc_tricky' }}
+              frameId={frameId}
+              size="lg"
+              nickname="Player 2"
+            />
+          </React.Fragment>
+        ))}
+      </div>
+    );
+
+    const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
+    expect(ids.length).toBeGreaterThanOrEqual(10);
+    expect(refs.length).toBeGreaterThanOrEqual(10);
     expect(duplicates).toEqual([]);
     expect(unresolvedRefs).toEqual([]);
   });

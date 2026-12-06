@@ -151,73 +151,102 @@ export const SantaHatOverlay: React.FC<{
   );
 };
 
-const GARLAND_BULBS: ReadonlyArray<{ x: number; y: number; color: string; delay: string }> = [
-  { x: 24, y: 11, color: '#ef4444', delay: '0s' },
-  { x: 74, y: 15, color: '#fbbf24', delay: '0.45s' },
-  { x: 124, y: 11, color: '#22d3ee', delay: '0.9s' },
-  { x: 174, y: 15, color: '#34d399', delay: '1.35s' },
-  { x: 224, y: 11, color: '#f43f8e', delay: '0.25s' },
-  { x: 274, y: 15, color: '#fbbf24', delay: '0.7s' },
-  { x: 324, y: 11, color: '#38bdf8', delay: '1.15s' },
-  { x: 374, y: 15, color: '#ef4444', delay: '1.6s' },
-  { x: 424, y: 11, color: '#34d399', delay: '0.35s' },
-  { x: 474, y: 15, color: '#fbbf24', delay: '0.8s' },
-  { x: 524, y: 11, color: '#22d3ee', delay: '1.25s' },
-  { x: 574, y: 15, color: '#f43f8e', delay: '1.7s' },
+const GARLAND_TILE_BULBS: ReadonlyArray<{
+  x: number;
+  y: number;
+  color: string;
+  glowKey: 'red' | 'amber' | 'cyan' | 'emerald';
+  delay: string;
+}> = [
+  { x: 22, y: 12.5, color: '#ef4444', glowKey: 'red', delay: '0s' },
+  { x: 67, y: 12.5, color: '#fbbf24', glowKey: 'amber', delay: '0.55s' },
+  { x: 112, y: 12.5, color: '#22d3ee', glowKey: 'cyan', delay: '1.1s' },
+  { x: 157, y: 12.5, color: '#34d399', glowKey: 'emerald', delay: '1.65s' },
 ];
 
 /**
  * Slim non-interactive festive fairy-light garland rendered along header/board top edges in New Year season.
- * Strictly pointer-events-none, zero button overlap, zero overflow at 360px, unique useId() filter.
+ * Uses a seamless userSpaceOnUse SVG <pattern> (180x22 px, 1:1 aspect ratio) so bulbs stay perfectly
+ * round/teardrop without horizontal stretching on 360px, 1366px, 1920px, or 4K viewports!
+ * Strictly pointer-events-none, zero horizontal overflow, all <defs> IDs via React useId().
  */
 export const HolidayGarland: React.FC<{ className?: string; testId?: string }> = ({
   className = 'pointer-events-none w-full overflow-hidden',
   testId = 'holiday-garland',
 }) => {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '_');
-  const glowId = `bb-garland-glow-${uid}`;
+  const patternId = `bb-garland-pat-${uid}`;
+  const glowIds = {
+    red: `bb-garland-red-${uid}`,
+    amber: `bb-garland-amber-${uid}`,
+    cyan: `bb-garland-cyan-${uid}`,
+    emerald: `bb-garland-emerald-${uid}`,
+  };
 
   return (
     <div data-testid={testId} className={className} aria-hidden="true">
       <svg
-        viewBox="0 0 600 22"
-        preserveAspectRatio="none"
-        className="block h-3.5 w-full"
+        width="100%"
+        height="22"
+        className="block h-[22px] w-full"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
-          <filter id={glowId} x="-30%" y="-60%" width="160%" height="220%">
-            <feGaussianBlur stdDeviation="2.2" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
+          <radialGradient id={glowIds.red} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ef4444" stopOpacity="0.65" />
+            <stop offset="60%" stopColor="#ef4444" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#ef4444" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={glowIds.amber} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.65" />
+            <stop offset="60%" stopColor="#fbbf24" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#fbbf24" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={glowIds.cyan} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.65" />
+            <stop offset="60%" stopColor="#22d3ee" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#22d3ee" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={glowIds.emerald} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#34d399" stopOpacity="0.65" />
+            <stop offset="60%" stopColor="#34d399" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
+          </radialGradient>
+
+          <pattern
+            id={patternId}
+            width="180"
+            height="22"
+            patternUnits="userSpaceOnUse"
+          >
+            {/* Natural draped wire connecting seamlessly at x=0 and x=180 */}
+            <path
+              d="M0 4 Q22.5 11.5 45 4 Q67.5 11.5 90 4 Q112.5 11.5 135 4 Q157.5 11.5 180 4"
+              stroke="#1e3a2f"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            {GARLAND_TILE_BULBS.map((b, idx) => (
+              <g
+                key={idx}
+                className="bb-garland-bulb"
+                style={{ animationDelay: b.delay }}
+              >
+                {/* Soft circular radial glow (never clipped or stretched) */}
+                <circle cx={b.x} cy={b.y} r="8.5" fill={`url(#${glowIds[b.glowKey]})`} />
+                {/* Lamp socket */}
+                <rect x={b.x - 1.5} y={b.y - 5.4} width="3" height="2.4" rx="0.6" fill="#475569" />
+                {/* Proportion-locked teardrop/round bulb */}
+                <ellipse cx={b.x} cy={b.y} rx="3.2" ry="4.2" fill={b.color} />
+                {/* Crisp specular highlight */}
+                <circle cx={b.x - 1} cy={b.y - 1.3} r="1.05" fill="#ffffff" fillOpacity="0.85" />
+              </g>
+            ))}
+          </pattern>
         </defs>
 
-        {/* Draped dark green wire */}
-        <path
-          d="M0 4 Q50 18 100 5 Q150 18 200 5 Q250 18 300 5 Q350 18 400 5 Q450 18 500 5 Q550 18 600 4"
-          stroke="#1e3a2f"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-
-        {/* Twinkling warm bulbs */}
-        <g filter={`url(#${glowId})`}>
-          {GARLAND_BULBS.map((b, idx) => (
-            <g
-              key={idx}
-              className="bb-garland-bulb"
-              style={{ animationDelay: b.delay }}
-            >
-              <rect x={b.x - 1.5} y={b.y - 4.5} width="3" height="2.6" rx="0.6" fill="#475569" />
-              <ellipse cx={b.x} cy={b.y} rx="3.4" ry="4.4" fill={b.color} />
-              <circle cx={b.x - 1} cy={b.y - 1.3} r="1.1" fill="#ffffff" fillOpacity="0.82" />
-            </g>
-          ))}
-        </g>
+        <rect x="0" y="0" width="100%" height="22" fill={`url(#${patternId})`} />
       </svg>
     </div>
   );

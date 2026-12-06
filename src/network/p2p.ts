@@ -1,4 +1,5 @@
 import Peer, { DataConnection } from 'peerjs';
+import { PeerProfileSummary } from '../profile/playerProfile';
 import { APP_VERSION } from '../stats/playerStats';
 import {
   P2PMessage,
@@ -33,7 +34,9 @@ export type P2PConnectionStatus =
   | 'error';
 
 export interface P2PSessionCallbacks {
+  localProfile?: PeerProfileSummary;
   onRoomReady?: (roomCode: string) => void;
+  onPeerProfile?: (profile: PeerProfileSummary) => void;
   onStatusChange: (status: P2PConnectionStatus) => void;
   onConnected: () => void;
   onMessage: (message: P2PMessage) => void;
@@ -172,7 +175,12 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
 
     const beginHandshake = () => {
       if (destroyed || activeConn !== conn) return;
-      sendRaw({ type: 'hello', version: PROTOCOL_VERSION, appVersion: APP_VERSION });
+      sendRaw({
+        type: 'hello',
+        version: PROTOCOL_VERSION,
+        appVersion: APP_VERSION,
+        ...(callbacks.localProfile ? { profile: callbacks.localProfile } : {}),
+      });
 
       if (handshakeTimer !== null) window.clearTimeout(handshakeTimer);
       handshakeTimer = window.setTimeout(() => {
@@ -209,6 +217,9 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
           rejectIncompatiblePeer(conn, msg.version, msg.appVersion, compat.reason);
           return;
         }
+        if (msg.profile) {
+          callbacks.onPeerProfile?.(msg.profile);
+        }
         if (!handshakeComplete) {
           handshakeComplete = true;
           connectedOnce = true;
@@ -216,6 +227,13 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
             window.clearTimeout(handshakeTimer);
             handshakeTimer = null;
           }
+          // Guarantee Guest receives Host profile even if initial open raced Guest's data listener
+          sendRaw({
+            type: 'hello',
+            version: PROTOCOL_VERSION,
+            appVersion: APP_VERSION,
+            ...(callbacks.localProfile ? { profile: callbacks.localProfile } : {}),
+          });
           callbacks.onStatusChange('connected');
           startHeartbeat();
           callbacks.onConnected();
@@ -537,7 +555,12 @@ export function joinGuestSession(
         window.clearTimeout(connectTimer);
         connectTimer = null;
       }
-      sendRaw({ type: 'hello', version: PROTOCOL_VERSION, appVersion: APP_VERSION });
+      sendRaw({
+        type: 'hello',
+        version: PROTOCOL_VERSION,
+        appVersion: APP_VERSION,
+        ...(callbacks.localProfile ? { profile: callbacks.localProfile } : {}),
+      });
 
       handshakeTimer = window.setTimeout(() => {
         if (destroyed || handshakeComplete || versionRejected) return;
@@ -566,6 +589,9 @@ export function joinGuestSession(
         if (!compat.compatible) {
           abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
           return;
+        }
+        if (msg.profile) {
+          callbacks.onPeerProfile?.(msg.profile);
         }
         if (!handshakeComplete) {
           handshakeComplete = true;

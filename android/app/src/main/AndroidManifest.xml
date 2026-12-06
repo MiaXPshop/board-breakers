@@ -43,4 +43,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Android 11+ (API 30+) package visibility for launching Allnote from Productivity screen -->
+    <queries>
+        <package android:name="com.allnote.app" />
+    </queries>
 </manifest>

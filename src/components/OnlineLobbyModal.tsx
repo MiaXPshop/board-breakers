@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { MatchModifiers } from '../engine/types';
+import { FriendEntry, friendsManager } from '../network/friends';
 import { P2PConnectionStatus } from '../network/p2p';
 import { buildRoomInviteUrl, normalizeRoomCode } from '../network/protocol';
+import { PeerProfileSummary } from '../profile/playerProfile';
 import {
   canNativeShare,
   hapticFeedback,
@@ -19,10 +21,13 @@ import {
   Loader2,
   LogIn,
   PlusCircle,
+  Send,
   Share2,
+  Users,
   Wifi,
 } from 'lucide-react';
 import { InfoTooltip } from './InfoTooltip';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface OnlineLobbyModalProps {
   initialTab?: 'create' | 'join';
@@ -30,8 +35,12 @@ interface OnlineLobbyModalProps {
   status: P2PConnectionStatus | 'idle';
   roomCode: string;
   errorMessage: string | null;
+  localProfile?: PeerProfileSummary;
+  invitingFriendId?: string | null;
+  inviteFeedback?: { friendId: string; ok: boolean; text: string } | null;
   modifiers?: MatchModifiers;
   onChangeModifiers?: React.Dispatch<React.SetStateAction<MatchModifiers>>;
+  onInviteFriend?: (friend: FriendEntry) => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
   onCancelPending: () => void;
@@ -44,8 +53,12 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   status,
   roomCode,
   errorMessage,
+  localProfile,
+  invitingFriendId = null,
+  inviteFeedback = null,
   modifiers,
   onChangeModifiers,
+  onInviteFriend,
   onCreateRoom,
   onJoinRoom,
   onCancelPending,
@@ -55,10 +68,15 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   const [inputCode, setInputCode] = useState(initialCode);
   const [localValidationError, setLocalValidationError] = useState<string | null>(null);
   const [copiedMode, setCopiedMode] = useState<'none' | 'code' | 'link' | 'shared'>('none');
+  const [friends, setFriends] = useState<FriendEntry[]>(() => friendsManager.getFriends());
   const isTouch = useIsTouchDevice();
   const showNativeShare = (isTouch || isNativeApp()) && canNativeShare();
 
   useBackHandler(true, onClose, 30);
+
+  useEffect(() => {
+    return friendsManager.subscribe((st) => setFriends(st.friends));
+  }, []);
 
   useEffect(() => {
     setTab(initialTab);
@@ -161,6 +179,32 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
             Меню
           </button>
         </div>
+
+        {/* Local Player Identity Strip */}
+        {localProfile && (
+          <div
+            data-testid="lobby-local-profile"
+            className="mt-3.5 flex items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950/80 px-3 py-2"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <PlayerAvatar
+                avatar={localProfile.avatar}
+                frameId={localProfile.frameId}
+                nickname={localProfile.nickname}
+                size="sm"
+              />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-black text-white">
+                  {localProfile.nickname}
+                </div>
+                <div className="font-mono text-[10px] text-slate-400">{localProfile.profileId}</div>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-md bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-200 ring-1 ring-cyan-400/35">
+              Ваш профиль
+            </span>
+          </div>
+        )}
 
         {/* Tab Selector */}
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-slate-800 bg-slate-950/80 p-1.5 sm:mt-5">
@@ -268,6 +312,64 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                   <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
                   Ожидание подключения соперника...
                 </div>
+
+                {onInviteFriend && friends.length > 0 && (
+                  <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900/75 p-2.5 text-left">
+                    <div className="mb-2 flex items-center gap-1.5 text-[10.5px] font-black uppercase tracking-wider text-emerald-300">
+                      <Users className="h-3.5 w-3.5" />
+                      <span>Пригласить друга в комнату</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {friends.slice(0, 5).map((friend) => {
+                        const isInviting = invitingFriendId === friend.id;
+                        const fb = inviteFeedback?.friendId === friend.id ? inviteFeedback : null;
+                        return (
+                          <div key={friend.id} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/80 px-2 py-1.5">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <PlayerAvatar
+                                  avatar={friend.avatar}
+                                  frameId={friend.frameId}
+                                  nickname={friend.nickname}
+                                  size="xs"
+                                />
+                                <span className="truncate text-xs font-bold text-white">
+                                  {friend.nickname}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                data-testid={`lobby-invite-friend-${friend.id}`}
+                                disabled={isInviting}
+                                onClick={() => {
+                                  hapticFeedback('tap');
+                                  onInviteFriend(friend);
+                                }}
+                                className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-0.5 text-[10.5px] font-black text-emerald-200 ring-1 ring-emerald-400/45 transition hover:bg-emerald-500/30 disabled:opacity-55 cursor-pointer"
+                              >
+                                {isInviting ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Send className="h-3 w-3" />
+                                )}
+                                <span>Пригласить</span>
+                              </button>
+                            </div>
+                            {fb && (
+                              <div
+                                className={`text-[10px] font-semibold ${
+                                  fb.ok ? 'text-emerald-300' : 'text-amber-300'
+                                }`}
+                              >
+                                {fb.text}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <button
                   type="button"

@@ -1,5 +1,6 @@
 import { StorageLike } from '../audio/audioSettings';
 import { GameState } from '../engine/types';
+import { playerProfile } from '../profile/playerProfile';
 import { APP_VERSION } from '../stats/playerStats';
 import { getActiveTheme } from '../theme/themeSettings';
 import { isNativeApp } from './device';
@@ -21,6 +22,8 @@ export interface BugReportFormatInput {
   platform?: string;
   screenSize?: string;
   theme?: string;
+  playerNickname?: string;
+  playerProfileId?: string;
   gameState?: GameState | null;
   includeLog?: boolean;
 }
@@ -111,6 +114,9 @@ export function formatBugReportMessage(input: BugReportFormatInput): string {
     input.screenSize ??
     (typeof window !== 'undefined' ? `${window.innerWidth}×${window.innerHeight}` : 'unknown');
   const theme = input.theme ?? getActiveTheme();
+  const activeProfile = playerProfile.getProfile();
+  const playerNickname = input.playerNickname ?? activeProfile.nickname;
+  const playerProfileId = input.playerProfileId ?? activeProfile.profileId;
 
   const gs = input.gameState;
   let modeInfo = 'Главное меню';
@@ -134,6 +140,7 @@ export function formatBugReportMessage(input: BugReportFormatInput): string {
     bodyWithoutDuplicatePrefix,
     '',
     '--- Инфо ---',
+    `Игрок: ${playerNickname} (${playerProfileId})`,
     `Версия: v${version} | Платформа: ${platform} | Экран: ${screenSize}`,
     `Тема: ${theme} | Режим: ${modeInfo}`,
   ];

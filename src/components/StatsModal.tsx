@@ -13,11 +13,14 @@ import {
   playerStats,
 } from '../stats/playerStats';
 import {
+  Award,
   BarChart3,
   Bot,
   Calendar,
+  CheckCircle2,
   Clock,
   Flame,
+  Lock,
   RotateCcw,
   Shield,
   Skull,
@@ -29,11 +32,19 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { AVATAR_FRAME_MAP } from '../profile/avatarFrames';
+import {
+  ACHIEVEMENT_CATALOG,
+  achievementsManager,
+  getAchievementProgress,
+} from '../stats/achievements';
 import { BossSprite } from './svg/BossIcons';
 import { InfoTooltip } from './InfoTooltip';
 
 interface StatsModalProps {
   open: boolean;
+  initialTab?: 'stats' | 'achievements';
+  onOpenProfile?: () => void;
   onClose: () => void;
 }
 
@@ -49,12 +60,19 @@ function buildAbilityNameMap(): Record<AbilityId, string> {
   return map;
 }
 
-export const StatsModal: React.FC<StatsModalProps> = ({ open, onClose }) => {
+export const StatsModal: React.FC<StatsModalProps> = ({
+  open,
+  initialTab = 'stats',
+  onOpenProfile,
+  onClose,
+}) => {
+  const [activeTab, setActiveTab] = useState<'stats' | 'achievements'>(initialTab);
   const [stats, setStats] = useState<PlayerStats>(() => playerStats.getStats());
   const [livePlaySeconds, setLivePlaySeconds] = useState<number>(() =>
     playerStats.getLivePlayTimeSeconds()
   );
   const [confirmReset, setConfirmReset] = useState(false);
+  const [, setAchTick] = useState(0);
 
   const abilityNames = useMemo(() => buildAbilityNameMap(), []);
 
@@ -66,12 +84,19 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, onClose }) => {
       return;
     }
 
+    setActiveTab(initialTab);
     setStats(playerStats.getStats());
     setLivePlaySeconds(playerStats.getLivePlayTimeSeconds());
+    if (initialTab === 'achievements') {
+      achievementsManager.markAllSeen();
+    }
 
     const unsub = playerStats.subscribe((next) => {
       setStats(next);
       setLivePlaySeconds(playerStats.getLivePlayTimeSeconds());
+    });
+    const unsubAch = achievementsManager.subscribe(() => {
+      setAchTick((n) => n + 1);
     });
 
     const tick = window.setInterval(() => {
@@ -80,11 +105,25 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, onClose }) => {
 
     return () => {
       unsub();
+      unsubAch();
       window.clearInterval(tick);
     };
-  }, [open]);
+  }, [open, initialTab]);
 
   if (!open) return null;
+
+  const unlockedCount = achievementsManager.getUnlockedCount();
+  const totalAchievements = ACHIEVEMENT_CATALOG.length;
+  const unseenCount = achievementsManager.getUnseenCount();
+  const achPercent = Math.round((unlockedCount / Math.max(1, totalAchievements)) * 100);
+
+  const handleSelectTab = (tab: 'stats' | 'achievements') => {
+    hapticFeedback('tap');
+    setActiveTab(tab);
+    if (tab === 'achievements') {
+      achievementsManager.markAllSeen();
+    }
+  };
 
   const winRate = getWinRatePercent(stats);
   const favoriteAbility = getFavoriteAbility(stats);
@@ -150,6 +189,177 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, onClose }) => {
           </button>
         </div>
 
+        {/* Tabs: Статистика | Достижения */}
+        <div className="mt-3.5 grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-800 bg-slate-950/90 p-1">
+          <button
+            type="button"
+            data-testid="stats-tab-overview"
+            onClick={() => handleSelectTab('stats')}
+            className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-black transition cursor-pointer ${
+              activeTab === 'stats'
+                ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/50'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+            <span>Статистика</span>
+          </button>
+          <button
+            type="button"
+            data-testid="stats-tab-achievements"
+            onClick={() => handleSelectTab('achievements')}
+            className={`relative inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-black transition cursor-pointer ${
+              activeTab === 'achievements'
+                ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/55'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Award className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Достижения {unlockedCount}/{totalAchievements}
+            </span>
+            {unseenCount > 0 && activeTab !== 'achievements' && (
+              <span
+                data-testid="achievements-unseen-badge"
+                className="rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[9.5px] font-black text-slate-950"
+              >
+                +{unseenCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeTab === 'achievements' ? (
+          <section data-testid="achievements-panel" className="mt-4 space-y-3">
+            {/* Overall Progress Bar */}
+            <div className="rounded-2xl border border-amber-400/35 bg-slate-950/85 p-3">
+              <div className="flex items-center justify-between text-xs font-black">
+                <span className="inline-flex items-center gap-1.5 text-amber-200">
+                  <Trophy className="h-4 w-4 text-amber-400" />
+                  Открыто достижений: {unlockedCount} / {totalAchievements}
+                </span>
+                <span className="font-mono text-cyan-300">{achPercent}%</span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-amber-400 via-cyan-400 to-emerald-400 transition-all duration-300"
+                  style={{ width: `${achPercent}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Achievements List */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {ACHIEVEMENT_CATALOG.map((ach) => {
+                const unlocked = achievementsManager.isUnlocked(ach.id);
+                const unlockedAt = achievementsManager.getUnlockedAt(ach.id);
+                const hiddenSecret = Boolean(ach.secret && !unlocked);
+                const prog = getAchievementProgress(ach.id, stats, livePlaySeconds);
+                const rewardFrame = ach.rewardFrameId ? AVATAR_FRAME_MAP[ach.rewardFrameId] : null;
+                const progPct =
+                  prog && prog.target > 0
+                    ? Math.min(100, Math.round((prog.current / prog.target) * 100))
+                    : 0;
+
+                return (
+                  <div
+                    key={ach.id}
+                    data-testid={`achievement-card-${ach.id}`}
+                    data-unlocked={unlocked ? 'true' : 'false'}
+                    className={`flex flex-col justify-between gap-2 rounded-2xl border p-3 transition ${
+                      unlocked
+                        ? 'border-amber-400/50 bg-slate-950/90 shadow-[0_0_16px_rgba(251,191,36,0.08)]'
+                        : 'border-slate-800 bg-slate-950/55 opacity-80'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-lg ${
+                          unlocked
+                            ? 'border-amber-400/60 bg-amber-500/15'
+                            : 'border-slate-800 bg-slate-900 text-slate-500 grayscale'
+                        }`}
+                      >
+                        {hiddenSecret ? <Lock className="h-4 w-4" /> : ach.icon}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <h4 className="truncate text-xs font-black text-white">
+                            {hiddenSecret ? 'Секретное достижение' : ach.title}
+                          </h4>
+                          {unlocked ? (
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                          ) : (
+                            <Lock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                          {hiddenSecret ? '??? (откроется при особом действии)' : ach.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Progress bar for cumulative achievements */}
+                    {prog && !unlocked && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10px] font-mono text-slate-400">
+                          <span>Прогресс</span>
+                          <span>
+                            {ach.id === 'hour_played'
+                              ? `${formatPlayTime(prog.current)} / 1 ч`
+                              : `${prog.current} / ${prog.target}`}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-cyan-400 transition-all"
+                            style={{ width: `${progPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Reward Frame Badge & Unlock Date */}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[10px]">
+                      {rewardFrame ? (
+                        <button
+                          type="button"
+                          disabled={!unlocked || !onOpenProfile}
+                          onClick={() => {
+                            if (unlocked && onOpenProfile) {
+                              hapticFeedback('tap');
+                              onClose();
+                              onOpenProfile();
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-bold transition ${
+                            unlocked
+                              ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40 hover:bg-cyan-500/30 cursor-pointer'
+                              : 'bg-slate-800/80 text-slate-400 cursor-default'
+                          }`}
+                        >
+                          <Sparkles className="h-3 w-3 shrink-0" />
+                          <span>Рамка: {rewardFrame.name}</span>
+                        </button>
+                      ) : (
+                        <span className="text-slate-500">
+                          {ach.secret ? 'Секретная' : ach.category === 'mastery' ? 'Мастерство' : 'Прогресс'}
+                        </span>
+                      )}
+
+                      {unlockedAt && (
+                        <span className="font-mono text-[9.5px] text-emerald-300/80">
+                          {formatStatDate(unlockedAt)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : (
+          <>
         {/* 1. Time & Launches */}
         <section className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-2xl border border-cyan-500/30 bg-slate-950/85 p-3">
@@ -372,6 +582,8 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, onClose }) => {
             </div>
           </div>
         </section>
+          </>
+        )}
 
         {/* 5. Footer: 2-step Reset Confirmation */}
         <footer className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3.5">

@@ -48,6 +48,7 @@ import {
 import { HoveredEntity } from './PieceTooltip';
 import { HowToPlayGuide } from './HowToPlayGuide';
 import { InfoTooltip } from './InfoTooltip';
+import { PlayerAvatar } from './PlayerAvatar';
 import { OnlineHudInfo } from './Sidebar';
 import { BossSprite } from './svg/BossIcons';
 import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from './svg/CharacterIcons';
@@ -458,6 +459,46 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
       data-testid="mobile-action-dock"
       className="w-full max-w-[660px] rounded-2xl border border-slate-800 bg-obsidian-900 p-2.5 shadow-lg lg:hidden"
     >
+      {/* Online P2P Compact Players Strip (< lg) */}
+      {state.mode === 'chess_online' &&
+        onlineInfo &&
+        (onlineInfo.localProfile || onlineInfo.peerProfile) && (
+          <div
+            data-testid="mobile-p2p-profiles"
+            className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-[10.5px]"
+          >
+            {onlineInfo.localProfile && (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <PlayerAvatar
+                  avatar={onlineInfo.localProfile.avatar}
+                  frameId={onlineInfo.localProfile.frameId}
+                  nickname={onlineInfo.localProfile.nickname}
+                  size="xs"
+                />
+                <span className="truncate font-bold text-cyan-200">
+                  {onlineInfo.localProfile.nickname}
+                </span>
+              </div>
+            )}
+            <span className="shrink-0 text-[9.5px] font-black text-slate-500">VS</span>
+            {onlineInfo.peerProfile ? (
+              <div className="flex min-w-0 items-center justify-end gap-1.5">
+                <span className="truncate font-bold text-rose-200">
+                  {onlineInfo.peerProfile.nickname}
+                </span>
+                <PlayerAvatar
+                  avatar={onlineInfo.peerProfile.avatar}
+                  frameId={onlineInfo.peerProfile.frameId}
+                  nickname={onlineInfo.peerProfile.nickname}
+                  size="xs"
+                />
+              </div>
+            ) : (
+              <span className="text-slate-500">Соперник</span>
+            )}
+          </div>
+        )}
+
       {/* Active Match Modifiers & Event Countdown */}
       {!isBossMode &&
         (state.modifiers.twoLives ||

@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
+import { AchievementToast } from './components/AchievementToast';
 import { AudioControl } from './components/AudioControl';
 import { BoardConstructorModal } from './components/BoardConstructorModal';
 import { BugReportModal } from './components/BugReportModal';
 import { ActiveLungeAnim, ChessBoard } from './components/ChessBoard';
 import { FloatingPopup } from './components/FloatingNumbers';
+import { FriendsModal } from './components/FriendsModal';
 import { GameOverModal, OnlineRematchProps } from './components/GameOverModal';
 import { HowToPlayModal } from './components/HowToPlayGuide';
 import { MainMenu } from './components/MainMenu';
@@ -15,6 +17,9 @@ import {
 } from './components/MobileGameHud';
 import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { HoveredEntity, PieceTooltip } from './components/PieceTooltip';
+import { ProductivityModal } from './components/ProductivityModal';
+import { ProfileModal } from './components/ProfileModal';
+import { RoomInviteBanner } from './components/RoomInviteBanner';
 import { OnlineHudInfo, Sidebar } from './components/Sidebar';
 import { StatsModal } from './components/StatsModal';
 import { ThemeControl } from './components/ThemeControl';
@@ -64,12 +69,18 @@ import {
   Team,
   UnitId,
 } from './engine/types';
+import { FriendEntry, friendsManager } from './network/friends';
 import {
   P2PConnectionStatus,
   P2PSession,
   createHostSession,
   joinGuestSession,
 } from './network/p2p';
+import {
+  FriendPresenceManager,
+  IncomingRoomInvite,
+  createDefaultFriendPresenceManager,
+} from './network/presence';
 import {
   P2PMessage,
   PROTOCOL_VERSION,
@@ -78,6 +89,11 @@ import {
   generateMatchSeed,
   validateAndApplyGuestAction,
 } from './network/protocol';
+import {
+  PeerProfileSummary,
+  playerProfile,
+} from './profile/playerProfile';
+import { achievementsManager } from './stats/achievements';
 import {
   HapticKind,
   dispatchBackNavigation,
@@ -121,9 +137,33 @@ export const App: React.FC = () => {
   const [inspectedEntity, setInspectedEntity] = useState<HoveredEntity | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [productivityOpen, setProductivityOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [bugReportOpen, setBugReportOpen] = useState(false);
   const [constructorOpen, setConstructorOpen] = useState(false);
+  const [localProfile, setLocalProfile] = useState<PeerProfileSummary>(() =>
+    playerProfile.getPeerSummary()
+  );
+  const [peerProfile, setPeerProfile] = useState<PeerProfileSummary | null>(null);
+  const [friendsCount, setFriendsCount] = useState<number>(
+    () => friendsManager.getFriends().length
+  );
+  const [unseenAchievementsCount, setUnseenAchievementsCount] = useState<number>(() =>
+    achievementsManager.getUnseenCount()
+  );
+  const [incomingInvite, setIncomingInvite] = useState<IncomingRoomInvite | null>(null);
+  const [invitingFriendId, setInvitingFriendId] = useState<string | null>(null);
+  const [inviteFeedback, setInviteFeedback] = useState<{
+    friendId: string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const presenceRef = useRef<FriendPresenceManager | null>(null);
+  const pendingInviteFriendRef = useRef<FriendEntry | null>(null);
+  const localKingSavedThisMatchRef = useRef<boolean>(false);
+  const matchPlayedInWinterRef = useRef<boolean>(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingElapsedMs, setRecordingElapsedMs] = useState(0);
   const [recordedClip, setRecordedClip] = useState<RecordedMatchClip | null>(null);
@@ -228,6 +268,41 @@ export const App: React.FC = () => {
     playerStats.initSession();
   }, []);
 
+  // Subscribe to profile, friends, and achievements UI updates + start silent PeerJS presence channel
+  useEffect(() => {
+    const unsubProfile = playerProfile.subscribe(() => {
+      setLocalProfile(playerProfile.getPeerSummary());
+    });
+    const unsubFriends = friendsManager.subscribe((st) => {
+      setFriendsCount(st.friends.length);
+    });
+    const unsubAch = achievementsManager.subscribe(() => {
+      setUnseenAchievementsCount(achievementsManager.getUnseenCount());
+    });
+
+    const presence = createDefaultFriendPresenceManager({
+      getLocalProfile: () => playerProfile.getPeerSummary(),
+      isInMatch: () => Boolean(stateRef.current && !stateRef.current.winner),
+      onRoomInvite: (invite) => {
+        soundEngine.play('uiClick');
+        hapticFeedback('ability');
+        setIncomingInvite(invite);
+      },
+    });
+    presenceRef.current = presence;
+    presence.start();
+
+    return () => {
+      unsubProfile();
+      unsubFriends();
+      unsubAch();
+      presence.dispose();
+      if (presenceRef.current === presence) {
+        presenceRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     stateRef.current = gameState;
   }, [gameState]);
@@ -235,6 +310,8 @@ export const App: React.FC = () => {
   const beginNewMatchTracking = useCallback(() => {
     matchIdRef.current += 1;
     lastGuestActionRef.current = null;
+    localKingSavedThisMatchRef.current = false;
+    matchPlayedInWinterRef.current = winterEnabledRef.current;
   }, []);
 
   const recordCompletedMatchOnce = useCallback((state: GameState, localTeam: Team) => {
@@ -249,6 +326,34 @@ export const App: React.FC = () => {
       bossId: state.boss?.id,
       turns: state.stats.turns,
     });
+
+    // Unlock situational achievements strictly for the local player's outcome/actions!
+    if (matchPlayedInWinterRef.current || winterEnabledRef.current) {
+      achievementsManager.unlock('winter_match');
+    }
+
+    const didLocalWin =
+      state.mode === 'chess_online'
+        ? state.winner === localTeam
+        : state.mode === 'chess_pvp'
+          ? state.winner === 'white' || state.winner === 'black'
+          : state.winner === 'white';
+
+    if (didLocalWin) {
+      if (state.mode === 'boss_raid') {
+        if (state.factions.white === 'tf2') {
+          achievementsManager.unlock('boss_tf2');
+        } else if (state.factions.white === 'madness') {
+          achievementsManager.unlock('boss_madness');
+        }
+      }
+      if (state.boardSize === 12) {
+        achievementsManager.unlock('constructor_12x12_win');
+      }
+      if (localKingSavedThisMatchRef.current) {
+        achievementsManager.unlock('king_clutch_win');
+      }
+    }
   }, []);
 
   const recordActionStats = useCallback(
@@ -267,6 +372,7 @@ export const App: React.FC = () => {
         if (reviveSounds > 0) {
           if (nextState.mode === 'boss_raid' || nextState.mode === 'chess_pvp') {
             playerStats.recordUndyingSave(reviveSounds);
+            localKingSavedThisMatchRef.current = true;
           } else {
             const myTeam: Team = nextState.mode === 'chess_online' ? localTeam : 'white';
             const prevKing = prevState.pieces.find(
@@ -277,6 +383,7 @@ export const App: React.FC = () => {
             );
             if (prevKing && !prevKing.passiveUsed && nextKing?.passiveUsed) {
               playerStats.recordUndyingSave(1);
+              localKingSavedThisMatchRef.current = true;
             }
           }
         }
@@ -291,6 +398,10 @@ export const App: React.FC = () => {
         if (isLocalHumanAction) {
           if (action?.type === 'USE_ABILITY') {
             playerStats.recordAbilityUse(action.abilityId);
+          }
+
+          if (action?.type === 'LURE_CORPSE' && events.some((ev) => ev.type === 'capture')) {
+            achievementsManager.unlock('corpse_finisher');
           }
 
           if (prevState.mode === 'boss_raid') {
@@ -380,6 +491,7 @@ export const App: React.FC = () => {
       setOnlineStatus('idle');
       setOnlineError(null);
       setOnlineDisconnectReason(null);
+      setPeerProfile(null);
       setRematchStatus('idle');
       setConfirmResign(false);
       seqRef.current = 0;
@@ -889,6 +1001,33 @@ export const App: React.FC = () => {
     ]
   );
 
+  const deliverRoomInviteToFriend = useCallback(
+    async (friend: FriendEntry, roomCodeToSend: string) => {
+      const presence = presenceRef.current;
+      if (!presence) return;
+      setInvitingFriendId(friend.id);
+      setInviteFeedback(null);
+      try {
+        const res = await presence.sendRoomInvite(friend.id, roomCodeToSend, {
+          boardSize: customSetupRef.current?.boardSize ?? 8,
+          whiteFaction,
+          blackFaction,
+          modifiers,
+        });
+        setInviteFeedback({
+          friendId: friend.id,
+          ok: res.ok,
+          text: res.ok
+            ? `Приглашение отправлено (${roomCodeToSend})!`
+            : res.error ?? 'Друг недоступен.',
+        });
+      } finally {
+        setInvitingFriendId(null);
+      }
+    },
+    [blackFaction, modifiers, whiteFaction]
+  );
+
   const handleCreateOnlineRoom = useCallback(() => {
     soundEngine.play('uiClick');
     destroyOnlineSession(false);
@@ -897,8 +1036,18 @@ export const App: React.FC = () => {
     setOnlineDisconnectReason(null);
 
     const session = createHostSession({
+      localProfile: playerProfile.getPeerSummary(),
+      onPeerProfile: (profile) => {
+        setPeerProfile(profile);
+        friendsManager.updateFriendProfile(profile, true);
+      },
       onRoomReady: (code) => {
         setOnlineRoomCode(code);
+        const queuedFriend = pendingInviteFriendRef.current;
+        if (queuedFriend) {
+          pendingInviteFriendRef.current = null;
+          void deliverRoomInviteToFriend(queuedFriend, code);
+        }
       },
       onStatusChange: (status) => {
         setOnlineStatus(status);
@@ -909,6 +1058,7 @@ export const App: React.FC = () => {
         setOnlineError(null);
         setOnlineDisconnectReason(null);
         setLobbyOpen(false);
+        setFriendsOpen(false);
         setStatsOpen(false);
         setMatchConfig({ kind: 'online' });
         setRematchStatus('idle');
@@ -929,6 +1079,7 @@ export const App: React.FC = () => {
         setOnlineDisconnectReason(reason);
       },
       onError: (message) => {
+        pendingInviteFriendRef.current = null;
         setOnlineError(message);
       },
     });
@@ -939,12 +1090,29 @@ export const App: React.FC = () => {
     blackFaction,
     clearPendingLock,
     clearTransientVisuals,
+    deliverRoomInviteToFriend,
     destroyOnlineSession,
     handleHostIncomingMessage,
     hostCommitAndBroadcast,
     modifiers,
     whiteFaction,
   ]);
+
+  const handleInviteFriend = useCallback(
+    (friend: FriendEntry) => {
+      if (onlineRole === 'host' && onlineStatus === 'waiting_guest' && onlineRoomCode) {
+        void deliverRoomInviteToFriend(friend, onlineRoomCode);
+        return;
+      }
+      pendingInviteFriendRef.current = friend;
+      setFriendsOpen(false);
+      setLobbyInitialTab('create');
+      setLobbyInitialCode('');
+      setLobbyOpen(true);
+      handleCreateOnlineRoom();
+    },
+    [deliverRoomInviteToFriend, handleCreateOnlineRoom, onlineRole, onlineRoomCode, onlineStatus]
+  );
 
   const handleJoinOnlineRoom = useCallback(
     (code: string) => {
@@ -956,6 +1124,11 @@ export const App: React.FC = () => {
       setOnlineDisconnectReason(null);
 
       const session = joinGuestSession(code, {
+        localProfile: playerProfile.getPeerSummary(),
+        onPeerProfile: (profile) => {
+          setPeerProfile(profile);
+          friendsManager.updateFriendProfile(profile, true);
+        },
         onStatusChange: (status) => {
           setOnlineStatus(status);
         },
@@ -978,6 +1151,37 @@ export const App: React.FC = () => {
     },
     [clearPendingLock, destroyOnlineSession, handleGuestIncomingMessage]
   );
+
+  const handleAcceptRoomInvite = useCallback(
+    (invite: IncomingRoomInvite) => {
+      setIncomingInvite(null);
+      setFriendsOpen(false);
+      setProfileOpen(false);
+      setStatsOpen(false);
+      setProductivityOpen(false);
+      clearTransientVisuals();
+      setGameState(null);
+      setMatchConfig(null);
+      setLobbyInitialTab('join');
+      setLobbyInitialCode(invite.roomCode);
+      setLobbyOpen(true);
+      handleJoinOnlineRoom(invite.roomCode);
+    },
+    [clearTransientVisuals, handleJoinOnlineRoom]
+  );
+
+  const handleDeclineRoomInvite = useCallback(() => {
+    setIncomingInvite(null);
+  }, []);
+
+  const handleAddPeerAsFriend = useCallback(() => {
+    if (!peerProfile) return;
+    friendsManager.addFriend(peerProfile.profileId, {
+      selfProfileId: localProfile.profileId,
+      profileHint: peerProfile,
+      seenNow: true,
+    });
+  }, [localProfile.profileId, peerProfile]);
 
   const handleCancelLobbyPending = useCallback(() => {
     soundEngine.play('uiClick');
@@ -1565,16 +1769,25 @@ export const App: React.FC = () => {
     dispatchAction({ type: 'MOVE_PIECE', pieceId, to, promotionUnitId: unitId });
   };
 
-  // Main Menu Screen (+ optional Online P2P Lobby, Stats & Constructor Modals)
+  // Main Menu Screen (+ optional Online P2P Lobby, Profile, Friends, Productivity, Stats & Constructor Modals)
   if (!gameState) {
     return (
       <>
         <WinterEffectsLayer enabled={winterEnabled} />
+        <AchievementToast />
+        <RoomInviteBanner
+          invite={incomingInvite}
+          onAccept={handleAcceptRoomInvite}
+          onDecline={handleDeclineRoomInvite}
+        />
         <MainMenu
           whiteFaction={whiteFaction}
           blackFaction={blackFaction}
           bossFaction={bossFaction}
           modifiers={modifiers}
+          playerProfile={localProfile}
+          friendsCount={friendsCount}
+          unseenAchievementsCount={unseenAchievementsCount}
           onChangeWhiteFaction={setWhiteFaction}
           onChangeBlackFaction={setBlackFaction}
           onChangeBossFaction={setBossFaction}
@@ -1583,6 +1796,18 @@ export const App: React.FC = () => {
           onOpenOnlineLobby={() => handleOpenOnlineLobby(false)}
           onOpenConstructor={() => setConstructorOpen(true)}
           onStartBoss={startBossMatch}
+          onOpenProfile={() => {
+            soundEngine.play('uiClick');
+            setProfileOpen(true);
+          }}
+          onOpenFriends={() => {
+            soundEngine.play('uiClick');
+            setFriendsOpen(true);
+          }}
+          onOpenProductivity={() => {
+            soundEngine.play('uiClick');
+            setProductivityOpen(true);
+          }}
           onOpenStats={handleOpenStats}
           onOpenHowToPlay={() => setHowToPlayOpen(true)}
           onOpenBugReport={() => setBugReportOpen(true)}
@@ -1594,15 +1819,34 @@ export const App: React.FC = () => {
             status={onlineStatus}
             roomCode={onlineRoomCode}
             errorMessage={onlineError}
+            localProfile={localProfile}
+            invitingFriendId={invitingFriendId}
+            inviteFeedback={inviteFeedback}
             modifiers={modifiers}
             onChangeModifiers={handleChangeModifiers}
+            onInviteFriend={handleInviteFriend}
             onCreateRoom={handleCreateOnlineRoom}
             onJoinRoom={handleJoinOnlineRoom}
             onCancelPending={handleCancelLobbyPending}
             onClose={handleCloseLobby}
           />
         )}
-        <StatsModal open={statsOpen} onClose={handleCloseStats} />
+        <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+        <FriendsModal
+          open={friendsOpen}
+          presence={presenceRef.current}
+          invitingFriendId={invitingFriendId}
+          inviteFeedback={inviteFeedback}
+          onInviteFriend={handleInviteFriend}
+          onCreateRoom={() => handleOpenOnlineLobby(false)}
+          onClose={() => setFriendsOpen(false)}
+        />
+        <ProductivityModal open={productivityOpen} onClose={() => setProductivityOpen(false)} />
+        <StatsModal
+          open={statsOpen}
+          onOpenProfile={() => setProfileOpen(true)}
+          onClose={handleCloseStats}
+        />
         <HowToPlayModal open={howToPlayOpen} onClose={() => setHowToPlayOpen(false)} />
         <BugReportModal
           open={bugReportOpen}
@@ -1629,6 +1873,8 @@ export const App: React.FC = () => {
           status: onlineStatus === 'idle' ? 'disconnected' : onlineStatus,
           isMyTurn: isMyOnlineTurn,
           isActionPending,
+          localProfile,
+          peerProfile,
         }
       : null;
 
@@ -1638,6 +1884,11 @@ export const App: React.FC = () => {
         peerConnected: onlineStatus === 'connected',
         rematchStatus,
         peerOfferSwapColors,
+        localProfile,
+        peerProfile,
+        isPeerFriend: peerProfile ? friendsManager.isFriend(peerProfile.profileId) : false,
+        isPeerBlocked: peerProfile ? friendsManager.isBlocked(peerProfile.profileId) : false,
+        onAddPeerAsFriend: handleAddPeerAsFriend,
         onOfferRematch: handleOfferRematch,
         onAcceptRematch: handleAcceptRematch,
         onDeclineRematch: handleDeclineRematch,
@@ -1647,6 +1898,12 @@ export const App: React.FC = () => {
   return (
     <>
       <WinterEffectsLayer enabled={winterEnabled} />
+      <AchievementToast />
+      <RoomInviteBanner
+        invite={incomingInvite}
+        onAccept={handleAcceptRoomInvite}
+        onDecline={handleDeclineRoomInvite}
+      />
       <div className="safe-app-shell relative z-10 mx-auto flex w-full max-w-[1220px] flex-col">
         {/* Top Arcade Header (single non-overflowing row on 360px including Boss Raid status pill + 5 right icons!) */}
         <header className="mb-2 flex items-center justify-between gap-1 rounded-2xl border border-bb-border bg-bb-card px-2 py-1.5 shadow-lg sm:mb-3 sm:gap-2 sm:px-4 sm:py-2.5">

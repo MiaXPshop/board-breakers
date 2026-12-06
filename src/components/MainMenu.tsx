@@ -9,10 +9,12 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  Briefcase,
   Bug,
   Cpu,
   Flame,
   Grid3X3,
+  Pencil,
   ShieldAlert,
   Skull,
   Sparkles,
@@ -20,8 +22,10 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
+import { PeerProfileSummary } from '../profile/playerProfile';
 import { AudioControl } from './AudioControl';
 import { InfoTooltip } from './InfoTooltip';
+import { PlayerAvatar } from './PlayerAvatar';
 import { ThemeControl } from './ThemeControl';
 import { WinterToggleButton } from './WinterToggleButton';
 import { HolidayGarland } from './svg/WinterOverlays';
@@ -34,6 +38,9 @@ interface MainMenuProps {
   blackFaction: FactionId;
   bossFaction: FactionId;
   modifiers: MatchModifiers;
+  playerProfile: PeerProfileSummary;
+  friendsCount: number;
+  unseenAchievementsCount: number;
   onChangeWhiteFaction: (faction: FactionId) => void;
   onChangeBlackFaction: (faction: FactionId) => void;
   onChangeBossFaction: (faction: FactionId) => void;
@@ -42,6 +49,9 @@ interface MainMenuProps {
   onOpenOnlineLobby: () => void;
   onOpenConstructor: () => void;
   onStartBoss: (bossId: BossId) => void;
+  onOpenProfile: () => void;
+  onOpenFriends: () => void;
+  onOpenProductivity: () => void;
   onOpenStats: () => void;
   onOpenHowToPlay: () => void;
   onOpenBugReport: () => void;
@@ -54,6 +64,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   blackFaction,
   bossFaction,
   modifiers,
+  playerProfile,
+  friendsCount,
+  unseenAchievementsCount,
   onChangeWhiteFaction,
   onChangeBlackFaction,
   onChangeBossFaction,
@@ -62,6 +75,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenOnlineLobby,
   onOpenConstructor,
   onStartBoss,
+  onOpenProfile,
+  onOpenFriends,
+  onOpenProductivity,
   onOpenStats,
   onOpenHowToPlay,
   onOpenBugReport,
@@ -99,11 +115,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               hapticFeedback('tap');
               onOpenStats();
             }}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-bb-border bg-bb-card px-2 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent sm:min-h-[38px] sm:gap-1.5 sm:px-3 cursor-pointer"
+            className="relative inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-bb-border bg-bb-card px-2 py-1.5 text-xs font-bold text-bb-text transition hover:border-bb-accent sm:min-h-[38px] sm:gap-1.5 sm:px-3 cursor-pointer"
           >
             <BarChart3 className="h-4 w-4 shrink-0 text-bb-accent" />
             <span className="hidden min-[400px]:inline">Статистика</span>
             <span className="min-[400px]:hidden">Стат.</span>
+            {unseenAchievementsCount > 0 && (
+              <span
+                data-testid="menu-achievements-badge"
+                className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[9.5px] font-black text-slate-950"
+              >
+                {unseenAchievementsCount}
+              </span>
+            )}
           </button>
 
           <AudioControl />
@@ -145,6 +169,65 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <Bug className="h-3.5 w-3.5 text-rose-400" />
             <span>Сообщить о баге</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="open-productivity-btn"
+            onClick={() => {
+              hapticFeedback('tap');
+              onOpenProductivity();
+            }}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-bb-border bg-bb-card px-3.5 py-1.5 text-xs font-semibold text-bb-muted transition hover:border-bb-text/50 hover:text-bb-text active:scale-[0.98] cursor-pointer"
+          >
+            <Briefcase className="h-3.5 w-3.5" />
+            <span>Продуктивность</span>
+          </button>
+        </div>
+
+        {/* Compact Player Profile & Friends Bar (zero overflow on 360px) */}
+        <div className="mx-auto mt-3.5 flex max-w-xl flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            data-testid="open-profile-btn"
+            onClick={() => {
+              hapticFeedback('tap');
+              onOpenProfile();
+            }}
+            className="inline-flex min-h-[44px] max-w-full items-center gap-2.5 rounded-2xl border border-bb-border bg-bb-card px-3 py-1.5 text-left transition hover:border-bb-accent cursor-pointer"
+          >
+            <PlayerAvatar
+              avatar={playerProfile.avatar}
+              frameId={playerProfile.frameId}
+              nickname={playerProfile.nickname}
+              size="sm"
+              testId="menu-profile-avatar"
+            />
+            <div className="min-w-0">
+              <div
+                data-testid="menu-profile-nickname"
+                className="max-w-[130px] truncate text-xs font-black text-bb-text sm:max-w-[180px]"
+              >
+                {playerProfile.nickname}
+              </div>
+              <div className="font-mono text-[10px] font-bold text-bb-muted">
+                {playerProfile.profileId}
+              </div>
+            </div>
+            <Pencil className="h-3.5 w-3.5 shrink-0 text-bb-muted" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="open-friends-btn"
+            onClick={() => {
+              hapticFeedback('tap');
+              onOpenFriends();
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-emerald-500/40 bg-bb-card px-3.5 py-1.5 text-xs font-black text-emerald-300 transition hover:border-emerald-400 hover:bg-bb-elevated cursor-pointer"
+          >
+            <Users className="h-4 w-4 shrink-0" />
+            <span>Друзья ({friendsCount})</span>
           </button>
         </div>
       </section>
