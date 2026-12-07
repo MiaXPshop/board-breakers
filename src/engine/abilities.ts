@@ -25,14 +25,23 @@ import {
   damageBoss,
   damageBossAlly,
   damageMinion,
+  destroyObstacleWithShrapnel,
   eliminateChessPiece,
   isImmuneToKnockback,
   tryBlockControlWithKrypton,
 } from './combat';
 import {
+  avengersAbilityExecutor,
+  avengersAbilityTargetProvider,
+} from './factions/avengersLogic';
+import {
   blackOrderAbilityExecutor,
   blackOrderAbilityTargetProvider,
 } from './factions/blackOrderLogic';
+import {
+  cybertronAbilityExecutor,
+  cybertronAbilityTargetProvider,
+} from './factions/cybertronLogic';
 import {
   madnessAbilityExecutor,
   madnessAbilityTargetProvider,
@@ -59,12 +68,16 @@ const factionTargetProviders = [
   madnessAbilityTargetProvider,
   starWarsAbilityTargetProvider,
   blackOrderAbilityTargetProvider,
+  avengersAbilityTargetProvider,
+  cybertronAbilityTargetProvider,
 ];
 const factionExecutors = [
   tf2AbilityExecutor,
   madnessAbilityExecutor,
   starWarsAbilityExecutor,
   blackOrderAbilityExecutor,
+  avengersAbilityExecutor,
+  cybertronAbilityExecutor,
 ];
 
 /**
@@ -104,13 +117,23 @@ export function getAbilityAvailability(
                 ? `Перезарядка Соресу: ещё ${piece.soresuCd} ход(а)`
                 : resolvedDef.id === 'bo_immortal_glaive' && piece.glaiveReviveUsed
                   ? 'Спасение глефой уже потрачено в этом бою'
-                  : piece.passiveUsed &&
-                      (resolvedDef.id === 'undying' ||
-                        resolvedDef.id === 'mc_salvation' ||
-                        resolvedDef.id === 'sw_force_wisdom' ||
-                        resolvedDef.id === 'bo_tk_barrier')
-                    ? 'Пассивка уже использована в этом бою'
-                    : 'Пассивная способность — срабатывает автоматически';
+                  : resolvedDef.id === 'av_spider_sense' && (piece.spiderSenseCd ?? 0) > 0
+                    ? `Перезарядка Паучьего чутья: ещё ${piece.spiderSenseCd} ход(а)`
+                    : resolvedDef.id === 'av_cloak_levitation' && (piece.mysticShieldCd ?? 0) > 0
+                      ? `Перезарядка щита: ещё ${piece.mysticShieldCd} ход(а)`
+                      : resolvedDef.id === 'cyb_drone_formation' && (piece.vehiconShieldCd ?? 0) > 0
+                        ? `Перезарядка строя: ещё ${piece.vehiconShieldCd} ход(а)`
+                        : resolvedDef.id === 'cyb_nimble_scout' && (piece.beeDodgeCd ?? 0) > 0
+                          ? `Перезарядка уклонения: ещё ${piece.beeDodgeCd} ход(а)`
+                          : piece.passiveUsed &&
+                              (resolvedDef.id === 'undying' ||
+                                resolvedDef.id === 'mc_salvation' ||
+                                resolvedDef.id === 'sw_force_wisdom' ||
+                                resolvedDef.id === 'bo_tk_barrier' ||
+                                resolvedDef.id === 'av_nano_armor' ||
+                                resolvedDef.id === 'cyb_acoustic_barrier')
+                            ? 'Пассивка уже использована в этом бою'
+                            : 'Пассивная способность — срабатывает автоматически';
     return {
       abilityId: resolvedDef.id,
       canUse: false,
@@ -124,6 +147,15 @@ export function getAbilityAvailability(
 
   if (state.winner) {
     return { abilityId: resolvedDef.id, canUse: false, reason: 'Бой уже завершён', targets: [], isSelfCast };
+  }
+  if (piece.isPlayerAlly) {
+    return {
+      abilityId: resolvedDef.id,
+      canUse: false,
+      reason: 'Автономный союзник действует самостоятельно в конце хода',
+      targets: [],
+      isSelfCast,
+    };
   }
   if (piece.team !== state.activeTeam) {
     return { abilityId: resolvedDef.id, canUse: false, reason: 'Сейчас ход другой стороны', targets: [], isSelfCast };
@@ -592,8 +624,7 @@ export function executeAbilityOnState(
 
       const obs = getObstacleAt(state, p);
       if (obs) {
-        state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
-        events.push({ type: 'vfx_burst', kind: 'hit', pos: p });
+        destroyObstacleWithShrapnel(state, obs, 'Взрыв ТНТ Стива', events);
       }
 
       if (isBossMode) {
@@ -1001,16 +1032,7 @@ export function executeAbilityOnState(
 
       const obs = getObstacleAt(state, targetPos);
       if (obs) {
-        state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
-        events.push(
-          { type: 'vfx_burst', kind: 'obsidian', pos: { ...targetPos } },
-          { type: 'floating_text', pos: { ...targetPos }, text: 'РАЗБИТО!', color: 'amber' }
-        );
-        addLog(
-          state,
-          `Star Platinum Джотаро разбил препятствие на ${formatCoord(targetPos, boardSize)} серией «Ора-Ора»!`,
-          'ability'
-        );
+        destroyObstacleWithShrapnel(state, obs, 'Серия «Ора-Ора» Джотаро', events);
         return { ok: true, consumedTurnAction: true };
       }
 

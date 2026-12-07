@@ -260,7 +260,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 />
               </div>
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
-                <span>Доступно в Волне 2: {totalAchievements} из {PLATINUM_ACHIEVEMENTS_TARGET}</span>
+                <span>Доступно в Волне 3: {totalAchievements} из {PLATINUM_ACHIEVEMENTS_TARGET}</span>
                 <span>50/50 откроет Титана в Волне 4</span>
               </div>
             </div>

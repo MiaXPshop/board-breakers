@@ -560,6 +560,47 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
+          {/* Megatron Cyber-Shield + Autonomous NPC Optimus Prime Status */}
+          {state.boss.id === 'megatron' && (
+            <div className="mt-2.5 space-y-1.5">
+              {(state.boss.cyberShieldTurns ?? 0) > 0 && (
+                <div
+                  data-testid="sidebar-megatron-shield"
+                  className="flex items-center justify-between rounded-lg border border-fuchsia-400/55 bg-purple-950/50 px-2.5 py-1.5 text-[11px] font-bold text-fuchsia-200"
+                >
+                  <span>🛡️ Кибер-щит (-45% непробивного)</span>
+                  <span className="font-mono text-white">{state.boss.cyberShieldTurns}х</span>
+                </div>
+              )}
+              {(() => {
+                const optimus = state.pieces.find((p) => p.isPlayerAlly);
+                return optimus ? (
+                  <div
+                    data-testid="sidebar-npc-optimus"
+                    className="rounded-xl border border-sky-400/50 bg-sky-950/35 px-2.5 py-2 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between font-black text-amber-200">
+                      <span>🤖 Оптимус Прайм (СОЮЗНИК)</span>
+                      <span className="font-mono text-emerald-300">
+                        {optimus.hp}/{optimus.maxHp} HP
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-[10px] text-sky-200">
+                      <span>Авто-ИИ в конце хода (0 ОД)</span>
+                      <span className="font-bold text-amber-300">
+                        ⚡ Матрица: {optimus.matrixCharge ?? 0}/3
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-slate-700 bg-slate-900/60 px-2.5 py-1 text-[10.5px] text-slate-400">
+                    Оптимус Прайм (NPC) пал в бою
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
           {/* Next Boss Action Preview */}
           <div className="mt-2.5 rounded-xl border border-rose-500/35 bg-slate-950/75 px-3 py-2">
             <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-rose-400">

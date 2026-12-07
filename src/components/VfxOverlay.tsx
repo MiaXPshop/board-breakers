@@ -494,6 +494,41 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
             );
           }
 
+          case 'matrix_beam':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#f59e0b" strokeWidth="42" strokeOpacity="0.45" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#38bdf8" strokeWidth="22" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ffffff" strokeWidth="8" strokeLinecap="round" />
+              </g>
+            );
+
+          case 'unibeam':
+          case 'mjolnir_throw':
+          case 'orbital_beam':
+          case 'sonic_wave':
+          case 'fusion_cannon': {
+            const outer =
+              beam.kind === 'unibeam'
+                ? '#38bdf8'
+                : beam.kind === 'mjolnir_throw'
+                  ? '#60a5fa'
+                  : beam.kind === 'orbital_beam'
+                    ? '#a855f7'
+                    : beam.kind === 'sonic_wave'
+                      ? '#0ea5e9'
+                      : '#d946ef';
+            const inner =
+              beam.kind === 'fusion_cannon' ? '#f43f5e' : '#e0f2fe';
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={outer} strokeWidth="26" strokeOpacity="0.48" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={inner} strokeWidth="9" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="28" fill={outer} fillOpacity="0.45" />
+              </g>
+            );
+          }
+
           case 'glaive_slash':
             return (
               <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
@@ -975,6 +1010,32 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
                 </g>
               </g>
             );
+
+          case 'matrix_burst':
+          case 'gamma_smash':
+          case 'boulder_break':
+          case 'emp_pulse':
+          case 'cyber_shield':
+          case 'sonic_pulse': {
+            const ringColor =
+              burst.kind === 'matrix_burst'
+                ? '#facc15'
+                : burst.kind === 'gamma_smash'
+                  ? '#4ade80'
+                  : burst.kind === 'boulder_break'
+                    ? '#d97706'
+                    : burst.kind === 'emp_pulse' || burst.kind === 'cyber_shield'
+                      ? '#c084fc'
+                      : '#38bdf8';
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="52" fill={ringColor} fillOpacity="0.26" stroke={ringColor} strokeWidth="6" />
+                  <circle r="28" fill="none" stroke="#ffffff" strokeWidth="3" strokeDasharray="10 6" />
+                </g>
+              </g>
+            );
+          }
 
           default: {
             const palette: Record<

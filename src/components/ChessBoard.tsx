@@ -36,7 +36,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { BossSprite, GasterBlasterIcon, RealityDebrisIcon } from './svg/BossIcons';
+import { BossSprite, BoulderIcon, GasterBlasterIcon, RealityDebrisIcon } from './svg/BossIcons';
 import {
   BloodDropIcon,
   CharacterIcon,
@@ -321,6 +321,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   else if (lavaZone) onHoverEntity({ kind: 'lava', turnsRemaining: lavaZone.turnsRemaining });
                   else if (electrifiedZone)
                     onHoverEntity({ kind: 'electrified', turnsRemaining: electrifiedZone.turnsRemaining });
+                  else if (empZone)
+                    onHoverEntity({ kind: 'emp', turnsRemaining: empZone.turnsRemaining });
                   else onHoverEntity(null);
                 };
 
@@ -330,6 +332,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const hasScorchedLava = Boolean(lavaZone);
                 const electrifiedZone = zones.find((z) => z.kind === 'electrified_tile');
                 const hasElectrified = Boolean(electrifiedZone);
+                const empZone = zones.find((z) => z.kind === 'emp_zone');
+                const hasEmpZone = Boolean(empZone);
                 const bloodZones = zones.filter((z) => z.kind === 'blood');
                 const bloodZone =
                   bloodZones.length > 0
@@ -491,6 +495,20 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         </span>
                       </div>
                     )}
+                    {hasEmpZone && empZone && (
+                      <div
+                        data-testid={`emp-cell-${row}-${col}`}
+                        title={`ЭМИ-зона Мегатрона (${empZone.turnsRemaining}х): +1 к КД активных способностей при заходе`}
+                        className="pointer-events-none absolute inset-0.5 z-[6] flex flex-col items-center justify-center rounded-md border border-fuchsia-400/85 bg-gradient-to-br from-purple-700/60 via-fuchsia-800/60 to-slate-950/75 shadow-[inset_0_0_12px_rgba(217,70,239,0.75)]"
+                      >
+                        <span className="text-[11px] leading-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                          ⚡
+                        </span>
+                        <span className="mt-0.5 rounded bg-slate-950/85 px-1 text-[7.5px] font-black text-fuchsia-200">
+                          ЭМИ
+                        </span>
+                      </div>
+                    )}
 
                     {/* Fog of War dark shroud (transforms into Winter Blizzard when Winter Mode is active) */}
                     {state.fogTurns > 0 && !isCellVisibleInFog(pos) && (
@@ -545,6 +563,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           </div>
                         ) : obstacle.kind === 'reality_debris' ? (
                           <RealityDebrisIcon />
+                        ) : obstacle.kind === 'boulder' ? (
+                          <BoulderIcon />
                         ) : (
                           <ObsidianBlockIcon />
                         )}
@@ -594,6 +614,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950 shadow-[0_0_12px_#facc15] ring-1 ring-white/80"
                 >
                   🫰 ЩЕЛЧОК {state.boss.snapDamageTaken ?? 0}/{state.boss.snapDamageRequired ?? 45} ({state.boss.snapTurnsLeft}х)
+                </div>
+              )}
+              {state.boss.id === 'megatron' && (state.boss.cyberShieldTurns ?? 0) > 0 && (
+                <div
+                  data-testid="board-megatron-shield-badge"
+                  className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-purple-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow-[0_0_12px_#a855f7] ring-1 ring-fuchsia-300/85"
+                >
+                  🛡️ КИБЕР-ЩИТ ({state.boss.cyberShieldTurns}х)
                 </div>
               )}
               {state.boss.stunnedTurns && state.boss.stunnedTurns > 0 && (
@@ -795,6 +823,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       >
                         БОСС
                       </div>
+                    )}
+
+                    {/* Autonomous Player NPC Ally badge (Optimus Prime in Megatron Raid) */}
+                    {isBossMode && piece.isPlayerAlly && (
+                      <>
+                        <div
+                          data-testid={`player-ally-badge-${piece.id}`}
+                          className="absolute -top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-gradient-to-r from-sky-600 to-blue-700 px-1 py-0 text-[7px] font-black uppercase tracking-wider text-amber-200 ring-1 ring-amber-300/85 shadow-[0_0_8px_rgba(56,189,248,0.6)]"
+                        >
+                          СОЮЗНИК
+                        </div>
+                        <div
+                          data-testid={`player-ally-matrix-${piece.id}`}
+                          className="absolute -right-1 top-1/2 -translate-y-1/2 rounded bg-slate-950/95 px-1 py-0 text-[7.5px] font-black text-amber-300 ring-1 ring-sky-400/70"
+                        >
+                          ⚡{piece.matrixCharge ?? 0}/3
+                        </div>
+                      </>
                     )}
 
                     {/* CHECK badge */}

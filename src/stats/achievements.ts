@@ -59,7 +59,11 @@ export type AchievementId =
   // Wave 2 v1.5.0 Space (3) -> Total 44 / 50
   | 'faction_star_wars'
   | 'faction_black_order'
-  | 'cosmic_conqueror';
+  | 'cosmic_conqueror'
+  // Wave 3 v1.5.0 Avengers, Cybertron & Titans (3) -> Total 47 / 50
+  | 'faction_avengers'
+  | 'faction_cybertron'
+  | 'back_to_back';
 
 export type AchievementCategory = 'progress' | 'mastery' | 'hardcore' | 'special';
 
@@ -283,6 +287,28 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     icon: '☄️',
   },
   {
+    id: 'faction_avengers',
+    title: 'Мстители, общий сбор!',
+    description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Мстители».',
+    category: 'mastery',
+    icon: '🛡️',
+  },
+  {
+    id: 'faction_cybertron',
+    title: 'Больше, чем кажется',
+    description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Кибертрон».',
+    category: 'mastery',
+    icon: '🤖',
+  },
+  {
+    id: 'back_to_back',
+    title: 'Спина к спине',
+    description: 'Победите Мегатрона, сохранив союзного NPC Оптимуса Прайма живым до конца боя.',
+    category: 'hardcore',
+    icon: '⚡',
+    rewardFrameId: 'cybertron_matrix',
+  },
+  {
     id: 'corpse_finisher',
     title: 'Дирижёр трупов',
     description: 'Уничтожьте вражескую фигуру натравленным Нейтральным Трупом.',
@@ -292,7 +318,8 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
   {
     id: 'king_clutch_win',
     title: 'Второе дыхание',
-    description: 'Выживите благодаря пассивке Короля (Майерс / Джебус / Йода / Эбони Мо) и выиграйте этот же матч.',
+    description:
+      'Выживите благодаря пассивке Короля (Майерс / Джебус / Йода / Эбони Мо / Железный человек / Саундвейв) и выиграйте этот же матч.',
     category: 'mastery',
     icon: '🛡️',
   },
@@ -543,12 +570,23 @@ export function evaluateMatchEndAchievements(ctx: MatchEndAchievementContext): A
       push('faction_star_wars');
     } else if (state.factions.white === 'black_order') {
       push('faction_black_order');
+    } else if (state.factions.white === 'avengers') {
+      push('faction_avengers');
+    } else if (state.factions.white === 'cybertron') {
+      push('faction_cybertron');
+    }
+
+    if (
+      state.boss?.id === 'megatron' &&
+      state.pieces.some((p) => Boolean(p.isPlayerAlly) && p.hp > 0)
+    ) {
+      push('back_to_back');
     }
 
     const isNightmare = (state.bossDifficulty ?? state.boss?.difficulty) === 'nightmare';
     if (isNightmare) {
       push('nightmare_first');
-      const survivingHeroes = state.pieces.filter((p) => !p.isBossAlly).length;
+      const survivingHeroes = state.pieces.filter((p) => !p.isBossAlly && !p.isPlayerAlly).length;
       if (state.fallenPieces.length === 0 && survivingHeroes >= 7) {
         push('perfect_raid');
       }
@@ -573,6 +611,10 @@ export function evaluateMatchEndAchievements(ctx: MatchEndAchievementContext): A
     push('faction_star_wars');
   } else if (winnerFaction === 'black_order') {
     push('faction_black_order');
+  } else if (winnerFaction === 'avengers') {
+    push('faction_avengers');
+  } else if (winnerFaction === 'cybertron') {
+    push('faction_cybertron');
   }
 
   if (ctx.isCustomSetup && ctx.initialAllyDistinctFactions >= 4) {

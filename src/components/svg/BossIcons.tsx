@@ -37,6 +37,12 @@ export const BossSprite: React.FC<BossSpriteProps> = ({
   if (bossId === 'thanos') {
     return <ThanosSvg phase={phase} className={className} />;
   }
+  if (bossId === 'megatron') {
+    return <MegatronSvg phase={phase} className={className} />;
+  }
+  if (bossId === 'king_kong') {
+    return <KingKongSvg phase={phase} className={className} />;
+  }
   return <SansSvg className={className} />;
 };
 
@@ -463,6 +469,136 @@ export const RealityDebrisIcon: React.FC<{ className?: string }> = ({ className 
       />
       <polyline points="28,10 30,32 54,46" stroke="#fecdd3" strokeWidth="1.6" strokeOpacity="0.7" />
       <polyline points="10,28 30,32 16,52" stroke="#e879f9" strokeWidth="1.6" strokeOpacity="0.65" />
+    </svg>
+  );
+};
+
+/** Boss #6 — Megatron (Cybertron, 2x2) with Fusion Cannon & Decepticon crest */
+const MegatronSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, className }) => {
+  const armorId = useSvgUid('megatron-armor');
+  const cannonId = useSvgUid('megatron-cannon');
+  const auraId = useSvgUid('megatron-aura');
+
+  return (
+    <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="48%" r="52%">
+          <stop offset="0%" stopColor={phase === 2 ? '#e879f9' : '#a855f7'} stopOpacity="0.52" />
+          <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={armorId} x1="20" y1="14" x2="108" y2="114" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#f1f5f9" />
+          <stop offset="50%" stopColor="#94a3b8" />
+          <stop offset="100%" stopColor="#334155" />
+        </linearGradient>
+        <linearGradient id={cannonId} x1="86" y1="42" x2="120" y2="96" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#475569" />
+          <stop offset="55%" stopColor="#1e293b" />
+          <stop offset="100%" stopColor="#0f172a" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="64" cy="64" r="60" fill={`url(#${auraId})`} />
+      {/* Massive Decepticon pauldrons */}
+      <path d="M16 112 L24 68 L44 60 H84 L104 68 L112 112 Z" fill={`url(#${armorId})`} stroke="#1e293b" strokeWidth="3" />
+      {/* Decepticon chest core */}
+      <polygon points="52,72 76,72 70,96 64,102 58,96" fill="#581c87" stroke="#c084fc" strokeWidth="2.4" />
+      <circle cx="64" cy="84" r="6" fill={phase === 2 ? '#f43f5e' : '#e879f9'} />
+
+      {/* Bucket Helmet & metallic face */}
+      <path d="M36 48 C36 22, 46 14, 64 14 C82 14, 92 22, 92 48 L88 66 H40 Z" fill={`url(#${armorId})`} stroke="#1e293b" strokeWidth="3" />
+      <polygon points="44,32 84,32 80,64 64,70 48,64" fill="#cbd5e1" stroke="#475569" strokeWidth="2" />
+      <path d="M46 34 L61 40 M82 34 L67 40" stroke="#1e293b" strokeWidth="3.5" strokeLinecap="round" />
+      <polygon points="48,41 59,43 57,47 48,46" fill={phase === 2 ? '#fb7185' : '#ef4444'} />
+      <polygon points="80,41 69,43 71,47 80,46" fill={phase === 2 ? '#fb7185' : '#ef4444'} />
+      <path d="M54 57 H74" stroke="#334155" strokeWidth="2.8" strokeLinecap="round" />
+
+      {/* Right-arm Fusion Cannon */}
+      <rect x="92" y="42" width="24" height="54" rx="6" fill={`url(#${cannonId})`} stroke="#a855f7" strokeWidth="2.5" />
+      <ellipse cx="104" cy="46" rx="7" ry="4" fill={phase === 2 ? '#f43f5e' : '#c084fc'} />
+      <rect x="97" y="56" width="14" height="6" rx="2" fill="#e879f9" fillOpacity="0.8" />
+    </svg>
+  );
+};
+
+/** Boss #7 — King Kong (MonsterVerse, 2x2) with roaring ape silhouette & Phase 2 Battle Axe */
+const KingKongSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, className }) => {
+  const furId = useSvgUid('kong-fur');
+  const faceId = useSvgUid('kong-face');
+  const axeId = useSvgUid('kong-axe');
+
+  return (
+    <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id={furId} x1="20" y1="16" x2="108" y2="118" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#78350f" />
+          <stop offset="55%" stopColor="#451a03" />
+          <stop offset="100%" stopColor="#1c1917" />
+        </linearGradient>
+        <linearGradient id={faceId} x1="36" y1="28" x2="92" y2="86" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#57534e" />
+          <stop offset="100%" stopColor="#292524" />
+        </linearGradient>
+        <linearGradient id={axeId} x1="88" y1="18" x2="122" y2="70" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38bdf8" />
+          <stop offset="100%" stopColor="#1d4ed8" />
+        </linearGradient>
+      </defs>
+
+      {/* Broad Alpha Titan shoulders */}
+      <path d="M12 114 C12 72, 26 56, 64 56 C102 56, 116 72, 116 114 Z" fill={`url(#${furId})`} stroke="#0c0a09" strokeWidth="3" />
+      {/* Battle scars on chest */}
+      <path d="M44 82 L60 96 M50 78 L66 92" stroke="#f59e0b" strokeWidth="2.5" strokeLinecap="round" opacity="0.7" />
+
+      {/* Head silhouette */}
+      <path d="M32 54 C30 28, 44 16, 64 16 C84 16, 98 28, 96 54 L90 78 C82 88, 46 88, 38 78 Z" fill={`url(#${furId})`} stroke="#0c0a09" strokeWidth="3" />
+      {/* Facial mask */}
+      <ellipse cx="64" cy="56" rx="22" ry="22" fill={`url(#${faceId})`} />
+      {/* Heavy brow ridge */}
+      <path d="M42 42 Q64 36 86 42" stroke="#1c1917" strokeWidth="5.5" strokeLinecap="round" />
+      {/* Fierce eyes */}
+      <circle cx="53" cy="48" r="3.4" fill={phase === 2 ? '#38bdf8' : '#f59e0b'} />
+      <circle cx="75" cy="48" r="3.4" fill={phase === 2 ? '#38bdf8' : '#f59e0b'} />
+      {/* Nose & roaring fangs */}
+      <path d="M58 56 Q64 53 70 56" stroke="#0c0a09" strokeWidth="3" strokeLinecap="round" />
+      <path d="M48 66 Q64 60 80 66 Q76 80 64 80 Q52 80 48 66 Z" fill="#450a0a" stroke="#1c1917" strokeWidth="2" />
+      <polygon points="52,66 56,66 54,73" fill="#fef3c7" />
+      <polygon points="72,66 76,66 74,73" fill="#fef3c7" />
+      <polygon points="56,77 60,77 58,72" fill="#fef3c7" />
+      <polygon points="68,77 72,77 70,72" fill="#fef3c7" />
+
+      {/* Phase 2 Glowing Dorsal Battle Axe */}
+      {phase === 2 && (
+        <g>
+          <line x1="98" y1="30" x2="108" y2="112" stroke="#a8a29e" strokeWidth="5.5" strokeLinecap="round" />
+          <path d="M84 26 L120 18 L116 56 L88 48 Z" fill={`url(#${axeId})`} stroke="#bae6fd" strokeWidth="2.4" strokeLinejoin="round" />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+/** Boulder obstacle icon (King Kong Boulder Throw) */
+export const BoulderIcon: React.FC<{ className?: string }> = ({ className = 'w-full h-full' }) => {
+  const gradId = useSvgUid('kong-boulder');
+  return (
+    <svg viewBox="0 0 64 64" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="10" y1="10" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#a8a29e" />
+          <stop offset="55%" stopColor="#57534e" />
+          <stop offset="100%" stopColor="#292524" />
+        </linearGradient>
+      </defs>
+      <polygon
+        points="14,48 10,28 24,12 46,14 55,32 48,52 26,54"
+        fill={`url(#${gradId})`}
+        stroke="#d6d3d1"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <polyline points="24,12 31,31 48,52" stroke="#1c1917" strokeWidth="2" strokeOpacity="0.65" />
+      <polyline points="10,28 31,31 55,32" stroke="#e7e5e4" strokeWidth="1.4" strokeOpacity="0.45" />
     </svg>
   );
 };

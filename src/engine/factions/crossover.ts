@@ -22,6 +22,7 @@ export interface UnitDefinition {
   pieceType: PieceType;
   isKingRole?: boolean;
   isSpecial?: boolean;
+  isNpcAlly?: boolean;
   chessRoleRu: string;
   name: string;
   universe: string;

@@ -7,12 +7,16 @@ import {
   addLog,
   chebyshevDist,
   formatCoord,
+  getAllFriendlyRaidUnits,
   getBossAllies,
   getBossCells,
   getMinionAt,
   getObstacleAt,
   getPieceAt,
+  getPlayerAllies,
   getRaidHeroes,
+  getTelegraphedCellKeys,
+  hasZoneKindAt,
   inBounds,
   isBossAt,
   isCellFree,
@@ -24,7 +28,13 @@ import {
   samePos,
 } from './board';
 import { CHARACTER_CATALOG, getPieceDef } from './characters';
-import { damageHeroInRaid, findSansTeleportCell, isImmuneToKnockback } from './combat';
+import {
+  damageBoss,
+  damageBossAlly,
+  damageHeroInRaid,
+  findSansTeleportCell,
+  isImmuneToKnockback,
+} from './combat';
 import { FACTION_CATALOG, UNIT_CATALOG, createUnitPiece, isKingUnit, resolvePieceUnitId } from './factions';
 import {
   BossDifficulty,
@@ -60,6 +70,9 @@ export interface BossDifficultyTuning {
   sidiousMaxAllies: number;
   thanosSnapThreshold: number;
   thanosMaxAllies: number;
+  megatronMaxHp: number;
+  megatronMaxAllies: number;
+  kongMaxHp: number;
 }
 
 export function getBossDifficultyTuning(
@@ -72,6 +85,9 @@ export function getBossDifficultyTuning(
       wallMaxHp: 210,
       sidiousMaxHp: 175,
       thanosMaxHp: 225,
+      megatronMaxHp: 235,
+      megatronMaxAllies: 3,
+      kongMaxHp: 220,
       hpMultiplier: 1.15,
       phase2ThresholdRatio: 0.6,
       damageMultiplier: 1.15,
@@ -94,6 +110,9 @@ export function getBossDifficultyTuning(
     wallMaxHp: 190,
     sidiousMaxHp: 155,
     thanosMaxHp: 200,
+    megatronMaxHp: 210,
+    megatronMaxAllies: 2,
+    kongMaxHp: 195,
     hpMultiplier: 1,
     phase2ThresholdRatio: 0.5,
     damageMultiplier: 1,
@@ -307,6 +326,60 @@ export function createInitialBoss(
         phase2ReinforcementSpawned: false,
       };
     }
+    case 'megatron': {
+      const hp = tuning.megatronMaxHp;
+      return {
+        id: 'megatron',
+        difficulty,
+        name: 'Мегатрон',
+        subtitle: difficulty === 'nightmare' ? 'Cybertron • 2×2 • КОШМАР' : 'Cybertron • 2×2',
+        pos: { row: 1, col: 3 },
+        width: 2,
+        height: 2,
+        hp,
+        maxHp: hp,
+        phase: 1,
+        dodgeCharges: 0,
+        maxDodgeCharges: 0,
+        turnsUntilAdvance: 0,
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Перегрузка термоядра (+ЭМИ), Кибер-щит и Десептиконы против Оптимуса Прайма!'
+            : 'Термоядерная пушка, Кибер-щит и Десептиконы (с вами сражается NPC Оптимус Прайм!)',
+        telegraphs: [],
+        turnCounter: 0,
+        bossDamagedThisRound: false,
+        cyberShieldTurns: 0,
+        phase2ReinforcementSpawned: false,
+      };
+    }
+    case 'king_kong': {
+      const hp = tuning.kongMaxHp;
+      return {
+        id: 'king_kong',
+        difficulty,
+        name: 'Кинг Конг',
+        subtitle: difficulty === 'nightmare' ? 'MonsterVerse • 2×2 • КОШМАР' : 'MonsterVerse • 2×2',
+        pos: { row: 1, col: 3 },
+        width: 2,
+        height: 2,
+        hp,
+        maxHp: hp,
+        phase: 1,
+        dodgeCharges: 0,
+        maxDodgeCharges: 0,
+        turnsUntilAdvance: 0,
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Прыжок Титана с афтершоком, валуны (+18 осколки!) и Боевой топор во 2-й фазе!'
+            : 'Прыжок Титана, бросок каменных глыб и Боевой топор во 2-й фазе',
+        telegraphs: [],
+        turnCounter: 0,
+        bossDamagedThisRound: false,
+        stoneCycleIndex: 0,
+        kongAxeCooldown: 1,
+      };
+    }
   }
 }
 
@@ -408,9 +481,262 @@ export function seedInitialBossTelegraphs(state: GameState): void {
       nightmare ? 28 : 26,
       nightmare ? 12 : 11
     );
+  } else if (state.boss.id === 'megatron') {
+    // Spawn Autonomous Player NPC Ally: Optimus Prime!
+    const optPrefs: Pos[] = [
+      { row: 5, col: 4 },
+      { row: 5, col: 3 },
+      { row: 6, col: 4 },
+      { row: 5, col: 5 },
+    ];
+    let optPos: Pos | null = null;
+    for (const p of optPrefs) {
+      if (isCellFree(state, p)) {
+        optPos = p;
+        break;
+      }
+    }
+    if (optPos) {
+      const optimus = createUnitPiece({
+        id: 'npc-optimus-prime',
+        team: 'white',
+        unitId: 'npc_optimus_prime',
+        pos: optPos,
+      });
+      optimus.isPlayerAlly = true;
+      optimus.matrixCharge = 1;
+      optimus.hp = 72;
+      optimus.maxHp = 72;
+      optimus.attack = 22;
+      state.pieces.push(optimus);
+    }
+
+    // Spawn Canonical Decepticon Boss Allies
+    spawnCanonicalBossAlly(
+      state,
+      'cyb_vehicon',
+      [{ row: 2, col: 1 }, { row: 1, col: 1 }, { row: 2, col: 0 }],
+      nightmare ? 24 : 22,
+      nightmare ? 10 : 9
+    );
+    spawnCanonicalBossAlly(
+      state,
+      'cyb_starscream',
+      [{ row: 2, col: 6 }, { row: 1, col: 6 }, { row: 2, col: 7 }],
+      nightmare ? 26 : 24,
+      nightmare ? 11 : 10
+    );
   }
 
   planNextBossTelegraphs(state);
+}
+
+/**
+ * Autonomous Player NPC Ally AI (Optimus Prime in Megatron Boss Raid).
+ * Runs automatically at the end of the player's squad turn (after turrets, before Megatron).
+ * Never consumes player AP:
+ * 1. Dodges red telegraphs and EMP zones without blocking the player King's escape cells.
+ * 2. Every 3 rounds unleashes Matrix of Leadership Strike (-30 piercing dmg, shatters Cyber-Shield, strips 2 telegraph cells!).
+ * 3. Otherwise finishes nearby Decepticons or attacks Megatron with Energon Axe (22) / Ion Blaster (16).
+ */
+export function executePlayerNpcAlliesTurn(state: GameState, events: GameEvent[]): void {
+  if (state.mode !== 'boss_raid' || !state.boss || state.winner) return;
+  const boss = state.boss;
+  const npcAllies = getPlayerAllies(state);
+  if (npcAllies.length === 0) return;
+
+  for (const snap of npcAllies) {
+    if (state.winner) return;
+    const optimus = state.pieces.find((p) => p.id === snap.id && p.isPlayerAlly);
+    if (!optimus) continue;
+
+    if (optimus.frozenTurns > 0 || (optimus.stunnedTurns ?? 0) > 0) {
+      addLog(state, 'Оптимус Прайм обездвижен и пропускает этот раунд.', 'info');
+      continue;
+    }
+
+    optimus.matrixCharge = (optimus.matrixCharge ?? 0) + 1;
+    const teleKeys = getTelegraphedCellKeys(state);
+    const king = getRaidHeroes(state).find((p) => isKingUnit(p));
+
+    const keepsKingEscapeOpen = (candidate: Pos): boolean => {
+      if (!king) return true;
+      if (chebyshevDist(candidate, king.pos) > 1) return true;
+      let freeAroundKing = 0;
+      for (const d of ALL_EIGHT_DIRS) {
+        const adj = { row: king.pos.row + d.row, col: king.pos.col + d.col };
+        if (samePos(adj, candidate)) continue;
+        if (isCellFree(state, adj, optimus.id)) freeAroundKing += 1;
+      }
+      return freeAroundKing >= 2;
+    };
+
+    const isSafeTile = (p: Pos): boolean =>
+      !teleKeys.has(posKey(p)) && !hasZoneKindAt(state, p, 'emp_zone');
+
+    let movedThisTurn = false;
+    const inDangerNow = !isSafeTile(optimus.pos);
+
+    if (inDangerNow) {
+      const candidates: Pos[] = [];
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          const p = { row: r, col: c };
+          if (samePos(p, optimus.pos) || chebyshevDist(optimus.pos, p) > 2) continue;
+          if (!isCellFree(state, p)) continue;
+          if (!keepsKingEscapeOpen(p)) continue;
+          if (isSafeTile(p)) candidates.push(p);
+        }
+      }
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => {
+          const dA = manhattanDist(a, boss.pos);
+          const dB = manhattanDist(b, boss.pos);
+          return Math.abs(dA - 2) - Math.abs(dB - 2);
+        });
+        const from = { ...optimus.pos };
+        optimus.pos = { ...candidates[0] };
+        movedThisTurn = true;
+        events.push(
+          { type: 'move', pieceId: optimus.id, from, to: { ...optimus.pos } },
+          { type: 'floating_text', pos: { ...optimus.pos }, text: 'УКЛОНЕНИЕ!', color: 'cyan' }
+        );
+        addLog(
+          state,
+          `Оптимус Прайм (союзник) ушёл из зоны обстрела на ${formatCoord(optimus.pos)}.`,
+          'info'
+        );
+      }
+    }
+
+    // Matrix of Leadership Strike every 3 rounds!
+    if ((optimus.matrixCharge ?? 0) >= 3) {
+      optimus.matrixCharge = 0;
+      // Strip up to 2 most dangerous telegraph cells (preferring cells on player King / heroes)
+      let stripped = 0;
+      const friendlyUnits = getAllFriendlyRaidUnits(state);
+      for (const tg of boss.telegraphs) {
+        if (stripped >= 2) break;
+        const ranked = tg.cells.map((c, idx) => {
+          const hitKing = king && samePos(c, king.pos) ? 0 : 1;
+          const hitHero = friendlyUnits.some((u) => samePos(u.pos, c)) ? 0 : 1;
+          return { c, idx, prio: hitKing * 2 + hitHero };
+        });
+        ranked.sort((a, b) => a.prio - b.prio);
+        const removeSet = new Set<number>();
+        for (const item of ranked) {
+          if (stripped >= 2) break;
+          removeSet.add(item.idx);
+          stripped += 1;
+          events.push({
+            type: 'floating_text',
+            pos: { ...item.c },
+            text: 'МАТРИЦА: СРЫВ!',
+            color: 'amber',
+          });
+        }
+        tg.cells = tg.cells.filter((_, idx) => !removeSet.has(idx));
+      }
+      boss.telegraphs = boss.telegraphs.filter((tg) => tg.cells.length > 0);
+
+      const bossTarget = { row: boss.pos.row + Math.floor(boss.height / 2), col: boss.pos.col };
+      events.push(
+        { type: 'vfx_beam', kind: 'matrix_beam', from: { ...optimus.pos }, to: bossTarget },
+        { type: 'vfx_burst', kind: 'matrix_burst', pos: { ...optimus.pos } },
+        { type: 'vfx_burst', kind: 'matrix_burst', pos: bossTarget },
+        { type: 'floating_text', pos: { ...optimus.pos }, text: 'МАТРИЦА ЛИДЕРСТВА!', color: 'amber' },
+        { type: 'sound', sfx: 'bossLaser' }
+      );
+      addLog(
+        state,
+        `Оптимус Прайм высвобождает УДАР МАТРИЦЫ ЛИДЕРСТВА (-30 ур., сбивает Кибер-щит и сорвал ${stripped} кл. телеграфа)!`,
+        'ability'
+      );
+      damageBoss(state, 30, bossTarget, 'Удар Матрицы Лидерства (Оптимус Прайм)', events, {
+        pierceShield: true,
+        shredCyberShield: true,
+      });
+      continue;
+    }
+
+    // Standard turn: prioritize finishing / pressuring nearby Decepticons, else strike Megatron!
+    const bossAllies = getBossAllies(state).sort((a, b) => {
+      const killA = a.hp <= 22 ? 0 : 1;
+      const killB = b.hp <= 22 ? 0 : 1;
+      if (killA !== killB) return killA - killB;
+      return manhattanDist(optimus.pos, a.pos) - manhattanDist(optimus.pos, b.pos);
+    });
+
+    const adjDecepticon = bossAllies.find((ba) => chebyshevDist(ba.pos, optimus.pos) === 1);
+    if (adjDecepticon) {
+      events.push(
+        { type: 'vfx_beam', kind: 'glaive_slash', from: { ...optimus.pos }, to: { ...adjDecepticon.pos } },
+        { type: 'sound', sfx: 'silentSlash' }
+      );
+      damageBossAlly(state, adjDecepticon, 22, 'Энерго-топор Оптимуса Прайма', events);
+      continue;
+    }
+
+    const rangedDecepticon = bossAllies.find((ba) => chebyshevDist(ba.pos, optimus.pos) <= 4);
+    if (rangedDecepticon && (rangedDecepticon.hp <= 16 || bossAllies.length >= 2)) {
+      events.push(
+        { type: 'vfx_beam', kind: 'unibeam', from: { ...optimus.pos }, to: { ...rangedDecepticon.pos } },
+        { type: 'sound', sfx: 'armCannon' }
+      );
+      damageBossAlly(state, rangedDecepticon, 16, 'Ионная пушка Оптимуса Прайма', events);
+      continue;
+    }
+
+    const bossCells = getBossCells(boss);
+    const adjBossCell = bossCells.find((bc) => chebyshevDist(bc, optimus.pos) === 1);
+    if (adjBossCell) {
+      events.push(
+        { type: 'vfx_beam', kind: 'glaive_slash', from: { ...optimus.pos }, to: adjBossCell },
+        { type: 'sound', sfx: 'silentSlash' }
+      );
+      damageBoss(state, 22, adjBossCell, 'Энерго-топор Оптимуса Прайма', events, {
+        pierceShield: true,
+      });
+      continue;
+    }
+
+    // Step closer to Megatron onto a safe cell if not yet moved, then fire Ion Blaster!
+    if (!movedThisTurn) {
+      const stepCands: Pos[] = [];
+      for (const d of ALL_EIGHT_DIRS) {
+        const p = { row: optimus.pos.row + d.row, col: optimus.pos.col + d.col };
+        if (isCellFree(state, p) && isSafeTile(p) && keepsKingEscapeOpen(p)) {
+          stepCands.push(p);
+        }
+      }
+      stepCands.sort((a, b) => manhattanDist(a, boss.pos) - manhattanDist(b, boss.pos));
+      if (
+        stepCands.length > 0 &&
+        manhattanDist(stepCands[0], boss.pos) < manhattanDist(optimus.pos, boss.pos)
+      ) {
+        const from = { ...optimus.pos };
+        optimus.pos = { ...stepCands[0] };
+        events.push({ type: 'move', pieceId: optimus.id, from, to: { ...optimus.pos } });
+      }
+    }
+
+    const nearestBossCell = [...bossCells].sort(
+      (a, b) => manhattanDist(optimus.pos, a) - manhattanDist(optimus.pos, b)
+    )[0];
+    if (nearestBossCell && chebyshevDist(optimus.pos, nearestBossCell) <= 4) {
+      events.push(
+        { type: 'vfx_beam', kind: 'unibeam', from: { ...optimus.pos }, to: nearestBossCell },
+        { type: 'sound', sfx: 'armCannon' }
+      );
+      damageBoss(state, 16, nearestBossCell, 'Ионная пушка Оптимуса Прайма', events);
+    } else if (rangedDecepticon) {
+      events.push(
+        { type: 'vfx_beam', kind: 'unibeam', from: { ...optimus.pos }, to: { ...rangedDecepticon.pos } },
+        { type: 'sound', sfx: 'armCannon' }
+      );
+      damageBossAlly(state, rangedDecepticon, 16, 'Ионная пушка Оптимуса Прайма', events);
+    }
+  }
 }
 
 /**
@@ -528,6 +854,10 @@ export function executeBossTurn(state: GameState, events: GameEvent[]): void {
     executeSidiousBetweenTurn(state, events);
   } else if (boss.id === 'thanos' && !bossStunned) {
     executeThanosBetweenTurn(state, events);
+  } else if (boss.id === 'megatron') {
+    executeMegatronBetweenTurn(state, events);
+  } else if (boss.id === 'king_kong') {
+    executeKongBetweenTurn(state, events);
   }
 
   if (state.winner) return;
@@ -879,6 +1209,176 @@ function resolveTelegraphZone(
           `Камень Реальности исказил поле: появилось ${spawnedDebris} обломка на 2 хода!`,
           'boss'
         );
+      }
+      break;
+    }
+
+    case 'megatron_fusion': {
+      const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
+      const nightmare = isNightmareState(state);
+      events.push({ type: 'sound', sfx: 'bossLaser' });
+      let empPlaced = 0;
+
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push(
+          { type: 'vfx_beam', kind: 'fusion_cannon', from: origin, to: cell },
+          { type: 'vfx_burst', kind: 'explosion', pos: cell }
+        );
+        const obs = getObstacleAt(state, cell);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+          continue;
+        }
+        const unit = getPieceAt(state, cell);
+        if (unit && !unit.isBossAlly) {
+          damageHeroInRaid(state, unit, zone.damage, 'Термоядерная пушка Мегатрона', events);
+        } else if (nightmare && empPlaced < 3 && isCellFree(state, cell) && !hasZoneKindAt(state, cell, 'emp_zone')) {
+          state.zones.push({
+            id: nextUid(state, 'emp'),
+            kind: 'emp_zone',
+            pos: { ...cell },
+            owner: 'neutral',
+            turnsRemaining: 2, // ticks 2 -> 1 at end of finishBossRaidRound so it lasts 1 full squad turn!
+          });
+          empPlaced += 1;
+        }
+      }
+      if (nightmare && empPlaced > 0) {
+        addLog(
+          state,
+          `Перегрузка термоядра Мегатрона оставила ${empPlaced} ЭМИ-зоны (+1 КД при заходе на 1 ход)!`,
+          'warning'
+        );
+      }
+      break;
+    }
+
+    case 'kong_leap': {
+      events.push({ type: 'sound', sfx: 'bossRoar' });
+      // Target 2x2 top-left is stored via axis/lineIndex or derived from first cell of landing
+      const landRow = typeof zone.lineIndex === 'number' ? Math.floor(zone.lineIndex / 10) : boss.pos.row;
+      const landCol = typeof zone.lineIndex === 'number' ? zone.lineIndex % 10 : boss.pos.col;
+      const clampedR = Math.max(0, Math.min(4, landRow));
+      const clampedC = Math.max(0, Math.min(6, landCol));
+      const landingCells: Pos[] = [
+        { row: clampedR, col: clampedC },
+        { row: clampedR, col: clampedC + 1 },
+        { row: clampedR + 1, col: clampedC },
+        { row: clampedR + 1, col: clampedC + 1 },
+      ];
+
+      // Check whether landing 2x2 can safely hold Kong (push heroes out of landing cells!)
+      boss.pos = { row: clampedR, col: clampedC };
+      events.push(
+        { type: 'vfx_burst', kind: 'gamma_smash', pos: { row: clampedR, col: clampedC } },
+        { type: 'floating_text', pos: { row: clampedR, col: clampedC }, text: 'ПРЫЖОК ТИТАНА!', color: 'amber' }
+      );
+
+      for (const lc of landingCells) {
+        const obs = getObstacleAt(state, lc);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+        }
+        const occupant = getPieceAt(state, lc);
+        if (occupant && !occupant.isBossAlly) {
+          const escape = findNearestFreeTile(state, lc);
+          if (escape) occupant.pos = escape;
+        }
+      }
+
+      const damagedIds = new Set<string>();
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push({ type: 'vfx_burst', kind: 'hit', pos: cell });
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly && !damagedIds.has(hero.id)) {
+          damagedIds.add(hero.id);
+          damageHeroInRaid(state, hero, zone.damage, 'Прыжок Титана (Кинг Конг)', events);
+          const alive = state.pieces.find((p) => p.id === hero.id);
+          if (alive && !isImmuneToKnockback(alive, state)) {
+            const dr = Math.sign(alive.pos.row - (clampedR + 0.5)) || 1;
+            const dc = Math.sign(alive.pos.col - (clampedC + 0.5));
+            const pushed = { row: alive.pos.row + dr, col: alive.pos.col + dc };
+            if (isCellFree(state, pushed)) {
+              alive.pos = pushed;
+              events.push({ type: 'floating_text', pos: pushed, text: 'ОТБРОШЕН!', color: 'amber' });
+            }
+          }
+        }
+      }
+      addLog(state, `Кинг Конг совершил Прыжок Титана на ${formatCoord(boss.pos)}!`, 'boss');
+      break;
+    }
+
+    case 'kong_boulder': {
+      events.push({ type: 'sound', sfx: 'explosion' });
+      const king = getRaidHeroes(state).find((p) => isKingUnit(p));
+      let spawned = 0;
+      const existingBoulders = () => state.obstacles.filter((o) => o.kind === 'boulder').length;
+
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push({ type: 'vfx_burst', kind: 'boulder_break', pos: cell });
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Бросок валуна Кинг Конга', events);
+        } else if (existingBoulders() < 3 && isCellFree(state, cell)) {
+          // King-exit softlock guard: never drop a boulder if it leaves the King with <2 free adjacent squares!
+          let blocksKingExit = false;
+          if (king && chebyshevDist(king.pos, cell) <= 1) {
+            let otherFree = 0;
+            for (const d of ALL_EIGHT_DIRS) {
+              const adj = { row: king.pos.row + d.row, col: king.pos.col + d.col };
+              if (!samePos(adj, cell) && isCellFree(state, adj)) otherFree += 1;
+            }
+            if (otherFree < 2) blocksKingExit = true;
+          }
+          if (!blocksKingExit) {
+            state.obstacles.push({
+              id: nextUid(state, 'boulder'),
+              pos: { ...cell },
+              owner: 'neutral',
+              turnsRemaining: 3, // ticks 3 -> 2 at end of finishBossRaidRound so it lasts 2 full squad turns!
+              kind: 'boulder',
+            });
+            spawned += 1;
+          }
+        }
+      }
+      if (spawned > 0) {
+        addLog(
+          state,
+          `Кинг Конг обрушил ${spawned} каменных глыб (разбейте пробивной атакой или подождите 2 хода)!`,
+          'boss'
+        );
+      }
+      break;
+    }
+
+    case 'kong_axe': {
+      const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
+      events.push(
+        { type: 'sound', sfx: 'bossRoar' },
+        { type: 'floating_text', pos: origin, text: 'БОЕВОЙ ТОПОР!', color: 'amber' }
+      );
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push(
+          { type: 'vfx_beam', kind: 'glaive_slash', from: origin, to: cell },
+          { type: 'vfx_burst', kind: 'explosion', pos: cell }
+        );
+        const obs = getObstacleAt(state, cell);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+        }
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          // Phase 2 Battle Axe pierces temporary shields!
+          damageHeroInRaid(state, hero, zone.damage, 'Боевой топор Кинг Конга', events, false, {
+            pierceShields: true,
+          });
+        }
       }
       break;
     }
@@ -1289,10 +1789,16 @@ function resolveMinionsTurn(state: GameState, events: GameEvent[]): void {
  * Black Order lieutenants for Thanos). Uses real chess movement & calibrated signature abilities!
  */
 function resolveBossAlliesTurn(state: GameState, events: GameEvent[]): void {
-  const heroesForOrder = getRaidHeroes(state);
+  const friendlyTargetsForOrder = getAllFriendlyRaidUnits(state);
   const alliesSnapshot = [...getBossAllies(state)].sort((a, b) => {
-    const distA = heroesForOrder.length > 0 ? Math.min(...heroesForOrder.map((h) => manhattanDist(a.pos, h.pos))) : 0;
-    const distB = heroesForOrder.length > 0 ? Math.min(...heroesForOrder.map((h) => manhattanDist(b.pos, h.pos))) : 0;
+    const distA =
+      friendlyTargetsForOrder.length > 0
+        ? Math.min(...friendlyTargetsForOrder.map((h) => manhattanDist(a.pos, h.pos)))
+        : 0;
+    const distB =
+      friendlyTargetsForOrder.length > 0
+        ? Math.min(...friendlyTargetsForOrder.map((h) => manhattanDist(b.pos, h.pos)))
+        : 0;
     return distA - distB;
   });
   let actionsTaken = 0;
@@ -1307,12 +1813,19 @@ function resolveBossAlliesTurn(state: GameState, events: GameEvent[]): void {
     }
     actionsTaken += 1;
 
-    const heroes = getRaidHeroes(state);
+    const heroes = getAllFriendlyRaidUnits(state);
     if (heroes.length === 0) continue;
 
     const unitId = resolvePieceUnitId(ally);
     const def = getPieceDef(ally);
+    const focusOptimus =
+      state.boss?.id === 'megatron' && isNightmareState(state);
     const sortedHeroes = [...heroes].sort((a, b) => {
+      if (focusOptimus) {
+        const aOpt = a.isPlayerAlly && manhattanDist(ally.pos, a.pos) <= 5 ? 0 : 1;
+        const bOpt = b.isPlayerAlly && manhattanDist(ally.pos, b.pos) <= 5 ? 0 : 1;
+        if (aOpt !== bOpt) return aOpt - bOpt;
+      }
       const dDiff = manhattanDist(ally.pos, a.pos) - manhattanDist(ally.pos, b.pos);
       if (dDiff !== 0) return dDiff;
       return a.hp - b.hp;
@@ -1428,6 +1941,37 @@ function resolveBossAlliesTurn(state: GameState, events: GameEvent[]): void {
           { type: 'sound', sfx: 'silentSlash' }
         );
         damageHeroInRaid(state, closeTarget, scaleBossDamage(12, state), 'Тёмная ярость Мола', events);
+        usedAbility = true;
+      }
+    } else if (unitId === 'cyb_vehicon') {
+      usedAbility = tryCastLineShot(
+        'cyb_plasma_shot',
+        3,
+        3,
+        scaleBossDamage(9, state),
+        'blaster_bolt',
+        'armCannon',
+        'Плазменный выстрел Вехикона'
+      );
+    } else if (unitId === 'cyb_starscream') {
+      usedAbility = tryCastLineShot(
+        'cyb_null_ray',
+        4,
+        4,
+        scaleBossDamage(11, state),
+        'energy_spear',
+        'laser',
+        'Нуль-лучи Старскрима'
+      );
+    } else if (unitId === 'cyb_shockwave' && (ally.cooldowns.cyb_orbital_beam ?? 0) === 0) {
+      const targetUnit = sortedHeroes.find((h) => chebyshevDist(h.pos, ally.pos) <= 4);
+      if (targetUnit) {
+        ally.cooldowns.cyb_orbital_beam = 4;
+        events.push(
+          { type: 'vfx_beam', kind: 'orbital_beam', from: { ...ally.pos }, to: { ...targetUnit.pos } },
+          { type: 'sound', sfx: 'laser' }
+        );
+        damageHeroInRaid(state, targetUnit, scaleBossDamage(12, state), 'Орбитальный луч Шоквейва', events);
         usedAbility = true;
       }
     }
@@ -2180,6 +2724,218 @@ export function planNextBossTelegraphs(state: GameState): void {
           ? `🫰 ЩЕЛЧОК (${boss.snapDamageTaken ?? 0}/${boss.snapDamageRequired ?? tuning.thanosSnapThreshold}, ${boss.snapTurnsLeft}х) + Камень Реальности!`
           : `Камень Реальности: обломки на пустых клетках (${dmg} ур.)!`;
     }
+    return;
+  }
+
+  if (boss.id === 'megatron') {
+    const targets = getAllFriendlyRaidUnits(state);
+    const anchor = targets.length > 0 ? pickRandom(state, targets) : { pos: { row: 6, col: 4 } };
+    const widthCols = boss.phase === 2 ? 4 : 3;
+    const startR = Math.max(boss.pos.row + 2, Math.min(BOARD_SIZE - 2, anchor.pos.row - 1));
+    const startC = Math.max(0, Math.min(BOARD_SIZE - widthCols, anchor.pos.col - 1));
+    const cells: Pos[] = [];
+    for (let r = startR; r < startR + 2; r++) {
+      for (let c = startC; c < startC + widthCols; c++) {
+        const p = { row: r, col: c };
+        if (inBounds(p) && !isBossAt(boss, p)) cells.push(p);
+      }
+    }
+    const fusionDmg = scaleBossDamage(boss.phase === 2 ? 25 : 22, state);
+    boss.telegraphs.push({
+      id: nextUid(state, 'tele'),
+      kind: 'megatron_fusion',
+      cells,
+      damage: fusionDmg,
+      label: `Термоядерная пушка (${fusionDmg} ур.${tuning.difficulty === 'nightmare' ? ' + ЭМИ' : ''})`,
+    });
+    const shieldTxt =
+      (boss.cyberShieldTurns ?? 0) > 0 ? ` • Кибер-щит (${boss.cyberShieldTurns}х)` : '';
+    boss.nextIntentText = `Залп Термоядерной пушки (${fusionDmg} ур.${tuning.difficulty === 'nightmare' ? ', оставит ЭМИ' : ''})${shieldTxt}!`;
+    return;
+  }
+
+  if (boss.id === 'king_kong') {
+    const heroes = getRaidHeroes(state);
+    const nightmare = tuning.difficulty === 'nightmare';
+    const cycle = boss.stoneCycleIndex ?? 0;
+    const useAxe =
+      boss.phase === 2 &&
+      ((boss.kongAxeCooldown ?? 0) <= 0);
+
+    if (useAxe) {
+      // Phase 2 Battle Axe: 2 adjacent vertical columns sweeping toward heroes (pierces shields!)
+      const targetHero = heroes.length > 0 ? pickRandom(state, heroes) : { pos: { row: 6, col: 4 } };
+      const colA = Math.max(0, Math.min(BOARD_SIZE - 2, targetHero.pos.col));
+      const colB = colA + 1;
+      const cells: Pos[] = [];
+      for (let r = Math.max(2, boss.pos.row + 1); r < BOARD_SIZE; r++) {
+        for (const c of [colA, colB]) {
+          const p = { row: r, col: c };
+          if (inBounds(p) && !isBossAt(boss, p)) cells.push(p);
+        }
+      }
+      const axeDmg = scaleBossDamage(26, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'kong_axe',
+        cells,
+        damage: axeDmg,
+        label: `Боевой топор (пробивает щиты, ${axeDmg} ур.)`,
+      });
+      boss.kongAxeCooldown = nightmare ? 1 : 2;
+      boss.nextIntentText = `ФАЗА 2: Удар Боевым топором по вертикалям ${String.fromCharCode(97 + colA)}-${String.fromCharCode(97 + colB)} (${axeDmg} ур., пробивает щиты)!`;
+      return;
+    }
+
+    if (cycle % 2 === 0) {
+      // Titan Leap: pick a 2x2 landing zone on rows 1..3 (avoiding crushing King directly) + shockwave ring
+      const king = heroes.find((p) => isKingUnit(p));
+      const candidates: Pos[] = [];
+      for (let r = 1; r <= 3; r++) {
+        for (let c = 1; c <= 5; c++) {
+          if (r === boss.pos.row && c === boss.pos.col) continue;
+          const overlapsKing =
+            king &&
+            king.pos.row >= r &&
+            king.pos.row < r + 2 &&
+            king.pos.col >= c &&
+            king.pos.col < c + 2;
+          if (!overlapsKing) candidates.push({ row: r, col: c });
+        }
+      }
+      const landing = candidates.length > 0 ? pickRandom(state, candidates) : { row: 2, col: 3 };
+      const cells: Pos[] = [];
+      const seen = new Set<string>();
+      const pushCell = (p: Pos) => {
+        const k = posKey(p);
+        if (inBounds(p) && !seen.has(k)) {
+          seen.add(k);
+          cells.push(p);
+        }
+      };
+      // Landing footprint + front shockwave row
+      for (let r = landing.row; r < landing.row + 2; r++) {
+        for (let c = landing.col; c < landing.col + 2; c++) {
+          pushCell({ row: r, col: c });
+        }
+      }
+      for (let c = landing.col - 1; c <= landing.col + 2; c++) {
+        pushCell({ row: landing.row + 2, col: c });
+      }
+      // Nightmare Seismic Aftershock: extra flanking fracture cells
+      if (nightmare) {
+        pushCell({ row: landing.row + 1, col: landing.col - 1 });
+        pushCell({ row: landing.row + 1, col: landing.col + 2 });
+        pushCell({ row: landing.row + 3, col: landing.col });
+        pushCell({ row: landing.row + 3, col: landing.col + 1 });
+      }
+      const leapDmg = scaleBossDamage(21, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'kong_leap',
+        cells,
+        damage: leapDmg,
+        lineIndex: landing.row * 10 + landing.col,
+        label: `Прыжок Титана (${leapDmg} ур. + отталкивание)`,
+      });
+      boss.nextIntentText = nightmare
+        ? `Прыжок Титана на ${formatCoord(landing)} + Сейсмический афтершок (${leapDmg} ур.)!`
+        : `Прыжок Титана на ${formatCoord(landing)} с ударной волной (${leapDmg} ур.)!`;
+    } else {
+      // Boulder Throw: 3 cells (at least 1 adjacent to Kong for Nightmare shrapnel counterplay!)
+      const cells: Pos[] = [];
+      const used = new Set<string>();
+      const addBoulderCell = (p: Pos) => {
+        const k = posKey(p);
+        if (inBounds(p) && !isBossAt(boss, p) && !used.has(k)) {
+          used.add(k);
+          cells.push(p);
+        }
+      };
+      // 1 cell adjacent to Kong (below Kong) -> ideal shrapnel opportunity!
+      const adjBelow: Pos[] = [
+        { row: boss.pos.row + 2, col: boss.pos.col },
+        { row: boss.pos.row + 2, col: boss.pos.col + 1 },
+      ].filter((p) => inBounds(p));
+      if (adjBelow.length > 0) {
+        addBoulderCell(pickRandom(state, adjBelow));
+      }
+      // 2 cells targeting heroes or mid-board
+      const shuffledHeroes = [...heroes].sort(() => nextRandom(state) - 0.5);
+      for (const h of shuffledHeroes) {
+        if (cells.length >= 3) break;
+        addBoulderCell({ ...h.pos });
+      }
+      const boulderDmg = scaleBossDamage(18, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'kong_boulder',
+        cells,
+        damage: boulderDmg,
+        label: `Бросок валунов (${boulderDmg} ур. + глыбы)`,
+      });
+      boss.nextIntentText = nightmare
+        ? `Бросок каменных глыб (${boulderDmg} ур.) — разбей валун рядом с Конгом ради -18 HP осколками!`
+        : `Бросок каменных глыб на поле (${boulderDmg} ур.)!`;
+    }
+  }
+}
+
+function executeMegatronBetweenTurn(state: GameState, events: GameEvent[]): void {
+  const boss = state.boss;
+  if (!boss || boss.id !== 'megatron') return;
+  const nightmare = isNightmareState(state);
+  const tuning = getBossDifficultyTuning(nightmare ? 'nightmare' : 'normal');
+
+  if ((boss.cyberShieldTurns ?? 0) > 0) {
+    boss.cyberShieldTurns = Math.max(0, (boss.cyberShieldTurns ?? 1) - 1);
+  }
+  const shieldPeriod = nightmare && boss.phase === 2 ? 2 : 3;
+  if ((boss.cyberShieldTurns ?? 0) === 0 && boss.turnCounter % shieldPeriod === 0) {
+    boss.cyberShieldTurns = 2;
+    events.push(
+      { type: 'vfx_burst', kind: 'cyber_shield', pos: { ...boss.pos } },
+      { type: 'floating_text', pos: { ...boss.pos }, text: 'КИБЕР-ЩИТ!', color: 'violet' },
+      { type: 'sound', sfx: 'obsidian' }
+    );
+    addLog(
+      state,
+      'Мегатрон активировал Кибер-щит (-45% непробивного урона на 2 хода — бейте Матрицей или пробитием)!',
+      'boss'
+    );
+  }
+
+  // Phase 2 Shockwave reinforcement & periodic Decepticons
+  const currentAllies = getBossAllies(state).length;
+  if (boss.phase === 2 && !boss.phase2ReinforcementSpawned && currentAllies < tuning.megatronMaxAllies) {
+    boss.phase2ReinforcementSpawned = true;
+    spawnCanonicalBossAlly(
+      state,
+      'cyb_shockwave',
+      [{ row: 2, col: 0 }, { row: 2, col: 7 }, { row: 3, col: 1 }, { row: 3, col: 6 }],
+      nightmare ? 28 : 26,
+      nightmare ? 12 : 11,
+      events
+    );
+  } else if (boss.turnCounter % 4 === 0 && currentAllies < tuning.megatronMaxAllies) {
+    const unitToSpawn: UnitId = nextRandom(state) < 0.55 ? 'cyb_vehicon' : 'cyb_starscream';
+    spawnCanonicalBossAlly(
+      state,
+      unitToSpawn,
+      [{ row: 2, col: 1 }, { row: 2, col: 6 }, { row: 3, col: 0 }, { row: 3, col: 7 }],
+      unitToSpawn === 'cyb_starscream' ? (nightmare ? 26 : 24) : nightmare ? 24 : 22,
+      unitToSpawn === 'cyb_starscream' ? 11 : 10,
+      events
+    );
+  }
+}
+
+function executeKongBetweenTurn(state: GameState, _events: GameEvent[]): void {
+  const boss = state.boss;
+  if (!boss || boss.id !== 'king_kong') return;
+  boss.stoneCycleIndex = (boss.stoneCycleIndex ?? 0) + 1;
+  if (boss.phase === 2 && (boss.kongAxeCooldown ?? 0) > 0) {
+    boss.kongAxeCooldown = Math.max(0, (boss.kongAxeCooldown ?? 1) - 1);
   }
 }
 

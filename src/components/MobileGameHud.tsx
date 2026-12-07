@@ -51,7 +51,7 @@ import { HowToPlayGuide } from './HowToPlayGuide';
 import { InfoTooltip } from './InfoTooltip';
 import { PlayerAvatar } from './PlayerAvatar';
 import { OnlineHudInfo } from './Sidebar';
-import { BossSprite, RealityDebrisIcon } from './svg/BossIcons';
+import { BossSprite, BoulderIcon, RealityDebrisIcon } from './svg/BossIcons';
 import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from './svg/CharacterIcons';
 
 const LOG_TONE_CLASSES: Record<GameState['log'][number]['tone'], string> = {
@@ -218,6 +218,25 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
           </span>
         </div>
       )}
+      {boss.id === 'megatron' && (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-sky-400/45 bg-sky-950/40 px-2 py-1 text-[10px]">
+          {(() => {
+            const opt = state.pieces.find((p) => p.isPlayerAlly);
+            return opt ? (
+              <span className="font-bold text-amber-200">
+                🤖 Оптимус: <span className="text-emerald-300">{opt.hp}/{opt.maxHp}</span> • ⚡{opt.matrixCharge ?? 0}/3
+              </span>
+            ) : (
+              <span className="text-slate-400">🤖 Оптимус пал</span>
+            );
+          })()}
+          {(boss.cyberShieldTurns ?? 0) > 0 && (
+            <span className="rounded bg-purple-600/80 px-1.5 py-0.5 font-black text-white">
+              🛡️ Щит {boss.cyberShieldTurns}х
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -303,16 +322,20 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                           className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
                             piece.isBossAlly
                               ? 'bg-red-700/80 text-white'
-                              : piece.team === 'white'
-                                ? 'bg-cyan-500/20 text-cyan-200'
-                                : 'bg-rose-500/20 text-rose-200'
+                              : piece.isPlayerAlly
+                                ? 'bg-sky-600/80 text-amber-200 ring-1 ring-amber-300/60'
+                                : piece.team === 'white'
+                                  ? 'bg-cyan-500/20 text-cyan-200'
+                                  : 'bg-rose-500/20 text-rose-200'
                           }`}
                         >
                           {piece.isBossAlly
                             ? 'Союзник босса'
-                            : piece.team === 'white'
-                              ? 'Белые'
-                              : 'Чёрные'}
+                            : piece.isPlayerAlly
+                              ? 'СОЮЗНИК NPC'
+                              : piece.team === 'white'
+                                ? 'Белые'
+                                : 'Чёрные'}
                         </span>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
@@ -324,6 +347,11 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                             <span className="inline-flex items-center gap-0.5 font-bold text-rose-300">
                               <Swords className="h-3 w-3" /> {piece.attack}
                             </span>
+                            {piece.isPlayerAlly && (
+                              <span className="inline-flex items-center gap-0.5 font-bold text-amber-300">
+                                ⚡ Матрица: {piece.matrixCharge ?? 0}/3
+                              </span>
+                            )}
                           </>
                         )}
                         {piece.frozenTurns > 0 && (
@@ -487,31 +515,63 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
               </div>
             )}
 
+            {inspectedEntity.kind === 'emp' && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-fuchsia-400/70 bg-purple-950/80 text-lg">
+                    ⚡
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-fuchsia-300">
+                      ЭМИ-зона (Мегатрон)
+                    </div>
+                    <div className="text-[11px] font-semibold text-fuchsia-200">
+                      Осталось ходов: {inspectedEntity.turnsRemaining}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  Проходимая зона («Кошмар»): при заходе добавляет +1 к КД активных способностей фигуры и разряжается.
+                </p>
+              </div>
+            )}
+
             {inspectedEntity.kind === 'obstacle' && (() => {
               const obs = inspectedEntity.obstacle;
               const isDebris = obs.kind === 'reality_debris';
+              const isBoulder = obs.kind === 'boulder';
               const isTurret = obs.kind === 'turret';
               return (
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <div className="h-9 w-9 shrink-0">
-                      {isDebris ? <RealityDebrisIcon /> : <ObsidianBlockIcon />}
+                      {isDebris ? (
+                        <RealityDebrisIcon />
+                      ) : isBoulder ? (
+                        <BoulderIcon />
+                      ) : (
+                        <ObsidianBlockIcon />
+                      )}
                     </div>
                     <div>
                       <div
                         className={`text-sm font-black ${
                           isDebris
                             ? 'text-rose-300'
-                            : isTurret
-                              ? 'text-amber-300'
-                              : 'text-purple-300'
+                            : isBoulder
+                              ? 'text-stone-300'
+                              : isTurret
+                                ? 'text-amber-300'
+                                : 'text-purple-300'
                         }`}
                       >
                         {isDebris
                           ? 'Обломки Реальности (Танос)'
-                          : isTurret
-                            ? 'Турель Инженера'
-                            : 'Блок обсидиана (Стив)'}
+                          : isBoulder
+                            ? 'Каменный валун (Кинг Конг)'
+                            : isTurret
+                              ? 'Турель Инженера'
+                              : 'Блок обсидиана (Стив)'}
                       </div>
                       <div className="text-[11px] font-semibold text-purple-200">
                         {isTurret

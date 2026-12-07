@@ -21,6 +21,7 @@ import {
   createBossRaidSquad,
   createInitialBoss,
   executeBossTurn,
+  executePlayerNpcAlliesTurn,
   seedInitialBossTelegraphs,
 } from './bosses';
 import { getActiveAbilities, getPieceDef } from './characters';
@@ -30,6 +31,8 @@ import {
   damageHeroInRaid,
   damageMinion,
   eliminateChessPiece,
+  getHulkGammaRageBonus,
+  isArmorPiercingUnit,
   isImmuneToSlowAndTraps,
   tryBlockControlWithKrypton,
 } from './combat';
@@ -398,7 +401,7 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
 
   if (action.type === 'MOVE_PIECE') {
     const piece = state.pieces.find((p) => p.id === action.pieceId);
-    if (!piece) return { state: prevState, events: [], valid: false };
+    if (!piece || piece.isPlayerAlly) return { state: prevState, events: [], valid: false };
 
     const legalMoves = getLegalMoves(state, piece);
     const chosenMove = legalMoves.find((m) => samePos(m.to, action.to));
@@ -455,6 +458,12 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         (state.boss.phase === 2 || state.boss.snapState === 'charging')
       ) {
         raidDmg += 4;
+      } else if (unitId === 'av_hulk') {
+        raidDmg += getHulkGammaRageBonus(piece);
+      } else if (unitId === 'cyb_shockwave') {
+        raidDmg = Math.round(raidDmg * 1.25);
+      } else if (unitId === 'cyb_starscream' && state.boss?.phase === 2) {
+        raidDmg = Math.round(raidDmg * 1.4);
       }
       if (unitId === 'tf2_sniper') {
         events.push(
@@ -487,7 +496,22 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           sandevistan: isSandevistanMove,
         });
       }
-      damageBoss(state, raidDmg, action.to, def.name, events);
+      damageBoss(state, raidDmg, action.to, def.name, events, {
+        pierceShield: isArmorPiercingUnit(piece) || unitId === 'av_hulk' || unitId === 'cyb_ironhide',
+      });
+      if (unitId === 'av_thor' && !state.winner) {
+        const sparkTarget =
+          state.minions.find((m) => chebyshevDist(m.pos, action.to) <= 2) ??
+          state.pieces.find((p) => p.isBossAlly && chebyshevDist(p.pos, action.to) <= 2);
+        if (sparkTarget) {
+          events.push({ type: 'vfx_beam', kind: 'chain_lightning', from: action.to, to: sparkTarget.pos });
+          if ('kind' in sparkTarget) {
+            damageMinion(state, sparkTarget, 8, 'Разряд Бога грома (Тор)', events);
+          } else {
+            damageBossAlly(state, sparkTarget, 8, 'Разряд Бога грома (Тор)', events);
+          }
+        }
+      }
       if (unitId === 'mc_hank' && !state.winner) {
         piece.adrenalineActive = true;
         events.push(
@@ -510,6 +534,13 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         raidDmg = piece.attack + 6;
       } else if (unitId === 'sw_chewbacca' && piece.hp <= Math.floor(piece.maxHp * 0.5)) {
         raidDmg += 5;
+      } else if (unitId === 'av_hulk') {
+        raidDmg += getHulkGammaRageBonus(piece);
+      } else if (
+        unitId === 'cyb_starscream' &&
+        (bossAlly.frozenTurns > 0 || (bossAlly.stunnedTurns ?? 0) > 0 || (bossAlly.noAttackTurns ?? 0) > 0)
+      ) {
+        raidDmg = Math.round(raidDmg * 1.4);
       }
       if (unitId === 'tf2_sniper') {
         events.push(
@@ -523,6 +554,13 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         );
       }
       const killed = damageBossAlly(state, bossAlly, raidDmg, def.name, events);
+      if (killed && unitId === 'cyb_bumblebee') {
+        for (const [k, v] of Object.entries(piece.cooldowns)) {
+          if (typeof v === 'number' && v > 1) piece.cooldowns[k as keyof Piece['cooldowns']] = v - 1;
+          else if (v === 1) delete piece.cooldowns[k as keyof Piece['cooldowns']];
+        }
+        events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'КД -1!', color: 'amber' });
+      }
       if (killed && !isRangedAllyHit && isCellFree(state, action.to)) {
         piece.pos = { ...action.to };
         state.lastMove = { from, to: { ...action.to }, kind: 'capture', pieceId: piece.id };
@@ -579,6 +617,12 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         (state.boss.phase === 2 || state.boss.snapState === 'charging')
       ) {
         raidDmg += 4;
+      } else if (unitId === 'av_hulk') {
+        raidDmg += getHulkGammaRageBonus(piece);
+      } else if (unitId === 'cyb_shockwave') {
+        raidDmg = Math.round(raidDmg * 1.25);
+      } else if (unitId === 'cyb_starscream' && state.boss?.phase === 2) {
+        raidDmg = Math.round(raidDmg * 1.4);
       }
       if (unitId === 'tf2_sniper') {
         events.push(
@@ -597,6 +641,13 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         );
       }
       const killed = damageMinion(state, minion, raidDmg, def.name, events);
+      if (killed && unitId === 'cyb_bumblebee') {
+        for (const [k, v] of Object.entries(piece.cooldowns)) {
+          if (typeof v === 'number' && v > 1) piece.cooldowns[k as keyof Piece['cooldowns']] = v - 1;
+          else if (v === 1) delete piece.cooldowns[k as keyof Piece['cooldowns']];
+        }
+        events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'КД -1!', color: 'amber' });
+      }
       if (killed && !isRangedMinionHit) {
         piece.pos = { ...action.to };
         state.lastMove = { from, to: { ...action.to }, kind: 'capture', pieceId: piece.id };
@@ -902,14 +953,40 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           }
         }
 
-        // Zone step-on triggers (Web, Bloodstain, Portals, Mines, Gifts, Turret Crates, Sidious Electrified Tile)
+        // Bumblebee Nimble Scout: capturing in Chess reduces all active ability cooldowns by 1!
+        if (unitId === 'cyb_bumblebee' && capturedEnemy && state.mode !== 'boss_raid') {
+          for (const [k, v] of Object.entries(piece.cooldowns)) {
+            if (typeof v === 'number' && v > 1) piece.cooldowns[k as keyof Piece['cooldowns']] = v - 1;
+            else if (v === 1) delete piece.cooldowns[k as keyof Piece['cooldowns']];
+          }
+          events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'КД -1!', color: 'amber' });
+        }
+
+        // Thor God of Thunder in Chess: capturing stuns an adjacent enemy non-King for 1 turn!
+        if (unitId === 'av_thor' && capturedEnemy && state.mode !== 'boss_raid') {
+          const adjEnemy = state.pieces.find(
+            (e) =>
+              e.team !== piece.team &&
+              !isKingUnit(e) &&
+              chebyshevDist(e.pos, piece.pos) === 1
+          );
+          if (adjEnemy && !tryBlockControlWithKrypton(state, adjEnemy, events)) {
+            adjEnemy.stunnedTurns = Math.max(adjEnemy.stunnedTurns ?? 0, 1);
+            events.push(
+              { type: 'vfx_beam', kind: 'chain_lightning', from: { ...piece.pos }, to: { ...adjEnemy.pos } },
+              { type: 'floating_text', pos: { ...adjEnemy.pos }, text: 'ГРОМ!', color: 'cyan' }
+            );
+          }
+        }
+
+        // Zone step-on triggers (Web, Bloodstain, Portals, Mines, Gifts, Turret Crates, Sidious Electrified Tile, Megatron EMP Zone)
         const alivePiece = state.pieces.find((p) => p.id === piece.id);
         if (alivePiece && !bouncedBack) {
           if (state.mode === 'boss_raid' && !alivePiece.isBossAlly) {
             const shockZone = (state.zones ?? []).find(
               (z) => z.kind === 'electrified_tile' && samePos(z.pos, alivePiece.pos)
             );
-            if (shockZone) {
+            if (shockZone && !isImmuneToSlowAndTraps(alivePiece)) {
               state.zones = state.zones.filter((z) => z.id !== shockZone.id);
               events.push(
                 { type: 'vfx_burst', kind: 'hit', pos: { ...alivePiece.pos } },
@@ -917,6 +994,29 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
                 { type: 'sound', sfx: 'lightning' }
               );
               damageHeroInRaid(state, alivePiece, 10, 'Наэлектризованная клетка Сидиуса', events);
+            }
+
+            const empZone = (state.zones ?? []).find(
+              (z) => z.kind === 'emp_zone' && samePos(z.pos, alivePiece.pos)
+            );
+            if (empZone && !isImmuneToSlowAndTraps(alivePiece)) {
+              state.zones = state.zones.filter((z) => z.id !== empZone.id);
+              const def = getPieceDef(alivePiece);
+              for (const ab of def.abilities) {
+                if (ab.type === 'active') {
+                  alivePiece.cooldowns[ab.id] = (alivePiece.cooldowns[ab.id] ?? 0) + 1;
+                }
+              }
+              events.push(
+                { type: 'vfx_burst', kind: 'emp_pulse', pos: { ...alivePiece.pos } },
+                { type: 'floating_text', pos: { ...alivePiece.pos }, text: '⚡ ЭМИ +1 КД', color: 'violet' },
+                { type: 'sound', sfx: 'lightning' }
+              );
+              addLog(
+                state,
+                `ЭМИ-зона Мегатрона увеличила перезарядку способностей ${def.name} на +1 ход!`,
+                'warning'
+              );
             }
           }
           const steppedWeb = (state.zones ?? []).some(
@@ -1048,6 +1148,32 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
             addLog(
               state,
               `Аутрайдер достиг края доски и стал Корвусом Глейвом (${formatCoord(promoPiece.pos, boardSize)})!`,
+              'ability'
+            );
+          } else if (pUnit === 'av_antman') {
+            promoPiece.type = 'queen';
+            promoPiece.unitId = 'av_thor';
+            promoPiece.cooldowns = {};
+            events.push(
+              { type: 'floating_text', pos: { ...promoPiece.pos }, text: 'ТОР!', color: 'cyan' },
+              { type: 'vfx_burst', kind: 'revive', pos: { ...promoPiece.pos } }
+            );
+            addLog(
+              state,
+              `Человек-муравей достиг края доски и превратился в Тора (${formatCoord(promoPiece.pos, boardSize)})!`,
+              'ability'
+            );
+          } else if (pUnit === 'cyb_vehicon') {
+            promoPiece.type = 'queen';
+            promoPiece.unitId = 'cyb_shockwave';
+            promoPiece.cooldowns = {};
+            events.push(
+              { type: 'floating_text', pos: { ...promoPiece.pos }, text: 'ШОКВЕЙВ!', color: 'violet' },
+              { type: 'vfx_burst', kind: 'revive', pos: { ...promoPiece.pos } }
+            );
+            addLog(
+              state,
+              `Вехикон достиг края доски и превратился в Шоквейва (${formatCoord(promoPiece.pos, boardSize)})!`,
               'ability'
             );
           }
@@ -1219,6 +1345,18 @@ function tickPieceCooldowns(piece: Piece): void {
   if (piece.damageShieldTurns && piece.damageShieldTurns > 0) {
     piece.damageShieldTurns -= 1;
   }
+  if (piece.spiderSenseCd && piece.spiderSenseCd > 0) {
+    piece.spiderSenseCd -= 1;
+  }
+  if (piece.mysticShieldCd && piece.mysticShieldCd > 0) {
+    piece.mysticShieldCd -= 1;
+  }
+  if (piece.vehiconShieldCd && piece.vehiconShieldCd > 0) {
+    piece.vehiconShieldCd -= 1;
+  }
+  if (piece.beeDodgeCd && piece.beeDodgeCd > 0) {
+    piece.beeDodgeCd -= 1;
+  }
 }
 
 function finishChessTurn(state: GameState, events: GameEvent[]): void {
@@ -1326,6 +1464,10 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
 
   // Player TF2 Engineer Turrets auto-fire at Boss/Minions at end of squad round!
   tickTurretsForTeam(state, 'white', events);
+  if (state.winner) return;
+
+  // Autonomous Player NPC Ally (Optimus Prime in Megatron Boss Raid) acts before Boss turn!
+  executePlayerNpcAlliesTurn(state, events);
   if (state.winner) return;
 
   executeBossTurn(state, events);

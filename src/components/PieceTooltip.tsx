@@ -15,7 +15,8 @@ export type HoveredEntity =
   | { kind: 'minion'; minion: Minion }
   | { kind: 'obstacle'; obstacle: Obstacle }
   | { kind: 'lava'; turnsRemaining: number }
-  | { kind: 'electrified'; turnsRemaining: number };
+  | { kind: 'electrified'; turnsRemaining: number }
+  | { kind: 'emp'; turnsRemaining: number };
 
 interface PieceTooltipProps {
   entity: HoveredEntity | null;
@@ -69,7 +70,7 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
             <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-cyan-300">
               {def.chessRoleRu}
             </span>
-            {isBossMode && piece.type === 'king' && !piece.isBossAlly && (
+            {isBossMode && piece.type === 'king' && !piece.isBossAlly && !piece.isPlayerAlly && (
               <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold text-amber-300 ring-1 ring-amber-400/40">
                 <Crown className="h-3 w-3" /> Король
               </span>
@@ -78,6 +79,16 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
               <span className="inline-flex items-center gap-1 rounded bg-rose-500/25 px-1.5 py-0.5 text-[11px] font-bold text-rose-200 ring-1 ring-rose-400/50">
                 Союзник босса
               </span>
+            )}
+            {isBossMode && piece.isPlayerAlly && (
+              <>
+                <span className="inline-flex items-center gap-1 rounded bg-sky-600/30 px-1.5 py-0.5 text-[11px] font-bold text-amber-200 ring-1 ring-amber-300/60">
+                  СОЮЗНИК NPC (авто-ИИ)
+                </span>
+                <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold text-amber-200 ring-1 ring-amber-400/50">
+                  ⚡ Матрица: {piece.matrixCharge ?? 0}/3
+                </span>
+              </>
             )}
             {isBossMode && (
               <span className="inline-flex items-center gap-1 text-xs text-emerald-300">
@@ -244,19 +255,40 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
     );
   }
 
+  if (entity.kind === 'emp') {
+    return (
+      <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-fuchsia-400/55 bg-obsidian-900 px-3.5 py-2 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="font-bold text-fuchsia-300">⚡ ЭМИ-зона (Мегатрон)</span>
+          <span className="rounded bg-fuchsia-950/80 px-1.5 py-0.5 text-fuchsia-200 ring-1 ring-fuchsia-400/40">
+            Осталось ходов: {entity.turnsRemaining}
+          </span>
+        </div>
+        <span className="text-slate-300">
+          Перегрузка термоядра («Кошмар»): клетка проходима, но при заходе добавляет +1 к КД активных способностей фигуры.
+        </span>
+      </div>
+    );
+  }
+
   const isTurret = entity.obstacle.kind === 'turret';
   const isDebris = entity.obstacle.kind === 'reality_debris';
+  const isBoulder = entity.obstacle.kind === 'boulder';
   return (
     <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-500/40 bg-obsidian-900 px-3.5 py-2 text-xs">
       <div className="flex items-center gap-2">
         <span
-          className={`font-bold ${isTurret ? 'text-amber-300' : isDebris ? 'text-rose-300' : 'text-purple-300'}`}
+          className={`font-bold ${
+            isTurret ? 'text-amber-300' : isDebris ? 'text-rose-300' : isBoulder ? 'text-stone-300' : 'text-purple-300'
+          }`}
         >
           {isTurret
             ? 'Авто-турель (Инженер / Ящик)'
             : isDebris
               ? 'Обломок реальности (Танос)'
-              : 'Блок обсидиана (Стив)'}
+              : isBoulder
+                ? 'Каменный валун (Кинг Конг)'
+                : 'Блок обсидиана (Стив)'}
         </span>
         <span className="rounded bg-purple-900/60 px-1.5 py-0.5 text-purple-200">
           Осталось ходов: {entity.obstacle.turnsRemaining}
@@ -266,8 +298,10 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
         {isTurret
           ? 'В конце хода владельца автоматически стреляет по врагу на расстоянии 1 по прямой. Враг может её разрушить взятием.'
           : isDebris
-            ? 'Временная преграда Камня Реальности Таноса: блокирует проход, но разрушается пробивными способностями (Ора-Ора, Боукастер, ТНТ, Молот, Швырок).'
-            : 'Непроходимая преграда: блокирует движение, лучи, миньонов и останавливает рывок Глаза Ктулху.'}
+            ? 'Временная преграда Камня Реальности Таноса: блокирует проход, но разрушается пробивными способностями.'
+            : isBoulder
+              ? 'Каменная глыба Кинг Конга: разрушается пробивными атаками (на «Кошмаре» рядом с Конгом наносит ему +18 HP осколками!).'
+              : 'Непроходимая преграда: блокирует движение, лучи, миньонов и останавливает рывок Глаза Ктулху.'}
       </span>
     </div>
   );

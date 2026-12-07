@@ -338,11 +338,11 @@ describe('Board Breakers v1.5.0 Wave 1 Mechanics & Achievements', () => {
     expect(moves.some((m) => m.to.row === 4 && m.to.col === 3)).toBe(true); // sideways pounce
   });
 
-  it('has 44 unique achievements in Wave 2 (target 50) and enforces Constructor rules for old_school & david_goliath', () => {
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(44);
+  it('has 47 unique achievements in Wave 3 (target 50) and enforces Constructor rules for old_school & david_goliath', () => {
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(47);
     expect(PLATINUM_ACHIEVEMENTS_TARGET).toBe(50);
     const uniqueIds = new Set(ACHIEVEMENT_CATALOG.map((a) => a.id));
-    expect(uniqueIds.size).toBe(44);
+    expect(uniqueIds.size).toBe(47);
 
     const baseWin = createChessGame('chess_ai', {
       whiteFaction: 'crossover',

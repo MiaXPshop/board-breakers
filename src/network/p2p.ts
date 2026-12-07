@@ -8,6 +8,13 @@ import {
   resolveRtcConfiguration,
 } from './iceConfig';
 import {
+  ConnectMqttRoomOptions,
+  MqttSignalingHandle,
+  UnifiedDataChannel,
+  startMqttGuestSignaling,
+  startMqttHostSignaling,
+} from './mqttSignaling';
+import {
   P2PMessage,
   PeerRole,
   PROTOCOL_VERSION,
@@ -21,8 +28,8 @@ import {
 
 export const PUBLIC_ICE_SERVERS: RTCIceServer[] = [...FALLBACK_STUN_SERVERS];
 
-const HOST_OPEN_TIMEOUT_MS = 10_000;
-const GUEST_CONNECT_TIMEOUT_MS = 12_000;
+export const PEERJS_FAST_TIMEOUT_MS = 3_200;
+const GUEST_TOTAL_CONNECT_TIMEOUT_MS = 14_000;
 const HANDSHAKE_TIMEOUT_MS = 5_000;
 const HEARTBEAT_INTERVAL_MS = 3_000;
 const HEARTBEAT_TIMEOUT_MS = 9_000;
@@ -36,16 +43,31 @@ export type P2PConnectionStatus =
   | 'disconnected'
   | 'error';
 
+export type SignalingTransport = 'auto' | 'peerjs' | 'wss_mqtt' | 'hybrid';
+
+export interface SignalingInfo {
+  transport: SignalingTransport;
+  label: string;
+  brokerLabel?: string;
+}
+
 export interface P2PSessionCallbacks {
   localProfile?: PeerProfileSummary;
   onRoomReady?: (roomCode: string) => void;
   onIceConfigResolved?: (ice: ResolvedIceConfig) => void;
+  onSignalingChange?: (info: SignalingInfo) => void;
   onPeerProfile?: (profile: PeerProfileSummary) => void;
   onStatusChange: (status: P2PConnectionStatus) => void;
   onConnected: () => void;
   onMessage: (message: P2PMessage) => void;
   onPeerDisconnected: (reason: string) => void;
   onError: (message: string, code?: string) => void;
+}
+
+export interface P2PSessionOptions {
+  peerJsTimeoutMs?: number;
+  skipPeerJs?: boolean;
+  mqttOptions?: ConnectMqttRoomOptions;
 }
 
 export interface P2PSession {
@@ -62,18 +84,67 @@ function createPeerOptions(rtcConfig: RTCConfiguration = getCachedRtcConfigurati
   };
 }
 
+function wrapPeerJsConnection(conn: DataConnection): UnifiedDataChannel {
+  const pc = (conn as DataConnection & { peerConnection?: RTCPeerConnection }).peerConnection;
+  return {
+    get open() {
+      return Boolean(conn.open);
+    },
+    transport: 'peerjs',
+    peerConnection: pc,
+    send: (payload) => {
+      if (!conn.open) return false;
+      try {
+        conn.send(payload);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    close: () => {
+      try {
+        conn.close();
+      } catch {
+        // ignore
+      }
+    },
+    onOpen: (cb) => {
+      conn.on('open', cb);
+    },
+    onData: (cb) => {
+      conn.on('data', cb);
+    },
+    onClose: (cb) => {
+      conn.on('close', cb);
+    },
+    onError: (cb) => {
+      conn.on('error', cb);
+    },
+  };
+}
+
 /**
- * Starts a Host P2P v2 session using PeerJS:
- * - Exchanges `{ type: 'hello', version: 2, appVersion }` before admitting Guest to the match!
- * - Rejects legacy v1 or mismatched clients with a clear `version_mismatch` notice on both sides.
+ * Starts a Host P2P v5 session with dual signaling:
+ * 1. Tries PeerJS (`0.peerjs.com`) with a fast 3.2s timeout.
+ * 2. If PeerJS is blocked/slow (no VPN on mobile), switches silently to WSS-MQTT (`emqx -> hivemq`)
+ *    and creates a standard browser `RTCPeerConnection` + `DataChannel`.
+ * 3. Even if PeerJS succeeds, silently opens a background WSS-MQTT listener on the same room code
+ *    so mixed pairs (Wi-Fi/VPN Host + 4G no-VPN Guest) connect seamlessly!
  */
-export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
+export function createHostSession(
+  callbacks: P2PSessionCallbacks,
+  options: P2PSessionOptions = {}
+): P2PSession {
+  const peerTimeoutMs = options.peerJsTimeoutMs ?? PEERJS_FAST_TIMEOUT_MS;
   let peer: Peer | null = null;
-  let activeConn: DataConnection | null = null;
+  let mqttHandle: MqttSignalingHandle | null = null;
+  let activeChannel: UnifiedDataChannel | null = null;
   let roomCode = generateRoomCode(5);
+  let roomAnnounced = false;
   let destroyed = false;
   let connectedOnce = false;
   let handshakeComplete = false;
+  let switchedToMqttOnly = false;
   let openTimer: number | null = null;
   let handshakeTimer: number | null = null;
   let heartbeatTimer: number | null = null;
@@ -96,19 +167,14 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
   };
 
   const sendRaw = (msg: P2PMessage): boolean => {
-    if (destroyed || !activeConn || !activeConn.open) return false;
-    try {
-      activeConn.send(msg);
-      return true;
-    } catch {
-      return false;
-    }
+    if (destroyed || !activeChannel || !activeChannel.open) return false;
+    return activeChannel.send(msg);
   };
 
   const handlePeerLost = (reason: string) => {
     if (destroyed) return;
     clearTimers();
-    activeConn = null;
+    activeChannel = null;
     callbacks.onStatusChange('disconnected');
     callbacks.onPeerDisconnected(reason);
   };
@@ -117,7 +183,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
     if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
     lastPongAt = Date.now();
     heartbeatTimer = window.setInterval(() => {
-      if (destroyed || !activeConn || !activeConn.open) return;
+      if (destroyed || !activeChannel || !activeChannel.open) return;
       if (Date.now() - lastPongAt > HEARTBEAT_TIMEOUT_MS) {
         handlePeerLost('Потеряна связь с соперником (таймаут P2P-канала).');
         return;
@@ -127,7 +193,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
   };
 
   const rejectIncompatiblePeer = (
-    conn: DataConnection,
+    channel: UnifiedDataChannel,
     peerVersion: number | null,
     peerAppVersion?: string,
     overrideReason?: string
@@ -144,8 +210,8 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
     );
     const reason = overrideReason ?? compat.reason ?? formatPeerErrorMessage('version-mismatch');
     try {
-      if (conn.open) {
-        conn.send({
+      if (channel.open) {
+        channel.send({
           type: 'version_mismatch',
           protocolVersion: PROTOCOL_VERSION,
           appVersion: APP_VERSION,
@@ -158,25 +224,43 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       // ignore send errors
     }
     window.setTimeout(() => {
-      try {
-        conn.close();
-      } catch {
-        // ignore
-      }
+      channel.close();
     }, 120);
-    if (activeConn === conn) {
-      activeConn = null;
+    if (activeChannel === channel) {
+      activeChannel = null;
     }
     callbacks.onStatusChange('error');
     callbacks.onError(reason, 'version-mismatch');
   };
 
-  const attachConnection = (conn: DataConnection) => {
-    activeConn = conn;
+  const attachChannel = (channel: UnifiedDataChannel) => {
+    if (destroyed) {
+      channel.close();
+      return;
+    }
+    if (activeChannel && activeChannel.open && handshakeComplete) {
+      channel.onOpen(() => {
+        channel.send({
+          type: 'action_rejected',
+          reason: 'Комната уже заполнена.',
+        } satisfies P2PMessage);
+        channel.close();
+      });
+      if (channel.open) {
+        channel.send({
+          type: 'action_rejected',
+          reason: 'Комната уже заполнена.',
+        } satisfies P2PMessage);
+        channel.close();
+      }
+      return;
+    }
+
+    activeChannel = channel;
     handshakeComplete = false;
 
     const beginHandshake = () => {
-      if (destroyed || activeConn !== conn) return;
+      if (destroyed || activeChannel !== channel) return;
       sendRaw({
         type: 'hello',
         version: PROTOCOL_VERSION,
@@ -186,9 +270,9 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
 
       if (handshakeTimer !== null) window.clearTimeout(handshakeTimer);
       handshakeTimer = window.setTimeout(() => {
-        if (destroyed || handshakeComplete || activeConn !== conn) return;
+        if (destroyed || handshakeComplete || activeChannel !== channel) return;
         rejectIncompatiblePeer(
-          conn,
+          channel,
           null,
           undefined,
           `Несовместимые версии: у вас v${APP_VERSION} (протокол v${PROTOCOL_VERSION}), соперник не подтвердил протокол v${PROTOCOL_VERSION}. Обновите игру до одной версии.`
@@ -196,15 +280,15 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       }, HANDSHAKE_TIMEOUT_MS);
     };
 
-    conn.on('open', beginHandshake);
+    channel.onOpen(beginHandshake);
 
-    conn.on('data', (raw) => {
-      if (destroyed) return;
+    channel.onData((raw) => {
+      if (destroyed || activeChannel !== channel) return;
       const msg = parseP2PMessage(raw);
       if (!msg) return;
 
       if (msg.type === 'version_mismatch') {
-        rejectIncompatiblePeer(conn, msg.protocolVersion, msg.appVersion, msg.reason);
+        rejectIncompatiblePeer(channel, msg.protocolVersion, msg.appVersion, msg.reason);
         return;
       }
 
@@ -216,7 +300,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
           msg.appVersion
         );
         if (!compat.compatible) {
-          rejectIncompatiblePeer(conn, msg.version, msg.appVersion, compat.reason);
+          rejectIncompatiblePeer(channel, msg.version, msg.appVersion, compat.reason);
           return;
         }
         if (msg.profile) {
@@ -229,7 +313,19 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
             window.clearTimeout(handshakeTimer);
             handshakeTimer = null;
           }
-          // Guarantee Guest receives Host profile even if initial open raced Guest's data listener
+          // Close unused signaling once DataChannel handshake is locked in
+          if (channel.transport === 'peerjs') {
+            mqttHandle?.destroy();
+            mqttHandle = null;
+          } else {
+            mqttHandle?.closeSignalingOnly();
+            try {
+              peer?.destroy();
+            } catch {
+              // ignore
+            }
+            peer = null;
+          }
           sendRaw({
             type: 'hello',
             version: PROTOCOL_VERSION,
@@ -244,8 +340,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       }
 
       if (!handshakeComplete) {
-        // Peer sent gameplay message without v2 hello -> reject as incompatible version!
-        rejectIncompatiblePeer(conn, null, undefined);
+        rejectIncompatiblePeer(channel, null, undefined);
         return;
       }
 
@@ -267,24 +362,24 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       callbacks.onMessage(msg);
     });
 
-    conn.on('close', () => {
-      if (destroyed || activeConn !== conn) return;
+    channel.onClose(() => {
+      if (destroyed || activeChannel !== channel) return;
       if (handshakeComplete) {
         handlePeerLost('Соперник отключился или закрыл вкладку.');
       }
     });
 
-    conn.on('error', () => {
-      if (destroyed || activeConn !== conn) return;
+    channel.onError(() => {
+      if (destroyed || activeChannel !== channel) return;
       if (handshakeComplete) {
         handlePeerLost('Ошибка P2P-канала — соединение прервано.');
       }
     });
 
-    const pc = (conn as DataConnection & { peerConnection?: RTCPeerConnection }).peerConnection;
+    const pc = channel.peerConnection;
     if (pc) {
       const onIceChange = () => {
-        if (destroyed || activeConn !== conn || !handshakeComplete) return;
+        if (destroyed || activeChannel !== channel || !handshakeComplete) return;
         if (
           pc.iceConnectionState === 'failed' ||
           pc.iceConnectionState === 'closed' ||
@@ -298,7 +393,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       pc.addEventListener('connectionstatechange', onIceChange);
     }
 
-    if (conn.open) {
+    if (channel.open) {
       beginHandshake();
     }
   };
@@ -306,7 +401,8 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
   const onBeforeUnload = () => {
     sendRaw({ type: 'leave', reason: 'tab_closed' });
     try {
-      activeConn?.close();
+      activeChannel?.close();
+      mqttHandle?.destroy();
       peer?.destroy();
     } catch {
       // ignore
@@ -318,31 +414,123 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
     window.addEventListener('pagehide', onBeforeUnload);
   }
 
-  const startHostPeer = (rtcConfig: RTCConfiguration) => {
-    if (destroyed) return;
-    attempt += 1;
-    roomCode = generateRoomCode(5);
-    callbacks.onStatusChange('creating');
-
-    const peerId = toPeerId(roomCode);
-    const nextPeer = new Peer(peerId, createPeerOptions(rtcConfig));
-    peer = nextPeer;
-
-    openTimer = window.setTimeout(() => {
-      if (destroyed || peer !== nextPeer) return;
-      nextPeer.destroy();
-      callbacks.onStatusChange('error');
-      callbacks.onError(formatPeerErrorMessage('timeout'), 'timeout');
-    }, HOST_OPEN_TIMEOUT_MS);
-
-    nextPeer.on('open', () => {
-      if (destroyed || peer !== nextPeer) return;
+  const startMqttFallback = (rtcConfig: RTCConfiguration, isBackgroundHybrid: boolean) => {
+    if (destroyed || mqttHandle) return;
+    if (!isBackgroundHybrid) {
+      switchedToMqttOnly = true;
       if (openTimer !== null) {
         window.clearTimeout(openTimer);
         openTimer = null;
       }
-      callbacks.onStatusChange('waiting_guest');
-      callbacks.onRoomReady?.(roomCode);
+      if (peer) {
+        try {
+          peer.destroy();
+        } catch {
+          // ignore
+        }
+        peer = null;
+      }
+    }
+
+    void startMqttHostSignaling({
+      roomCode,
+      rtcConfig,
+      isRoomOccupied: () => Boolean(activeChannel && activeChannel.open && handshakeComplete),
+      onChannel: (ch) => {
+        if (destroyed) {
+          ch.close();
+          return;
+        }
+        if (handshakeComplete) {
+          ch.close();
+          return;
+        }
+        attachChannel(ch);
+      },
+      options: options.mqttOptions,
+    })
+      .then((handle) => {
+        if (destroyed || handshakeComplete) {
+          handle.destroy();
+          return;
+        }
+        mqttHandle = handle;
+        if (isBackgroundHybrid && peer) {
+          callbacks.onSignalingChange?.({
+            transport: 'hybrid',
+            label: `PeerJS + WSS Relay (${handle.broker.label})`,
+            brokerLabel: handle.broker.label,
+          });
+        } else {
+          callbacks.onSignalingChange?.({
+            transport: 'wss_mqtt',
+            label: `WSS Relay (${handle.broker.label}, без VPN)`,
+            brokerLabel: handle.broker.label,
+          });
+          if (!roomAnnounced) {
+            roomAnnounced = true;
+            callbacks.onStatusChange('waiting_guest');
+            callbacks.onRoomReady?.(roomCode);
+          }
+        }
+      })
+      .catch(() => {
+        if (destroyed || isBackgroundHybrid || roomAnnounced) return;
+        clearTimers();
+        callbacks.onStatusChange('error');
+        callbacks.onError(
+          'Не удалось подключиться ни к PeerJS, ни к резервному WSS Relay. Проверьте интернет и попробуйте снова.',
+          'network'
+        );
+      });
+  };
+
+  const startHostPeer = (rtcConfig: RTCConfiguration) => {
+    if (destroyed) return;
+    if (options.skipPeerJs) {
+      startMqttFallback(rtcConfig, false);
+      return;
+    }
+
+    attempt += 1;
+    if (attempt > 1) {
+      roomCode = generateRoomCode(5);
+    }
+    callbacks.onStatusChange('creating');
+
+    const peerId = toPeerId(roomCode);
+    let nextPeer: Peer;
+    try {
+      nextPeer = new Peer(peerId, createPeerOptions(rtcConfig));
+    } catch {
+      startMqttFallback(rtcConfig, false);
+      return;
+    }
+    peer = nextPeer;
+
+    openTimer = window.setTimeout(() => {
+      if (destroyed || peer !== nextPeer || roomAnnounced || switchedToMqttOnly) return;
+      // Silent automatic fallback to WSS-MQTT when 0.peerjs.com is slow/blocked without VPN!
+      startMqttFallback(rtcConfig, false);
+    }, peerTimeoutMs);
+
+    nextPeer.on('open', () => {
+      if (destroyed || peer !== nextPeer || switchedToMqttOnly) return;
+      if (openTimer !== null) {
+        window.clearTimeout(openTimer);
+        openTimer = null;
+      }
+      callbacks.onSignalingChange?.({
+        transport: 'peerjs',
+        label: 'PeerJS',
+      });
+      if (!roomAnnounced) {
+        roomAnnounced = true;
+        callbacks.onStatusChange('waiting_guest');
+        callbacks.onRoomReady?.(roomCode);
+      }
+      // Also attach silent background WSS-MQTT listener for mixed networks (VPN/Wi-Fi + 4G no-VPN)
+      startMqttFallback(rtcConfig, true);
     });
 
     nextPeer.on('connection', (conn) => {
@@ -350,44 +538,35 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
         conn.close();
         return;
       }
-      if (activeConn && activeConn.open && handshakeComplete) {
-        conn.on('open', () => {
-          conn.send({ type: 'action_rejected', reason: 'Комната уже заполнена.' } satisfies P2PMessage);
-          conn.close();
-        });
-        return;
-      }
-      attachConnection(conn);
+      attachChannel(wrapPeerJsConnection(conn));
     });
 
     nextPeer.on('error', (err) => {
-      if (destroyed || peer !== nextPeer) return;
+      if (destroyed || peer !== nextPeer || switchedToMqttOnly) return;
       const errType = (err as { type?: string })?.type;
 
-      if (errType === 'unavailable-id' && !connectedOnce && attempt < MAX_HOST_ID_RETRIES) {
+      if (errType === 'unavailable-id' && !connectedOnce && !roomAnnounced && attempt < MAX_HOST_ID_RETRIES) {
         clearTimers();
         nextPeer.destroy();
         startHostPeer(rtcConfig);
         return;
       }
 
-      if (connectedOnce && (!activeConn || !activeConn.open)) {
-        handlePeerLost(formatPeerErrorMessage(errType, err.message));
+      if (!connectedOnce && !roomAnnounced) {
+        // Silent automatic fallback to WSS-MQTT instead of failing on blocked PeerJS!
+        startMqttFallback(rtcConfig, false);
         return;
       }
 
-      if (!connectedOnce) {
-        clearTimers();
-        callbacks.onStatusChange('error');
-        callbacks.onError(formatPeerErrorMessage(errType, err.message), errType);
+      if (connectedOnce && (!activeChannel || !activeChannel.open)) {
+        handlePeerLost(formatPeerErrorMessage(errType, err.message));
       }
     });
 
     nextPeer.on('disconnected', () => {
-      if (destroyed || peer !== nextPeer) return;
-      if (!connectedOnce) {
-        callbacks.onStatusChange('error');
-        callbacks.onError(formatPeerErrorMessage('disconnected'), 'disconnected');
+      if (destroyed || peer !== nextPeer || switchedToMqttOnly) return;
+      if (!connectedOnce && !roomAnnounced) {
+        startMqttFallback(rtcConfig, false);
       }
     });
   };
@@ -415,11 +594,17 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
         window.removeEventListener('pagehide', onBeforeUnload);
       }
       try {
-        activeConn?.close();
+        activeChannel?.close();
       } catch {
         // ignore
       }
-      activeConn = null;
+      activeChannel = null;
+      try {
+        mqttHandle?.destroy();
+      } catch {
+        // ignore
+      }
+      mqttHandle = null;
       try {
         peer?.destroy();
       } catch {
@@ -431,11 +616,13 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
 }
 
 /**
- * Connects as a Guest to an existing Host room code with strict P2P v2 version handshake.
+ * Connects as a Guest to an existing Host room code with dual signaling (PeerJS 3.2s -> WSS-MQTT fallback)
+ * and strict P2P v5 version handshake.
  */
 export function joinGuestSession(
   rawRoomCode: string,
-  callbacks: P2PSessionCallbacks
+  callbacks: P2PSessionCallbacks,
+  options: P2PSessionOptions = {}
 ): P2PSession | null {
   const normalized = normalizeRoomCode(rawRoomCode);
   if (!normalized) {
@@ -444,21 +631,29 @@ export function joinGuestSession(
     return null;
   }
 
+  const peerTimeoutMs = options.peerJsTimeoutMs ?? PEERJS_FAST_TIMEOUT_MS;
   let peer: Peer | null = null;
-  let conn: DataConnection | null = null;
+  let mqttHandle: MqttSignalingHandle | null = null;
+  let activeChannel: UnifiedDataChannel | null = null;
   let destroyed = false;
   let connectedOnce = false;
   let handshakeComplete = false;
   let versionRejected = false;
-  let connectTimer: number | null = null;
+  let fellBackToMqtt = false;
+  let peerFastTimer: number | null = null;
+  let totalConnectTimer: number | null = null;
   let handshakeTimer: number | null = null;
   let heartbeatTimer: number | null = null;
   let lastPongAt = Date.now();
 
   const clearTimers = () => {
-    if (connectTimer !== null) {
-      window.clearTimeout(connectTimer);
-      connectTimer = null;
+    if (peerFastTimer !== null) {
+      window.clearTimeout(peerFastTimer);
+      peerFastTimer = null;
+    }
+    if (totalConnectTimer !== null) {
+      window.clearTimeout(totalConnectTimer);
+      totalConnectTimer = null;
     }
     if (handshakeTimer !== null) {
       window.clearTimeout(handshakeTimer);
@@ -471,19 +666,14 @@ export function joinGuestSession(
   };
 
   const sendRaw = (msg: P2PMessage): boolean => {
-    if (destroyed || !conn || !conn.open) return false;
-    try {
-      conn.send(msg);
-      return true;
-    } catch {
-      return false;
-    }
+    if (destroyed || !activeChannel || !activeChannel.open) return false;
+    return activeChannel.send(msg);
   };
 
   const handlePeerLost = (reason: string) => {
     if (destroyed) return;
     clearTimers();
-    conn = null;
+    activeChannel = null;
     callbacks.onStatusChange('disconnected');
     callbacks.onPeerDisconnected(reason);
   };
@@ -493,11 +683,11 @@ export function joinGuestSession(
     versionRejected = true;
     clearTimers();
     try {
-      conn?.close();
+      activeChannel?.close();
     } catch {
       // ignore
     }
-    conn = null;
+    activeChannel = null;
     callbacks.onStatusChange('error');
     callbacks.onError(reason, 'version-mismatch');
   };
@@ -506,7 +696,7 @@ export function joinGuestSession(
     if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
     lastPongAt = Date.now();
     heartbeatTimer = window.setInterval(() => {
-      if (destroyed || !conn || !conn.open) return;
+      if (destroyed || !activeChannel || !activeChannel.open) return;
       if (Date.now() - lastPongAt > HEARTBEAT_TIMEOUT_MS) {
         handlePeerLost('Потеряна связь с Хостом (таймаут P2P-канала).');
         return;
@@ -518,7 +708,8 @@ export function joinGuestSession(
   const onBeforeUnload = () => {
     sendRaw({ type: 'leave', reason: 'tab_closed' });
     try {
-      conn?.close();
+      activeChannel?.close();
+      mqttHandle?.destroy();
       peer?.destroy();
     } catch {
       // ignore
@@ -530,187 +721,307 @@ export function joinGuestSession(
     window.addEventListener('pagehide', onBeforeUnload);
   }
 
+  const attachGuestChannel = (channel: UnifiedDataChannel) => {
+    if (destroyed || versionRejected) {
+      channel.close();
+      return;
+    }
+    activeChannel = channel;
+
+    const handleChannelOpen = () => {
+      if (destroyed || activeChannel !== channel || versionRejected) return;
+      if (peerFastTimer !== null) {
+        window.clearTimeout(peerFastTimer);
+        peerFastTimer = null;
+      }
+      if (totalConnectTimer !== null) {
+        window.clearTimeout(totalConnectTimer);
+        totalConnectTimer = null;
+      }
+
+      sendRaw({
+        type: 'hello',
+        version: PROTOCOL_VERSION,
+        appVersion: APP_VERSION,
+        ...(callbacks.localProfile ? { profile: callbacks.localProfile } : {}),
+      });
+
+      if (handshakeTimer !== null) window.clearTimeout(handshakeTimer);
+      handshakeTimer = window.setTimeout(() => {
+        if (destroyed || handshakeComplete || versionRejected || activeChannel !== channel) return;
+        const compat = checkProtocolCompatibility(PROTOCOL_VERSION, APP_VERSION, null);
+        abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+      }, HANDSHAKE_TIMEOUT_MS);
+    };
+
+    channel.onOpen(handleChannelOpen);
+
+    channel.onData((raw) => {
+      if (destroyed || versionRejected || activeChannel !== channel) return;
+      const msg = parseP2PMessage(raw);
+      if (!msg) return;
+
+      if (msg.type === 'version_mismatch') {
+        abortVersionMismatch(msg.reason);
+        return;
+      }
+
+      if (msg.type === 'hello') {
+        const compat = checkProtocolCompatibility(
+          PROTOCOL_VERSION,
+          APP_VERSION,
+          msg.version,
+          msg.appVersion
+        );
+        if (!compat.compatible) {
+          abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+          return;
+        }
+        if (msg.profile) {
+          callbacks.onPeerProfile?.(msg.profile);
+        }
+        if (!handshakeComplete) {
+          handshakeComplete = true;
+          connectedOnce = true;
+          if (handshakeTimer !== null) {
+            window.clearTimeout(handshakeTimer);
+            handshakeTimer = null;
+          }
+          if (channel.transport === 'wss_mqtt') {
+            mqttHandle?.closeSignalingOnly();
+          }
+          callbacks.onStatusChange('connected');
+          startHeartbeat();
+          callbacks.onConnected();
+        }
+        return;
+      }
+
+      if (msg.type === 'sync_state') {
+        if (msg.protocolVersion !== PROTOCOL_VERSION) {
+          const compat = checkProtocolCompatibility(
+            PROTOCOL_VERSION,
+            APP_VERSION,
+            msg.protocolVersion ?? 1
+          );
+          abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+          return;
+        }
+        if (!handshakeComplete) {
+          handshakeComplete = true;
+          connectedOnce = true;
+          if (handshakeTimer !== null) {
+            window.clearTimeout(handshakeTimer);
+            handshakeTimer = null;
+          }
+          if (channel.transport === 'wss_mqtt') {
+            mqttHandle?.closeSignalingOnly();
+          }
+          callbacks.onStatusChange('connected');
+          startHeartbeat();
+          callbacks.onConnected();
+        }
+      }
+
+      if (msg.type === 'ping') {
+        lastPongAt = Date.now();
+        sendRaw({ type: 'pong', ts: msg.ts });
+        return;
+      }
+      if (msg.type === 'pong') {
+        lastPongAt = Date.now();
+        return;
+      }
+      if (msg.type === 'leave') {
+        handlePeerLost('Хост закрыл комнату и покинул игру.');
+        return;
+      }
+
+      lastPongAt = Date.now();
+      callbacks.onMessage(msg);
+    });
+
+    channel.onClose(() => {
+      if (destroyed || versionRejected || activeChannel !== channel) return;
+      if (connectedOnce) {
+        handlePeerLost('Хост отключился или закрыл вкладку.');
+      } else if (channel.transport === 'wss_mqtt') {
+        clearTimers();
+        callbacks.onStatusChange('error');
+        callbacks.onError(formatPeerErrorMessage('peer-unavailable'), 'peer-unavailable');
+      }
+    });
+
+    channel.onError(() => {
+      if (destroyed || versionRejected || activeChannel !== channel) return;
+      if (connectedOnce) {
+        handlePeerLost('Ошибка P2P-канала — соединение прервано.');
+      } else if (channel.transport === 'wss_mqtt') {
+        clearTimers();
+        callbacks.onStatusChange('error');
+        callbacks.onError(formatPeerErrorMessage('webrtc'), 'webrtc');
+      }
+    });
+
+    const pc = channel.peerConnection;
+    if (pc) {
+      const onIceChange = () => {
+        if (destroyed || versionRejected || activeChannel !== channel) return;
+        const iceFailed = pc.iceConnectionState === 'failed' || pc.connectionState === 'failed';
+        const iceClosed = pc.iceConnectionState === 'closed' || pc.connectionState === 'closed';
+        if (!connectedOnce && iceFailed && channel.transport === 'wss_mqtt') {
+          clearTimers();
+          callbacks.onStatusChange('error');
+          callbacks.onError(formatPeerErrorMessage('webrtc'), 'webrtc');
+          return;
+        }
+        if (connectedOnce && (iceFailed || iceClosed)) {
+          handlePeerLost('Хост отключился или закрыл вкладку.');
+        }
+      };
+      pc.addEventListener('iceconnectionstatechange', onIceChange);
+      pc.addEventListener('connectionstatechange', onIceChange);
+    }
+
+    if (channel.open) {
+      handleChannelOpen();
+    }
+  };
+
   callbacks.onStatusChange('connecting');
+
+  const switchGuestToMqtt = (rtcConfig: RTCConfiguration) => {
+    if (destroyed || connectedOnce || versionRejected || fellBackToMqtt) return;
+    fellBackToMqtt = true;
+    if (peerFastTimer !== null) {
+      window.clearTimeout(peerFastTimer);
+      peerFastTimer = null;
+    }
+    if (activeChannel && activeChannel.transport === 'peerjs') {
+      activeChannel.close();
+      activeChannel = null;
+    }
+    if (peer) {
+      try {
+        peer.destroy();
+      } catch {
+        // ignore
+      }
+      peer = null;
+    }
+
+    void startMqttGuestSignaling({
+      roomCode: normalized,
+      rtcConfig,
+      onChannel: (ch) => {
+        if (destroyed || connectedOnce) {
+          ch.close();
+          return;
+        }
+        attachGuestChannel(ch);
+      },
+      onRoomFull: () => {
+        if (destroyed) return;
+        clearTimers();
+        mqttHandle?.destroy();
+        mqttHandle = null;
+        callbacks.onStatusChange('error');
+        callbacks.onError('Комната уже заполнена.', 'room-full');
+      },
+      options: options.mqttOptions,
+    })
+      .then((handle) => {
+        if (destroyed || connectedOnce) {
+          handle.destroy();
+          return;
+        }
+        mqttHandle = handle;
+        callbacks.onSignalingChange?.({
+          transport: 'wss_mqtt',
+          label: `WSS Relay (${handle.broker.label}, без VPN)`,
+          brokerLabel: handle.broker.label,
+        });
+      })
+      .catch(() => {
+        if (destroyed || connectedOnce || versionRejected) return;
+        clearTimers();
+        callbacks.onStatusChange('error');
+        callbacks.onError(
+          'Не удалось подключиться к комнате ни через PeerJS, ни через резервный WSS Relay. Проверьте код и интернет.',
+          'network'
+        );
+      });
+  };
 
   const startGuestPeer = (rtcConfig: RTCConfiguration) => {
     if (destroyed) return;
-    const guestPeer = new Peer(createPeerOptions(rtcConfig));
-    peer = guestPeer;
 
-    connectTimer = window.setTimeout(() => {
+    totalConnectTimer = window.setTimeout(() => {
       if (destroyed || connectedOnce || versionRejected) return;
       destroyed = true;
       clearTimers();
       try {
-        conn?.close();
-        guestPeer.destroy();
+        activeChannel?.close();
+        mqttHandle?.destroy();
+        peer?.destroy();
       } catch {
         // ignore
       }
       callbacks.onStatusChange('error');
       callbacks.onError(formatPeerErrorMessage('timeout'), 'timeout');
-    }, GUEST_CONNECT_TIMEOUT_MS);
+    }, GUEST_TOTAL_CONNECT_TIMEOUT_MS);
+
+    if (options.skipPeerJs) {
+      switchGuestToMqtt(rtcConfig);
+      return;
+    }
+
+    let guestPeer: Peer;
+    try {
+      guestPeer = new Peer(createPeerOptions(rtcConfig));
+    } catch {
+      switchGuestToMqtt(rtcConfig);
+      return;
+    }
+    peer = guestPeer;
+
+    // Fast 3.2s fallback timer covering both PeerJS open AND host connect!
+    peerFastTimer = window.setTimeout(() => {
+      if (destroyed || connectedOnce || versionRejected || fellBackToMqtt) return;
+      if (activeChannel?.open) return;
+      switchGuestToMqtt(rtcConfig);
+    }, peerTimeoutMs);
 
     guestPeer.on('open', () => {
-      if (destroyed || peer !== guestPeer) return;
+      if (destroyed || peer !== guestPeer || fellBackToMqtt) return;
+      callbacks.onSignalingChange?.({
+        transport: 'peerjs',
+        label: 'PeerJS',
+      });
       const hostPeerId = toPeerId(normalized);
       const dataConn = guestPeer.connect(hostPeerId, {
         reliable: true,
         serialization: 'json',
       });
-      conn = dataConn;
-
-      dataConn.on('open', () => {
-        if (destroyed) return;
-        if (connectTimer !== null) {
-          window.clearTimeout(connectTimer);
-          connectTimer = null;
-        }
-        sendRaw({
-          type: 'hello',
-          version: PROTOCOL_VERSION,
-          appVersion: APP_VERSION,
-          ...(callbacks.localProfile ? { profile: callbacks.localProfile } : {}),
-        });
-
-        handshakeTimer = window.setTimeout(() => {
-          if (destroyed || handshakeComplete || versionRejected) return;
-          const compat = checkProtocolCompatibility(PROTOCOL_VERSION, APP_VERSION, null);
-          abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
-        }, HANDSHAKE_TIMEOUT_MS);
-      });
-
-      dataConn.on('data', (raw) => {
-        if (destroyed || versionRejected) return;
-        const msg = parseP2PMessage(raw);
-        if (!msg) return;
-
-        if (msg.type === 'version_mismatch') {
-          abortVersionMismatch(msg.reason);
-          return;
-        }
-
-        if (msg.type === 'hello') {
-          const compat = checkProtocolCompatibility(
-            PROTOCOL_VERSION,
-            APP_VERSION,
-            msg.version,
-            msg.appVersion
-          );
-          if (!compat.compatible) {
-            abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
-            return;
-          }
-          if (msg.profile) {
-            callbacks.onPeerProfile?.(msg.profile);
-          }
-          if (!handshakeComplete) {
-            handshakeComplete = true;
-            connectedOnce = true;
-            if (handshakeTimer !== null) {
-              window.clearTimeout(handshakeTimer);
-              handshakeTimer = null;
-            }
-            callbacks.onStatusChange('connected');
-            startHeartbeat();
-            callbacks.onConnected();
-          }
-          return;
-        }
-
-        if (msg.type === 'sync_state') {
-          if (msg.protocolVersion !== PROTOCOL_VERSION) {
-            const compat = checkProtocolCompatibility(
-              PROTOCOL_VERSION,
-              APP_VERSION,
-              msg.protocolVersion ?? 1
-            );
-            abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
-            return;
-          }
-          if (!handshakeComplete) {
-            handshakeComplete = true;
-            connectedOnce = true;
-            if (handshakeTimer !== null) {
-              window.clearTimeout(handshakeTimer);
-              handshakeTimer = null;
-            }
-            callbacks.onStatusChange('connected');
-            startHeartbeat();
-            callbacks.onConnected();
-          }
-        }
-
-        if (msg.type === 'ping') {
-          lastPongAt = Date.now();
-          sendRaw({ type: 'pong', ts: msg.ts });
-          return;
-        }
-        if (msg.type === 'pong') {
-          lastPongAt = Date.now();
-          return;
-        }
-        if (msg.type === 'leave') {
-          handlePeerLost('Хост закрыл комнату и покинул игру.');
-          return;
-        }
-
-        lastPongAt = Date.now();
-        callbacks.onMessage(msg);
-      });
-
-      dataConn.on('close', () => {
-        if (destroyed || versionRejected) return;
-        if (connectedOnce) {
-          handlePeerLost('Хост отключился или закрыл вкладку.');
-        } else {
-          clearTimers();
-          callbacks.onStatusChange('error');
-          callbacks.onError(formatPeerErrorMessage('peer-unavailable'), 'peer-unavailable');
-        }
-      });
-
-      dataConn.on('error', () => {
-        if (destroyed || versionRejected) return;
-        if (connectedOnce) {
-          handlePeerLost('Ошибка P2P-канала — соединение прервано.');
-        } else {
-          clearTimers();
-          callbacks.onStatusChange('error');
-          callbacks.onError(formatPeerErrorMessage('webrtc'), 'webrtc');
-        }
-      });
-
-      const pc = (dataConn as DataConnection & { peerConnection?: RTCPeerConnection }).peerConnection;
-      if (pc) {
-        const onIceChange = () => {
-          if (destroyed || versionRejected) return;
-          const iceFailed = pc.iceConnectionState === 'failed' || pc.connectionState === 'failed';
-          const iceClosed = pc.iceConnectionState === 'closed' || pc.connectionState === 'closed';
-          if (!connectedOnce && iceFailed) {
-            clearTimers();
-            callbacks.onStatusChange('error');
-            callbacks.onError(formatPeerErrorMessage('webrtc'), 'webrtc');
-            return;
-          }
-          if (connectedOnce && (iceFailed || iceClosed)) {
-            handlePeerLost('Хост отключился или закрыл вкладку.');
-          }
-        };
-        pc.addEventListener('iceconnectionstatechange', onIceChange);
-        pc.addEventListener('connectionstatechange', onIceChange);
-      }
+      attachGuestChannel(wrapPeerJsConnection(dataConn));
     });
 
     guestPeer.on('error', (err) => {
-      if (destroyed || peer !== guestPeer || versionRejected) return;
+      if (destroyed || peer !== guestPeer || versionRejected || fellBackToMqtt) return;
       const errType = (err as { type?: string })?.type;
+      if (!connectedOnce) {
+        // Silent automatic fallback to WSS-MQTT (covers blocked PeerJS OR host listening on WSS-MQTT!)
+        switchGuestToMqtt(rtcConfig);
+        return;
+      }
       clearTimers();
-      if (connectedOnce) {
-        handlePeerLost(formatPeerErrorMessage(errType, err.message));
-      } else {
-        callbacks.onStatusChange('error');
-        callbacks.onError(formatPeerErrorMessage(errType, err.message), errType);
+      handlePeerLost(formatPeerErrorMessage(errType, err.message));
+    });
+
+    guestPeer.on('disconnected', () => {
+      if (destroyed || peer !== guestPeer || versionRejected || fellBackToMqtt) return;
+      if (!connectedOnce) {
+        switchGuestToMqtt(rtcConfig);
       }
     });
   };
@@ -737,11 +1048,17 @@ export function joinGuestSession(
         window.removeEventListener('pagehide', onBeforeUnload);
       }
       try {
-        conn?.close();
+        activeChannel?.close();
       } catch {
         // ignore
       }
-      conn = null;
+      activeChannel = null;
+      try {
+        mqttHandle?.destroy();
+      } catch {
+        // ignore
+      }
+      mqttHandle = null;
       try {
         peer?.destroy();
       } catch {

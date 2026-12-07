@@ -24,6 +24,7 @@ import { GameState, MoveOption, Piece, Pos, Team } from './types';
  */
 export function getLegalMoves(state: GameState, piece: Piece): MoveOption[] {
   if (state.winner) return [];
+  if (piece.isPlayerAlly) return [];
   if (piece.frozenTurns > 0 || (piece.stunnedTurns ?? 0) > 0) return [];
   if ((piece.reloadTurns ?? 0) > 0) return [];
   if (piece.webbedStage === 1) return [];
@@ -386,6 +387,25 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
             piece.pos.row === startRow &&
             inBounds(twoStep, boardSize) &&
             !enemyHellfire2 &&
+            !getObstacleAt(state, twoStep) &&
+            !getPieceAt(state, twoStep) &&
+            !(state.neutrals ?? []).some((n) => samePos(n.pos, twoStep))
+          ) {
+            moves.push({ to: twoStep, isAttack: false });
+          }
+        } else if (resolvePieceUnitId(piece) === 'av_antman') {
+          // Ant-Man Quantum Shrink: can slip through a friendly piece directly ahead onto the free square beyond!
+          const blocker = getPieceAt(state, oneStep);
+          const twoStep = { row: piece.pos.row + dir * 2, col: piece.pos.col };
+          const enemyHellfire2 = (state.zones ?? []).some(
+            (z) => z.kind === 'hellfire' && z.owner !== piece.team && samePos(z.pos, twoStep)
+          );
+          if (
+            blocker &&
+            blocker.team === piece.team &&
+            inBounds(twoStep, boardSize) &&
+            !enemyHellfire2 &&
+            !hasZoneKindAt(state, twoStep, 'scorched_lava') &&
             !getObstacleAt(state, twoStep) &&
             !getPieceAt(state, twoStep) &&
             !(state.neutrals ?? []).some((n) => samePos(n.pos, twoStep))

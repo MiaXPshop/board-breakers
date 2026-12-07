@@ -10,7 +10,8 @@ export type AvatarFrameId =
   | 'grand_tactician'
   | 'menacing_jojo'
   | 'nightmare_aura'
-  | 'infinity_stones';
+  | 'infinity_stones'
+  | 'cybertron_matrix';
 
 export type FrameUnlockAchievementId =
   | 'ability_master_50'
@@ -21,7 +22,8 @@ export type FrameUnlockAchievementId =
   | 'constructor_12x12_win'
   | 'yare_yare'
   | 'nightmare_first'
-  | 'cosmic_conqueror';
+  | 'cosmic_conqueror'
+  | 'back_to_back';
 
 export interface AvatarFrameDef {
   id: AvatarFrameId;
@@ -138,6 +140,15 @@ export const AVATAR_FRAMES: readonly AvatarFrameDef[] = [
     rarity: 'rare',
     unlockAchievementId: 'cosmic_conqueror',
     unlockHint: 'Достижение «Повелитель космоса» (победить Дарта Сидиуса и Таноса)',
+    animated: true,
+  },
+  {
+    id: 'cybertron_matrix',
+    name: 'Матрица Лидерства',
+    description: 'Сияющее ядро Кибертрона в золотой оправе Автоботов — символ союза с Оптимусом Праймом.',
+    rarity: 'rare',
+    unlockAchievementId: 'back_to_back',
+    unlockHint: 'Достижение «Спина к спине» (победить Мегатрона, сохранив NPC Оптимуса живым)',
     animated: true,
   },
 ];

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { getAbilityAvailability } from '../abilities';
 import { chooseAiAction } from '../ai';
-import { chebyshevDist, getBossAllies, getRaidHeroes, isBossAt, manhattanDist, samePos } from '../board';
+import {
+  chebyshevDist,
+  getBossAllies,
+  getPlayerAllies,
+  getRaidHeroes,
+  isBossAt,
+  manhattanDist,
+  samePos,
+} from '../board';
 import { getActiveAbilities } from '../characters';
 import { isKingUnit } from '../factions';
 import { applyGameAction, createBossGame, createChessGame } from '../gameReducer';
@@ -64,6 +72,8 @@ function buildDangerMap(state: GameState): DangerMap {
   for (const z of state.zones ?? []) {
     if (z.kind === 'electrified_tile') {
       addAmb(z.pos, 14);
+    } else if (z.kind === 'emp_zone') {
+      addAmb(z.pos, 8);
     }
   }
 
@@ -233,7 +243,7 @@ function scoreRaidBoard(state: GameState, initialBossHp: number, bossJustActed: 
     if (ba.frozenTurns > 0 || (ba.stunnedTurns ?? 0) > 0) score += 65;
   }
 
-  // 5. Engineer Turrets & Obsidian blocking Eye dashes
+  // 5. Engineer Turrets, Obsidian blocking Eye dashes & NPC Optimus Prime survival bonus
   for (const obs of state.obstacles) {
     if (obs.kind === 'turret' && obs.owner === 'white') score += 140;
     if (obs.kind === 'obsidian' && boss.id === 'eye_of_cthulhu') {
@@ -242,6 +252,12 @@ function scoreRaidBoard(state: GameState, initialBossHp: number, bossJustActed: 
       );
       if (inDash) score += 260;
     }
+  }
+  for (const opt of getPlayerAllies(state)) {
+    score += 360 + opt.hp * 6;
+  }
+  if (boss.id === 'megatron' && (boss.cyberShieldTurns ?? 0) === 0) {
+    score += 120;
   }
 
   return score;
@@ -284,7 +300,18 @@ function quickActionPriority(state: GameState, action: GameAction, danger: Dange
       action.abilityId === 'mc_c4_blast' ||
       action.abilityId === 'mc_hook_jump' ||
       action.abilityId === 'sw_jedi_guard' ||
-      action.abilityId === 'bo_hammer_slam'
+      action.abilityId === 'bo_hammer_slam' ||
+      action.abilityId === 'av_hulk_smash' ||
+      action.abilityId === 'av_stormbreaker' ||
+      action.abilityId === 'av_mjolnir_throw' ||
+      action.abilityId === 'av_unibeam' ||
+      action.abilityId === 'av_sling_portal' ||
+      action.abilityId === 'cyb_orbital_beam' ||
+      action.abilityId === 'cyb_logic_disrupt' ||
+      action.abilityId === 'cyb_twin_cannons' ||
+      action.abilityId === 'cyb_bastion_guard' ||
+      action.abilityId === 'cyb_cassette_deploy' ||
+      action.abilityId === 'cyb_sonic_wave'
     ) {
       p += 140;
     }
@@ -412,6 +439,7 @@ interface RaidPlaytestResult {
   bossHpLeft: number;
   heroesAlive: number;
   alliesSpawnedSeen: boolean;
+  optimusHpLeft: number | null;
 }
 
 function playNightmareBossRaid(bossId: BossId, faction: FactionId, seed: number): RaidPlaytestResult {
@@ -436,6 +464,7 @@ function playNightmareBossRaid(bossId: BossId, faction: FactionId, seed: number)
 
   const heroes = getRaidHeroes(state);
   const king = heroes.find((p) => isKingUnit(p));
+  const optimus = getPlayerAllies(state)[0];
 
   return {
     bossId,
@@ -447,15 +476,16 @@ function playNightmareBossRaid(bossId: BossId, faction: FactionId, seed: number)
     bossHpLeft: state.boss?.hp ?? 0,
     heroesAlive: heroes.length,
     alliesSpawnedSeen,
+    optimusHpLeft: bossId === 'megatron' ? (optimus?.hp ?? 0) : null,
   };
 }
 
-describe('Mandatory Nightmare 5-Boss Playtest & Wave 2 Chess Stress', () => {
+describe('Mandatory Nightmare 7-Boss Playtest & Wave 2–3 Chess Stress', () => {
   it(
-    'proves real tactical Nightmare victory over ALL 5 bosses across base & Wave 2 factions in <= 16 turns with 0 softlocks',
+    'proves real tactical Nightmare victory over ALL 7 bosses (including Megatron with surviving NPC Optimus & King Kong) in <= 16 turns with 0 softlocks',
     () => {
       const matchups: Array<{ bossId: BossId; faction: FactionId; seed: number }> = [
-        // All 5 bosses on Nightmare across all 5 factions (Crossover, TF2, Madness, Star Wars, Black Order)!
+        // Waves 1–2 bosses (all 5 still beatable on Nightmare!)
         { bossId: 'eye_of_cthulhu', faction: 'crossover', seed: 1501 },
         { bossId: 'eye_of_cthulhu', faction: 'star_wars', seed: 1502 },
         { bossId: 'wall_of_flesh', faction: 'crossover', seed: 1503 },
@@ -468,6 +498,13 @@ describe('Mandatory Nightmare 5-Boss Playtest & Wave 2 Chess Stress', () => {
         { bossId: 'sidious', faction: 'black_order', seed: 1508 },
         { bossId: 'thanos', faction: 'black_order', seed: 1510 },
         { bossId: 'thanos', faction: 'star_wars', seed: 1511 },
+        // Wave 3 bosses: Megatron (+ NPC Optimus Prime!) & King Kong across avengers, cybertron & crossover!
+        { bossId: 'megatron', faction: 'avengers', seed: 1531 },
+        { bossId: 'megatron', faction: 'cybertron', seed: 1532 },
+        { bossId: 'megatron', faction: 'crossover', seed: 1533 },
+        { bossId: 'king_kong', faction: 'avengers', seed: 1534 },
+        { bossId: 'king_kong', faction: 'cybertron', seed: 1535 },
+        { bossId: 'king_kong', faction: 'crossover', seed: 1536 },
       ];
 
       const results: RaidPlaytestResult[] = [];
@@ -476,7 +513,7 @@ describe('Mandatory Nightmare 5-Boss Playtest & Wave 2 Chess Stress', () => {
         results.push(res);
       }
 
-      console.log('NIGHTMARE_5BOSS_PLAYTEST:', JSON.stringify(results));
+      console.log('NIGHTMARE_7BOSS_PLAYTEST:', JSON.stringify(results));
 
       for (const r of results) {
         expect(
@@ -485,23 +522,32 @@ describe('Mandatory Nightmare 5-Boss Playtest & Wave 2 Chess Stress', () => {
         ).toBe('white');
         expect(r.turns, `Nightmare ${r.bossId} vs ${r.faction} took too long (${r.turns} turns)`).toBeLessThanOrEqual(16);
         expect(r.kingHp, `King died vs ${r.bossId}`).toBeGreaterThan(0);
-        if (r.bossId === 'sidious' || r.bossId === 'thanos') {
+        if (r.bossId === 'sidious' || r.bossId === 'thanos' || r.bossId === 'megatron') {
           expect(r.alliesSpawnedSeen, `${r.bossId} should deploy canonical Boss Allies`).toBe(true);
         }
       }
+
+      // Prove real Nightmare victory over Megatron where NPC Optimus Prime survives (unlocks back_to_back!)
+      const megatronWithOptimusAlive = results.filter(
+        (r) => r.bossId === 'megatron' && r.winner === 'white' && (r.optimusHpLeft ?? 0) > 0
+      );
+      expect(
+        megatronWithOptimusAlive.length,
+        'At least one Nightmare Megatron victory must keep NPC Optimus Prime alive for back_to_back!'
+      ).toBeGreaterThanOrEqual(1);
     },
-    60_000
+    90_000
   );
 
   it(
-    'runs AI-vs-AI Chess stress matches with Star Wars & Black Order (8x8 & 10x10) without errors and uses new abilities',
+    'runs AI-vs-AI Chess stress matches with Wave 2–3 factions (Star Wars, Black Order, Avengers, Cybertron) without errors and uses new abilities',
     () => {
       const matchups: Array<{ white: FactionId; black: FactionId; size: 8 | 10; seed: number }> = [
         { white: 'star_wars', black: 'black_order', size: 8, seed: 2501 },
-        { white: 'black_order', black: 'star_wars', size: 8, seed: 2502 },
-        { white: 'star_wars', black: 'crossover', size: 8, seed: 2503 },
-        { white: 'black_order', black: 'madness', size: 8, seed: 2504 },
-        { white: 'star_wars', black: 'black_order', size: 10, seed: 2505 },
+        { white: 'avengers', black: 'cybertron', size: 8, seed: 2531 },
+        { white: 'cybertron', black: 'avengers', size: 8, seed: 2532 },
+        { white: 'avengers', black: 'crossover', size: 8, seed: 2533 },
+        { white: 'cybertron', black: 'star_wars', size: 10, seed: 2534 },
       ];
 
       const abilityUsage: Record<string, number> = {};
@@ -528,13 +574,13 @@ describe('Mandatory Nightmare 5-Boss Playtest & Wave 2 Chess Stress', () => {
         }
       }
 
-      console.log('WAVE2_CHESS_AI_STRESS:', JSON.stringify({ totalPlies, abilityUsage }));
+      console.log('WAVE3_CHESS_AI_STRESS:', JSON.stringify({ totalPlies, abilityUsage }));
       expect(totalPlies).toBeGreaterThanOrEqual(150);
-      const swUsed = Object.keys(abilityUsage).filter((k) => k.startsWith('sw_') || k === 'force_choke' || k === 'saber_throw');
-      const boUsed = Object.keys(abilityUsage).filter((k) => k.startsWith('bo_'));
-      expect(swUsed.length).toBeGreaterThanOrEqual(3);
-      expect(boUsed.length).toBeGreaterThanOrEqual(3);
+      const avUsed = Object.keys(abilityUsage).filter((k) => k.startsWith('av_'));
+      const cybUsed = Object.keys(abilityUsage).filter((k) => k.startsWith('cyb_'));
+      expect(avUsed.length).toBeGreaterThanOrEqual(3);
+      expect(cybUsed.length).toBeGreaterThanOrEqual(3);
     },
-    30_000
+    45_000
   );
 });

@@ -4,7 +4,14 @@ export type PieceType = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 
 export type BoardSize = 6 | 8 | 10 | 12;
 
-export type FactionId = 'crossover' | 'tf2' | 'madness' | 'star_wars' | 'black_order';
+export type FactionId =
+  | 'crossover'
+  | 'tf2'
+  | 'madness'
+  | 'star_wars'
+  | 'black_order'
+  | 'avengers'
+  | 'cybertron';
 
 export type UnitId =
   // Crossover (6 base)
@@ -53,7 +60,22 @@ export type UnitId =
   | 'bo_proxima'
   | 'bo_supergiant'
   | 'bo_corvus'
-  | 'bo_ebony_maw';
+  | 'bo_ebony_maw'
+  // Avengers (6) — Wave 3 v1.5.0
+  | 'av_antman'
+  | 'av_hulk'
+  | 'av_spiderman'
+  | 'av_strange'
+  | 'av_thor'
+  | 'av_ironman'
+  // Cybertron (6 playable + 1 Raid NPC Ally) — Wave 3 v1.5.0
+  | 'cyb_vehicon'
+  | 'cyb_ironhide'
+  | 'cyb_bumblebee'
+  | 'cyb_starscream'
+  | 'cyb_shockwave'
+  | 'cyb_soundwave'
+  | 'npc_optimus_prime';
 
 export type AbilityId =
   // Crossover (original 8)
@@ -154,7 +176,48 @@ export type AbilityId =
   | 'bo_shadow_strike'
   | 'bo_tk_barrier'
   | 'bo_tk_throw'
-  | 'bo_shard_barrage';
+  | 'bo_shard_barrage'
+  // Avengers (18) — Wave 3 v1.5.0
+  | 'av_quantum_shrink'
+  | 'av_micro_strike'
+  | 'av_giant_push'
+  | 'av_gamma_rage'
+  | 'av_hulk_smash'
+  | 'av_gamma_leap'
+  | 'av_spider_sense'
+  | 'av_web_yank'
+  | 'av_web_swing'
+  | 'av_cloak_levitation'
+  | 'av_sling_portal'
+  | 'av_mirror_strike'
+  | 'av_god_of_thunder'
+  | 'av_mjolnir_throw'
+  | 'av_stormbreaker'
+  | 'av_nano_armor'
+  | 'av_repulsor_volley'
+  | 'av_unibeam'
+  // Cybertron (18) + NPC Optimus Prime (3) — Wave 3 v1.5.0
+  | 'cyb_drone_formation'
+  | 'cyb_plasma_shot'
+  | 'cyb_afterburner'
+  | 'cyb_heavy_chassis'
+  | 'cyb_twin_cannons'
+  | 'cyb_bastion_guard'
+  | 'cyb_nimble_scout'
+  | 'cyb_stinger_dash'
+  | 'cyb_transform_shift'
+  | 'cyb_air_superiority'
+  | 'cyb_null_ray'
+  | 'cyb_airstrike'
+  | 'cyb_cold_logic'
+  | 'cyb_orbital_beam'
+  | 'cyb_logic_disrupt'
+  | 'cyb_acoustic_barrier'
+  | 'cyb_sonic_wave'
+  | 'cyb_cassette_deploy'
+  | 'npc_matrix_leadership'
+  | 'npc_energon_axe'
+  | 'npc_ion_blaster';
 
 export type RandomEventFrequency = 'off' | 'every_3' | 'every_2';
 
@@ -214,7 +277,14 @@ export interface ChessMatchOptions {
 
 export type GameMode = 'chess_ai' | 'chess_pvp' | 'chess_online' | 'boss_raid';
 
-export type BossId = 'eye_of_cthulhu' | 'wall_of_flesh' | 'sans' | 'sidious' | 'thanos';
+export type BossId =
+  | 'eye_of_cthulhu'
+  | 'wall_of_flesh'
+  | 'sans'
+  | 'sidious'
+  | 'thanos'
+  | 'megatron'
+  | 'king_kong';
 
 export type BossDifficulty = 'normal' | 'nightmare';
 
@@ -289,8 +359,15 @@ export interface Piece {
   isBossAlly?: boolean; // Canonical faction lieutenant fighting on the Boss's side in Boss Raid
   imperialDrillCd?: number; // Stormtrooper Imperial Drill 3-turn passive CD
   soresuCd?: number; // Obi-Wan Soresu Master 3-turn passive CD
-  damageShieldTurns?: number; // Obi-Wan Jedi Guard -70% boss hit shield
+  damageShieldTurns?: number; // Obi-Wan Jedi Guard / Ironhide Bastion damage reduction shield
   glaiveReviveUsed?: boolean; // Corvus Glaive 1-time Immortal Glaive survival
+  // Wave 3 v1.5.0 Avengers, Cybertron & Autonomous NPC Player Ally (Optimus Prime)
+  isPlayerAlly?: boolean; // Autonomous NPC fighting on the player's side (cannot be manually controlled)
+  matrixCharge?: number; // NPC Optimus Prime Matrix of Leadership charge (fires at 3)
+  spiderSenseCd?: number; // Spider-Man Spider Sense 3-turn passive CD
+  mysticShieldCd?: number; // Doctor Strange Mystic Shield 3-turn passive CD
+  vehiconShieldCd?: number; // Vehicon Drone Formation 3-turn passive CD
+  beeDodgeCd?: number; // Bumblebee Nimble Scout 3-turn passive CD
 }
 
 export interface Obstacle {
@@ -298,7 +375,7 @@ export interface Obstacle {
   pos: Pos;
   owner: Team | 'neutral';
   turnsRemaining: number;
-  kind?: 'obsidian' | 'turret' | 'reality_debris';
+  kind?: 'obsidian' | 'turret' | 'reality_debris' | 'boulder';
   sourcePieceId?: string;
 }
 
@@ -316,7 +393,8 @@ export type BoardZoneKind =
   | 'turret_crate'
   | 'sniper_sight'
   | 'scorched_lava'
-  | 'electrified_tile';
+  | 'electrified_tile'
+  | 'emp_zone';
 
 export interface BoardZone {
   id: string;
@@ -379,7 +457,11 @@ export type TelegraphKind =
   | 'sidious_lightning'
   | 'thanos_power'
   | 'thanos_space'
-  | 'thanos_reality';
+  | 'thanos_reality'
+  | 'megatron_fusion'
+  | 'kong_leap'
+  | 'kong_boulder'
+  | 'kong_axe';
 
 export interface TelegraphZone {
   id: string;
@@ -418,6 +500,9 @@ export interface BossState {
   stunnedTurns?: number;
   stoneCycleIndex?: number;
   phase2ReinforcementSpawned?: boolean;
+  // Wave 3 Boss fields (Megatron Cyber-Shield & King Kong Battle Axe cycle)
+  cyberShieldTurns?: number;
+  kongAxeCooldown?: number;
 }
 
 export type LogTone =
@@ -498,7 +583,13 @@ export type VfxBeamKind =
   | 'force_lightning'
   | 'glaive_slash'
   | 'energy_spear'
-  | 'chain_pull';
+  | 'chain_pull'
+  | 'matrix_beam'
+  | 'unibeam'
+  | 'mjolnir_throw'
+  | 'orbital_beam'
+  | 'sonic_wave'
+  | 'fusion_cannon';
 
 export type VfxBurstKind =
   | 'obsidian'
@@ -531,7 +622,13 @@ export type VfxBurstKind =
   | 'cat_mutation'
   | 'infinity_snap'
   | 'reality_warp'
-  | 'jedi_guard';
+  | 'jedi_guard'
+  | 'matrix_burst'
+  | 'gamma_smash'
+  | 'boulder_break'
+  | 'emp_pulse'
+  | 'cyber_shield'
+  | 'sonic_pulse';
 
 export type FloatingColor = 'cyan' | 'red' | 'amber' | 'violet' | 'lime' | 'white';
 

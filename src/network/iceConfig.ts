@@ -17,10 +17,19 @@ export const FALLBACK_STUN_SERVERS: readonly RTCIceServer[] = [
 ];
 
 export const ICE_CANDIDATE_POOL_SIZE = 4;
-export const TURN_FETCH_TIMEOUT_MS = 4_000;
+export const TURN_FETCH_TIMEOUT_MS = 6_000;
 export const TURN_CACHE_TTL_MS = 10 * 60_000;
 
 export type IceTransportMode = 'turn_api' | 'turn_static' | 'stun_only';
+
+export type TurnDiagnosticStatus =
+  | 'api_active'
+  | 'static_active'
+  | 'api_not_configured'
+  | 'api_timeout'
+  | 'api_http_error'
+  | 'api_empty'
+  | 'offline';
 
 export interface IceEnvConfig {
   turnApiUrl: string;
@@ -36,6 +45,8 @@ export interface ResolvedIceConfig {
   turnCount: number;
   stunCount: number;
   label: string;
+  turnStatus: TurnDiagnosticStatus;
+  turnDiagnostic: string;
   fetchedAt: number;
 }
 
@@ -169,10 +180,41 @@ function mergeWithFallbackStun(primaryServers: readonly RTCIceServer[]): RTCIceS
   return merged;
 }
 
+function formatTurnCountRu(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${count} сервер активен`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} сервера активны`;
+  }
+  return `${count} серверов активны`;
+}
+
+function buildTurnDiagnosticText(status: TurnDiagnosticStatus, turnCount: number): string {
+  switch (status) {
+    case 'api_active':
+      return formatTurnCountRu(turnCount);
+    case 'static_active':
+      return `статический TURN (${formatTurnCountRu(turnCount)})`;
+    case 'api_timeout':
+      return 'таймаут (6с)';
+    case 'api_http_error':
+      return 'ошибка ответа';
+    case 'api_empty':
+      return 'пустой список серверов';
+    case 'offline':
+      return 'нет сети (офлайн)';
+    case 'api_not_configured':
+    default:
+      return 'ключ не задан';
+  }
+}
+
 function summarizeIceConfig(
   servers: RTCIceServer[],
   mode: IceTransportMode,
-  fetchedAt: number
+  fetchedAt: number,
+  turnStatusOverride?: TurnDiagnosticStatus
 ): ResolvedIceConfig {
   let turnCount = 0;
   let stunCount = 0;
@@ -187,6 +229,13 @@ function summarizeIceConfig(
 
   const hasTurn = turnCount > 0;
   const resolvedMode: IceTransportMode = hasTurn ? mode : 'stun_only';
+  const turnStatus: TurnDiagnosticStatus =
+    turnStatusOverride ??
+    (hasTurn
+      ? resolvedMode === 'turn_api'
+        ? 'api_active'
+        : 'static_active'
+      : 'api_not_configured');
   return {
     config: {
       iceServers: servers,
@@ -197,6 +246,8 @@ function summarizeIceConfig(
     turnCount,
     stunCount,
     label: hasTurn ? 'STUN + TURN Relay' : 'Только STUN',
+    turnStatus,
+    turnDiagnostic: buildTurnDiagnosticText(turnStatus, turnCount),
     fetchedAt,
   };
 }
@@ -265,10 +316,20 @@ export async function resolveRtcConfiguration(
       deps.fetchImpl ??
       (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
 
+    let fallbackTurnStatus: TurnDiagnosticStatus = hasStaticTurn
+      ? 'static_active'
+      : !env.turnApiUrl
+        ? 'api_not_configured'
+        : isOffline
+          ? 'offline'
+          : 'api_http_error';
+
     if (env.turnApiUrl && fetchFn && !isOffline) {
       const timeoutMs = Math.max(100, deps.timeoutMs ?? TURN_FETCH_TIMEOUT_MS);
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      let timedOut = false;
       const timer = globalThis.setTimeout(() => {
+        timedOut = true;
         try {
           controller?.abort();
         } catch {
@@ -290,14 +351,20 @@ export async function resolveRtcConfiguration(
           );
           if (hasApiTurn) {
             const merged = mergeWithFallbackStun([...apiServers, ...staticServers]);
-            const resolved = summarizeIceConfig(merged, 'turn_api', nowFn());
+            const resolved = summarizeIceConfig(merged, 'turn_api', nowFn(), 'api_active');
             cachedResolution = resolved;
             cachedEnvKey = envKey;
             return resolved;
           }
+          if (!hasStaticTurn) fallbackTurnStatus = 'api_empty';
+        } else if (!hasStaticTurn) {
+          fallbackTurnStatus = 'api_http_error';
         }
       } catch {
         // Strictly silent fallback to static TURN or public STUN (zero console errors/warnings!)
+        if (!hasStaticTurn) {
+          fallbackTurnStatus = timedOut ? 'api_timeout' : 'api_http_error';
+        }
       } finally {
         globalThis.clearTimeout(timer);
       }
@@ -308,7 +375,8 @@ export async function resolveRtcConfiguration(
     const resolved = summarizeIceConfig(
       merged,
       hasStaticTurn ? 'turn_static' : 'stun_only',
-      nowFn()
+      nowFn(),
+      fallbackTurnStatus
     );
     cachedResolution = resolved;
     cachedEnvKey = envKey;

@@ -26,8 +26,24 @@ import { createEmptyPlayerStats } from '../../stats/playerStats';
 
 describe('Board Breakers v1.5.0 Wave 2 — Space Factions, Bosses, Canonical Allies & Achievements', () => {
   it('registers Star Wars & Black Order in FACTION_ORDER and migrates Darth Vader cleanly', () => {
-    expect(FACTION_ORDER).toEqual(['crossover', 'tf2', 'madness', 'star_wars', 'black_order']);
-    expect(BOSS_ORDER).toEqual(['eye_of_cthulhu', 'wall_of_flesh', 'sans', 'sidious', 'thanos']);
+    expect(FACTION_ORDER).toEqual([
+      'crossover',
+      'tf2',
+      'madness',
+      'star_wars',
+      'black_order',
+      'avengers',
+      'cybertron',
+    ]);
+    expect(BOSS_ORDER).toEqual([
+      'eye_of_cthulhu',
+      'wall_of_flesh',
+      'sans',
+      'sidious',
+      'thanos',
+      'megatron',
+      'king_kong',
+    ]);
 
     expect(FACTION_CATALOG.crossover.baseUnits.bishop).toBe('jotaro');
     expect(FACTION_CATALOG.crossover.specialUnits).toEqual([]);
@@ -319,8 +335,8 @@ describe('Board Breakers v1.5.0 Wave 2 — Space Factions, Bosses, Canonical All
     expect(winRaid.winner).toBe('white');
   });
 
-  it('tracks 44/50 achievements, unlocks infinity_stones frame via cosmic_conqueror, keeps boss_slayer_all on original 3, and validates P2P v5 round-trip', () => {
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(44);
+  it('tracks 47/50 achievements in Wave 3, unlocks infinity_stones frame via cosmic_conqueror, keeps boss_slayer_all on original 3, and validates P2P v5 round-trip', () => {
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(47);
     expect(PLATINUM_ACHIEVEMENTS_TARGET).toBe(50);
     expect(ALL_AVATAR_FRAME_IDS).toContain('infinity_stones');
 

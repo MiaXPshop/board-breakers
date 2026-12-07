@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FactionId, MatchModifiers } from '../engine/types';
 import { FriendEntry, friendsManager } from '../network/friends';
 import { ResolvedIceConfig, getCachedRtcConfiguration, resolveRtcConfiguration } from '../network/iceConfig';
-import { P2PConnectionStatus } from '../network/p2p';
+import { P2PConnectionStatus, SignalingInfo } from '../network/p2p';
 import { buildRoomInviteUrl, normalizeRoomCode } from '../network/protocol';
 import { PeerProfileSummary } from '../profile/playerProfile';
 import {
@@ -39,6 +39,7 @@ interface OnlineLobbyModalProps {
   roomCode: string;
   errorMessage: string | null;
   iceConfigInfo?: ResolvedIceConfig | null;
+  signalingInfo?: SignalingInfo | null;
   localProfile?: PeerProfileSummary;
   invitingFriendId?: string | null;
   inviteFeedback?: { friendId: string; ok: boolean; text: string } | null;
@@ -62,6 +63,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   roomCode,
   errorMessage,
   iceConfigInfo = null,
+  signalingInfo = null,
   localProfile,
   invitingFriendId = null,
   inviteFeedback = null,
@@ -85,19 +87,26 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   const [resolvedIce, setResolvedIce] = useState<ResolvedIceConfig>(
     () => iceConfigInfo ?? getCachedRtcConfiguration()
   );
+  const [iceLoading, setIceLoading] = useState<boolean>(!iceConfigInfo);
+  const [showDiagnostics, setShowDiagnostics] = useState<boolean>(false);
   const isTouch = useIsTouchDevice();
   const showNativeShare = (isTouch || isNativeApp()) && canNativeShare();
 
   useBackHandler(true, onClose, 30);
 
   useEffect(() => {
-    if (iceConfigInfo) {
+    if (iceConfigInfo && iceConfigInfo.fetchedAt > 0) {
       setResolvedIce(iceConfigInfo);
+      setIceLoading(false);
       return;
     }
     let active = true;
+    setIceLoading(true);
     void resolveRtcConfiguration().then((cfg) => {
-      if (active) setResolvedIce(cfg);
+      if (active) {
+        setResolvedIce(cfg);
+        setIceLoading(false);
+      }
     });
     return () => {
       active = false;
@@ -177,38 +186,45 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-md sm:p-4">
       <div className="arcade-scroll max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-bb-border bg-bb-card p-4 shadow-2xl sm:p-6">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-400/40">
-              <Wifi className="h-5 w-5" />
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-400/40 sm:h-10 sm:w-10">
+              <Wifi className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h2 className="truncate text-base font-black tracking-wide text-white sm:text-lg">
-                  Онлайн по коду (P2P)
+                <h2 className="whitespace-nowrap text-[15px] font-black tracking-tight text-white sm:text-lg sm:tracking-wide">
+                  Онлайн по коду
                 </h2>
                 <InfoTooltip
                   testId="help-online-p2p"
-                  title="Онлайн P2P v5"
+                  title="Онлайн P2P v5 (без VPN)"
                   ariaLabel="Подробнее о P2P v5"
-                  content="Прямое соединение без сервера с поддержкой TURN Relay (для VPN и разных мобильных сетей). Протокол v5 автоматически проверяет совпадение версий игры у обоих игроков и передаёт общий rngSeed и все модификаторы — партии работают 100% синхронно."
+                  content="Прямое WebRTC-соединение с двойным сигналингом (PeerJS + резервный WSS-MQTT Relay для мобильных сетей без VPN) и поддержкой TURN Relay. Протокол v5 проверяет совпадение версий и синхронизирует все модификаторы."
                 />
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <p className="text-[11px] text-slate-400">
-                  WebRTC P2P v5 • PeerJS
+                  WebRTC P2P v5 • {signalingInfo ? signalingInfo.label : 'PeerJS + WSS'}
                 </p>
-                <span
+                <button
+                  type="button"
                   data-testid="lobby-ice-badge"
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  aria-expanded={showDiagnostics}
+                  onClick={() => {
+                    hapticFeedback('tap');
+                    setShowDiagnostics((prev) => !prev);
+                  }}
+                  title="Нажмите для диагностики сигналинга и TURN"
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
                     resolvedIce.hasTurn
-                      ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/35'
-                      : 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/35'
+                      ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/35 hover:bg-emerald-500/25'
+                      : 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/35 hover:bg-amber-500/25'
                   }`}
                 >
                   <ShieldCheck className="h-3 w-3 shrink-0" />
-                  <span>{resolvedIce.label}</span>
-                </span>
+                  <span>{iceLoading ? 'Проверка TURN...' : resolvedIce.label}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -216,12 +232,28 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-300 transition hover:border-cyan-400/60 hover:text-cyan-200 cursor-pointer"
+            className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-300 transition hover:border-cyan-400/60 hover:text-cyan-200 sm:min-h-[40px] sm:px-3 cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Меню
           </button>
         </div>
+
+        {/* Clickable TURN & Signaling Diagnostics Strip */}
+        {showDiagnostics && (
+          <div
+            data-testid="lobby-ice-diagnostics"
+            className="mt-2.5 rounded-xl border border-slate-800 bg-slate-950/90 px-3 py-2 text-[11px] leading-relaxed text-slate-300"
+          >
+            <span className="font-bold text-cyan-300">Сигналинг:</span>{' '}
+            {signalingInfo ? signalingInfo.label : 'Авто (PeerJS → WSS Relay без VPN)'}
+            <span className="mx-1.5 text-slate-600">•</span>
+            <span className="font-bold text-amber-300">TURN API:</span>{' '}
+            {iceLoading ? 'запрос (до 6с)...' : resolvedIce.turnDiagnostic}
+            <span className="mx-1.5 text-slate-600">•</span>
+            <span className="text-slate-400">STUN: {resolvedIce.stunCount}</span>
+          </div>
+        )}
 
         {/* Local Player Identity Strip */}
         {localProfile && (
@@ -435,7 +467,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-950/80 py-10 text-center">
                 <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />
                 <p className="mt-3 text-sm font-bold text-slate-200">
-                  Регистрация комнаты в PeerJS...
+                  Регистрация комнаты (PeerJS / WSS без VPN)...
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
                   {resolvedIce.hasTurn

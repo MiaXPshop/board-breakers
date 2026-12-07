@@ -119,7 +119,9 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
     setNeutrals((prev) => prev.filter((n) => n.pos.row < nextSize && n.pos.col < nextSize));
   };
 
-  const applyPreset = (key: 'classic' | 'tf2_vs_madness' | 'cosmic_clash' | 'total_chaos') => {
+  const applyPreset = (
+    key: 'classic' | 'tf2_vs_madness' | 'cosmic_clash' | 'battle_for_cybertron' | 'total_chaos'
+  ) => {
     soundEngine.play('uiClick');
     hapticFeedback('tap');
     const p = presets[key].setup;
@@ -276,6 +278,14 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
               className="min-h-[34px] rounded-lg border border-bb-border bg-bb-inset px-2.5 py-1 text-[11px] font-bold text-bb-text transition hover:border-bb-accent cursor-pointer"
             >
               Космос
+            </button>
+            <button
+              type="button"
+              data-testid="preset-cybertron"
+              onClick={() => applyPreset('battle_for_cybertron')}
+              className="min-h-[34px] rounded-lg border border-bb-border bg-bb-inset px-2.5 py-1 text-[11px] font-bold text-bb-text transition hover:border-bb-accent cursor-pointer"
+            >
+              Битва за Кибертрон
             </button>
             <button
               type="button"

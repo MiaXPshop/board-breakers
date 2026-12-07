@@ -132,6 +132,14 @@ export function getBossAllyAt(state: GameState, pos: Pos): Piece | undefined {
 }
 
 export function getRaidHeroes(state: GameState): Piece[] {
+  return state.pieces.filter((p) => !p.isBossAlly && !p.isPlayerAlly && p.team === 'white');
+}
+
+export function getPlayerAllies(state: GameState): Piece[] {
+  return state.pieces.filter((p) => Boolean(p.isPlayerAlly));
+}
+
+export function getAllFriendlyRaidUnits(state: GameState): Piece[] {
   return state.pieces.filter((p) => !p.isBossAlly && p.team === 'white');
 }
 

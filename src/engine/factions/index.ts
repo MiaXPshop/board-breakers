@@ -9,17 +9,21 @@ import {
   Team,
   UnitId,
 } from '../types';
+import { AVENGERS_UNITS } from './avengers';
 import { BLACK_ORDER_UNITS } from './blackOrder';
 import { AbilityDefinition, CROSSOVER_BY_PIECE_TYPE, CROSSOVER_UNITS, UnitDefinition } from './crossover';
+import { CYBERTRON_UNITS } from './cybertron';
 import { MADNESS_UNITS } from './madness';
 import { STAR_WARS_UNITS } from './starWars';
 import { TF2_UNITS } from './tf2';
 
 export type { AbilityDefinition, UnitDefinition };
 export {
+  AVENGERS_UNITS,
   BLACK_ORDER_UNITS,
   CROSSOVER_BY_PIECE_TYPE,
   CROSSOVER_UNITS,
+  CYBERTRON_UNITS,
   MADNESS_UNITS,
   STAR_WARS_UNITS,
   TF2_UNITS,
@@ -31,6 +35,8 @@ export const UNIT_CATALOG: Record<UnitId, UnitDefinition> = {
   ...MADNESS_UNITS,
   ...STAR_WARS_UNITS,
   ...BLACK_ORDER_UNITS,
+  ...AVENGERS_UNITS,
+  ...CYBERTRON_UNITS,
 };
 
 export interface FactionMeta {
@@ -165,6 +171,49 @@ export const FACTION_CATALOG: Record<FactionId, FactionMeta> = {
     ],
     specialUnits: [],
   },
+  avengers: {
+    id: 'avengers',
+    name: 'Мстители',
+    shortName: 'Мстители',
+    accentHex: '#2563eb',
+    description:
+      'Железный человек, Тор, Халк, Доктор Стрэндж, Человек-паук и Человек-муравей — порталы, молнии, гамма-ярость и нано-броня.',
+    baseUnits: {
+      king: 'av_ironman',
+      queen: 'av_thor',
+      rook: 'av_hulk',
+      bishop: 'av_strange',
+      knight: 'av_spiderman',
+      pawn: 'av_antman',
+    },
+    rosterOrder: ['av_ironman', 'av_thor', 'av_hulk', 'av_strange', 'av_spiderman', 'av_antman'],
+    specialUnits: [],
+  },
+  cybertron: {
+    id: 'cybertron',
+    name: 'Кибертрон',
+    shortName: 'Кибертрон',
+    accentHex: '#0ea5e9',
+    description:
+      'Саундвейв, Шоквейв, Айронхайд, Старскрим, Бамблби и Вехикон — Автоботы и Десептиконы с пробитием брони и срывом телеграфов.',
+    baseUnits: {
+      king: 'cyb_soundwave',
+      queen: 'cyb_shockwave',
+      rook: 'cyb_ironhide',
+      bishop: 'cyb_starscream',
+      knight: 'cyb_bumblebee',
+      pawn: 'cyb_vehicon',
+    },
+    rosterOrder: [
+      'cyb_soundwave',
+      'cyb_shockwave',
+      'cyb_ironhide',
+      'cyb_starscream',
+      'cyb_bumblebee',
+      'cyb_vehicon',
+    ],
+    specialUnits: [],
+  },
 };
 
 export const FACTION_ORDER: readonly FactionId[] = [
@@ -173,6 +222,8 @@ export const FACTION_ORDER: readonly FactionId[] = [
   'madness',
   'star_wars',
   'black_order',
+  'avengers',
+  'cybertron',
 ];
 
 export const ALL_UNIT_IDS: readonly UnitId[] = Object.keys(UNIT_CATALOG) as UnitId[];
@@ -220,8 +271,10 @@ export function getUnitAbilityDef(
   return getUnitDef(pieceOrId).abilities.find((a) => a.id === abilityId);
 }
 
-export function isKingUnit(piece: Pick<Piece, 'type' | 'unitId' | 'faction' | 'isBossAlly'>): boolean {
-  if (piece.isBossAlly) return false;
+export function isKingUnit(
+  piece: Pick<Piece, 'type' | 'unitId' | 'faction' | 'isBossAlly' | 'isPlayerAlly'>
+): boolean {
+  if (piece.isBossAlly || piece.isPlayerAlly) return false;
   const def = getUnitDef(piece);
   return Boolean(def.isKingRole || piece.type === 'king');
 }
@@ -352,7 +405,7 @@ export function createStandardFactionPieces(
 }
 
 export function createConstructorPresets(): Record<
-  'classic' | 'tf2_vs_madness' | 'cosmic_clash' | 'total_chaos',
+  'classic' | 'tf2_vs_madness' | 'cosmic_clash' | 'battle_for_cybertron' | 'total_chaos',
   { label: string; description: string; setup: CustomBoardSetup }
 > {
   const classicPieces = createStandardFactionPieces(8, 'crossover', 'crossover').map((p) => ({
@@ -368,6 +421,12 @@ export function createConstructorPresets(): Record<
   }));
 
   const cosmicClashPieces = createStandardFactionPieces(8, 'star_wars', 'black_order').map((p) => ({
+    team: p.team,
+    unitId: resolvePieceUnitId(p),
+    pos: p.pos,
+  }));
+
+  const cybertronBattlePieces = createStandardFactionPieces(8, 'avengers', 'cybertron').map((p) => ({
     team: p.team,
     unitId: resolvePieceUnitId(p),
     pos: p.pos,
@@ -423,6 +482,11 @@ export function createConstructorPresets(): Record<
       label: 'Космос (8×8)',
       description: 'Звёздные войны (Белые) против Чёрного Ордена (Чёрные)',
       setup: { boardSize: 8, pieces: cosmicClashPieces },
+    },
+    battle_for_cybertron: {
+      label: 'Битва за Кибертрон (8×8)',
+      description: 'Мстители (Белые) против Кибертрона (Чёрные)',
+      setup: { boardSize: 8, pieces: cybertronBattlePieces },
     },
     total_chaos: {
       label: 'Полный хаос (10×10)',

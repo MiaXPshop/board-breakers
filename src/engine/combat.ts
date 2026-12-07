@@ -4,6 +4,7 @@ import {
   findMyersEscapeSquare,
   formatCoord,
   getBoardSize,
+  getBossCells,
   isBossAt,
   isCellFree,
   nextRandom,
@@ -17,14 +18,22 @@ import {
   isKingUnit,
   resolvePieceUnitId,
 } from './factions';
-import { GameEvent, GameState, Minion, Piece, Pos, Team } from './types';
+import { GameEvent, GameState, Minion, Obstacle, Piece, Pos, Team } from './types';
 
 export function isImmuneToKnockback(piece: Piece, state?: GameState): boolean {
   const unit = resolvePieceUnitId(piece);
-  if (unit === 'steve' || unit === 'mc_tank' || unit === 'sw_chewbacca' || unit === 'bo_cull') {
+  if (
+    unit === 'steve' ||
+    unit === 'mc_tank' ||
+    unit === 'sw_chewbacca' ||
+    unit === 'bo_cull' ||
+    unit === 'av_hulk' ||
+    unit === 'cyb_ironhide' ||
+    unit === 'npc_optimus_prime'
+  ) {
     return true;
   }
-  if (unit === 'sw_stormtrooper' && state) {
+  if ((unit === 'sw_stormtrooper' || unit === 'cyb_vehicon') && state) {
     return state.pieces.some(
       (ally) =>
         ally.id !== piece.id &&
@@ -38,11 +47,80 @@ export function isImmuneToKnockback(piece: Piece, state?: GameState): boolean {
 
 export function isImmuneToIndirectExplosion(piece: Piece): boolean {
   const unit = resolvePieceUnitId(piece);
-  return unit === 'steve' || unit === 'bo_cull';
+  return (
+    unit === 'steve' ||
+    unit === 'bo_cull' ||
+    unit === 'av_antman' ||
+    unit === 'av_hulk' ||
+    unit === 'cyb_ironhide'
+  );
 }
 
 export function isImmuneToSlowAndTraps(piece: Piece): boolean {
-  return resolvePieceUnitId(piece) === 'david';
+  const unit = resolvePieceUnitId(piece);
+  return unit === 'david' || unit === 'av_strange' || unit === 'cyb_starscream';
+}
+
+export function getHulkGammaRageBonus(piece: Piece): number {
+  if (resolvePieceUnitId(piece) !== 'av_hulk') return 0;
+  const lost = Math.max(0, piece.maxHp - piece.hp);
+  return Math.min(12, Math.floor(lost / 4));
+}
+
+export function isArmorPiercingUnit(piece: Piece): boolean {
+  const unit = resolvePieceUnitId(piece);
+  return unit === 'av_thor' || unit === 'cyb_shockwave';
+}
+
+/**
+ * Removes an obstacle and triggers King Kong Nightmare boulder-shrapnel bonus damage (+18 HP)
+ * whenever a boulder adjacent to King Kong is shattered!
+ */
+export function destroyObstacleWithShrapnel(
+  state: GameState,
+  obs: Obstacle,
+  sourceLabel: string,
+  events: GameEvent[]
+): void {
+  state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+  const isBoulder = obs.kind === 'boulder';
+  events.push(
+    { type: 'vfx_burst', kind: isBoulder ? 'boulder_break' : 'explosion', pos: { ...obs.pos } },
+    {
+      type: 'floating_text',
+      pos: { ...obs.pos },
+      text: isBoulder ? 'ВАЛУН РАЗБИТ!' : 'РАЗРУШЕНО!',
+      color: 'amber',
+    },
+    { type: 'sound', sfx: 'explosion' }
+  );
+  addLog(
+    state,
+    `${sourceLabel} разрушил ${isBoulder ? 'валун' : obs.kind === 'reality_debris' ? 'обломок реальности' : 'препятствие'} на ${formatCoord(obs.pos, getBoardSize(state))}!`,
+    'ability'
+  );
+
+  if (
+    isBoulder &&
+    state.mode === 'boss_raid' &&
+    state.boss?.id === 'king_kong' &&
+    state.boss.hp > 0 &&
+    (state.bossDifficulty ?? state.boss.difficulty) === 'nightmare'
+  ) {
+    const bossCells = getBossCells(state.boss);
+    const adjacentToKong = bossCells.some((bc) => chebyshevDist(bc, obs.pos) <= 1);
+    if (adjacentToKong) {
+      events.push({
+        type: 'floating_text',
+        pos: { ...state.boss.pos },
+        text: 'ОСКОЛКИ -18!',
+        color: 'amber',
+      });
+      damageBoss(state, 18, { ...obs.pos }, 'Осколки валуна (Кошмар)', events, {
+        pierceShield: true,
+      });
+    }
+  }
 }
 
 /**
@@ -92,13 +170,15 @@ export function tryTriggerMyersUndying(
   piece: Piece,
   events: GameEvent[]
 ): boolean {
-  if (piece.isBossAlly) return false;
+  if (piece.isBossAlly || piece.isPlayerAlly) return false;
   const unitId = resolvePieceUnitId(piece);
   const isRescuableKing =
     unitId === 'myers' ||
     unitId === 'mc_jebus' ||
     unitId === 'sw_yoda' ||
-    unitId === 'bo_ebony_maw';
+    unitId === 'bo_ebony_maw' ||
+    unitId === 'av_ironman' ||
+    unitId === 'cyb_soundwave';
   if (!isRescuableKing || piece.passiveUsed) {
     return false;
   }
@@ -115,7 +195,8 @@ export function tryTriggerMyersUndying(
     state.matchStats.byTeam[piece.team].kingSaves += 1;
   }
   if (state.mode === 'boss_raid') {
-    piece.hp = unitId === 'bo_ebony_maw' ? 16 : 15;
+    piece.hp =
+      unitId === 'bo_ebony_maw' || unitId === 'av_ironman' || unitId === 'cyb_soundwave' ? 16 : 15;
   }
 
   const label =
@@ -125,7 +206,11 @@ export function tryTriggerMyersUndying(
         ? 'МУДРОСТЬ СИЛЫ!'
         : unitId === 'bo_ebony_maw'
           ? 'ТК-БАРЬЕР!'
-          : 'НЕУБИВАЕМЫЙ!';
+          : unitId === 'av_ironman'
+            ? 'НАНО-БРОНЯ!'
+            : unitId === 'cyb_soundwave'
+              ? 'АКУСТИК-ЩИТ!'
+              : 'НЕУБИВАЕМЫЙ!';
   const def = getPieceDef(piece);
   const burstKind =
     unitId === 'mc_jebus'
@@ -134,7 +219,11 @@ export function tryTriggerMyersUndying(
         ? 'jedi_guard'
         : unitId === 'bo_ebony_maw'
           ? 'phase_shift'
-          : 'revive';
+          : unitId === 'av_ironman'
+            ? 'armor_fortify'
+            : unitId === 'cyb_soundwave'
+              ? 'sonic_pulse'
+              : 'revive';
 
   events.push(
     { type: 'vfx_burst', kind: burstKind, pos: oldPos },
@@ -265,7 +354,40 @@ export function eliminateChessPiece(
     return false;
   }
 
-  // 4. GOL3M armor immunity: vulnerable ONLY to Tank, Hank, Cull Obsidian, Corvus Glaive, explosions, or armor-piercing abilities
+  // 3.5. Spider-Man Spider Sense & Vehicon Drone Formation (Chess indirect/ranged dodge)
+  if (
+    victimUnit === 'av_spiderman' &&
+    (options.isIndirect || options.isExplosion) &&
+    (victim.spiderSenseCd ?? 0) === 0
+  ) {
+    victim.spiderSenseCd =
+      state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
+    events.push(
+      { type: 'vfx_burst', kind: 'phase_shift', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'ПАУЧЬЕ ЧУТЬЁ!', color: 'red' },
+      { type: 'sound', sfx: 'dodge' }
+    );
+    addLog(state, 'Паучье чутьё позволило Человеку-пауку уклониться от дальней атаки!', 'ability');
+    return false;
+  }
+  if (
+    victimUnit === 'cyb_vehicon' &&
+    options.isIndirect &&
+    (victim.vehiconShieldCd ?? 0) === 0 &&
+    isImmuneToKnockback(victim, state)
+  ) {
+    victim.vehiconShieldCd =
+      state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
+    events.push(
+      { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'СЕРИЙНЫЙ СТРОЙ!', color: 'violet' },
+      { type: 'sound', sfx: 'obsidian' }
+    );
+    addLog(state, 'Серийный строй защитил Вехикона от непрямого удара!', 'ability');
+    return false;
+  }
+
+  // 4. GOL3M armor immunity: vulnerable ONLY to heavy armor-piercers, explosions, or pierceArmor abilities
   if (
     victimUnit === 'mc_gol3m' &&
     !options.isExplosion &&
@@ -273,7 +395,11 @@ export function eliminateChessPiece(
     attackerUnit !== 'mc_tank' &&
     attackerUnit !== 'mc_hank' &&
     attackerUnit !== 'bo_cull' &&
-    attackerUnit !== 'bo_corvus'
+    attackerUnit !== 'bo_corvus' &&
+    attackerUnit !== 'av_hulk' &&
+    attackerUnit !== 'av_thor' &&
+    attackerUnit !== 'cyb_ironhide' &&
+    attackerUnit !== 'cyb_shockwave'
   ) {
     events.push(
       { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
@@ -806,16 +932,18 @@ export function damageHeroInRaid(
   amount: number,
   sourceName: string,
   events: GameEvent[],
-  instantKill = false
+  instantKill = false,
+  options?: { pierceShields?: boolean }
 ): boolean {
   if (state.winner) return false;
   const heroDef = getPieceDef(hero);
   const heroUnit = resolvePieceUnitId(hero);
   let effectiveAmount = amount;
+  const pierceShields = Boolean(options?.pierceShields);
 
   if (!instantKill) {
     // TF2 Spy Disguise: completely evades 1 boss telegraph attack!
-    if (heroUnit === 'tf2_spy' && (hero.disguisedTurns ?? 0) > 0) {
+    if (!pierceShields && heroUnit === 'tf2_spy' && (hero.disguisedTurns ?? 0) > 0) {
       hero.disguisedTurns = 0;
       events.push(
         { type: 'vfx_burst', kind: 'disguise_smoke', pos: { ...hero.pos } },
@@ -826,23 +954,23 @@ export function damageHeroInRaid(
       return false;
     }
 
-    // Obi-Wan Jedi Guard shield: reduces next boss/ally hit by 70%!
-    if ((hero.damageShieldTurns ?? 0) > 0) {
-      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.3));
+    // Obi-Wan Jedi Guard / Ironhide Bastion / Strange Portal shield: reduces next boss/ally hit!
+    if (!pierceShields && (hero.damageShieldTurns ?? 0) > 0) {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.35));
       hero.damageShieldTurns = 0;
       events.push(
         { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...hero.pos } },
-        { type: 'floating_text', pos: { ...hero.pos }, text: 'ЩИТ ДЖЕДАЯ -70%', color: 'cyan' }
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'ЩИТ -65%', color: 'cyan' }
       );
       addLog(
         state,
-        `Защитная стойка Оби-Вана поглотила 70% урона по ${heroDef.name} (${amount} → ${effectiveAmount})!`,
+        `Защитный щит поглотил 65% урона по ${heroDef.name} (${amount} → ${effectiveAmount})!`,
         'ability'
       );
     }
 
-    // Superman Kryptonian Resilience: reduces Boss damage by 40% once per 4 turns
-    if (heroUnit === 'superman' && (hero.kryptonPassiveCd ?? 0) === 0) {
+    // Hero defensive passives (bypassed by King Kong Phase 2 Battle Axe when pierceShields = true)
+    if (!pierceShields && heroUnit === 'superman' && (hero.kryptonPassiveCd ?? 0) === 0) {
       effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.6));
       hero.kryptonPassiveCd = 4;
       events.push(
@@ -929,7 +1057,52 @@ export function damageHeroInRaid(
         text: 'ТИТАН -25%',
         color: 'amber',
       });
-    } else if (heroUnit === 'tf2_heavy' && hero.heavySpunUp) {
+    } else if (!pierceShields && heroUnit === 'av_antman') {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.65));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: 'КВАНТ -35%',
+        color: 'cyan',
+      });
+    } else if (!pierceShields && heroUnit === 'av_spiderman' && (hero.spiderSenseCd ?? 0) === 0) {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.4));
+      hero.spiderSenseCd = 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'phase_shift', pos: { ...hero.pos } },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'ПАУЧЬЕ ЧУТЬЁ -60%', color: 'red' }
+      );
+    } else if (!pierceShields && heroUnit === 'av_strange' && (hero.mysticShieldCd ?? 0) === 0) {
+      effectiveAmount = Math.max(1, effectiveAmount - 8);
+      hero.mysticShieldCd = 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...hero.pos } },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'МИСТИК -8', color: 'amber' }
+      );
+    } else if (!pierceShields && heroUnit === 'cyb_ironhide') {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: 'КИБЕР-БРОНЯ -25%',
+        color: 'amber',
+      });
+    } else if (!pierceShields && heroUnit === 'cyb_vehicon' && isImmuneToKnockback(hero, state)) {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.7));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: 'СТРОЙ -30%',
+        color: 'violet',
+      });
+    } else if (!pierceShields && heroUnit === 'cyb_bumblebee' && (hero.beeDodgeCd ?? 0) === 0) {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.5));
+      hero.beeDodgeCd = 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'phase_shift', pos: { ...hero.pos } },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'УКЛОНЕНИЕ -50%', color: 'amber' }
+      );
+    } else if (!pierceShields && heroUnit === 'tf2_heavy' && hero.heavySpunUp) {
       // TF2 Heavy Spun-Up armor: reduces incoming boss damage by 25%
       effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
       events.push(
@@ -985,18 +1158,27 @@ export function damageHeroInRaid(
   // Hero falls
   const fallPos = { ...hero.pos };
   state.pieces = state.pieces.filter((p) => p.id !== hero.id);
-  state.fallenPieces.push({
-    team: hero.team,
-    type: hero.type,
-    unitId: heroUnit,
-    faction: hero.faction ?? state.factions.white,
-  });
+  // NPC Player Ally (Optimus Prime) does NOT pollute fallenPieces and does NOT trigger defeat!
+  if (!hero.isPlayerAlly) {
+    state.fallenPieces.push({
+      team: hero.team,
+      type: hero.type,
+      unitId: heroUnit,
+      faction: hero.faction ?? state.factions.white,
+    });
+  }
   if (state.lockedPieceId === hero.id) {
     state.lockedPieceId = null;
   }
 
   events.push({ type: 'vfx_burst', kind: 'hit', pos: fallPos });
-  addLog(state, `${heroDef.name} пал от атаки «${sourceName}»!`, 'defeat');
+  addLog(
+    state,
+    hero.isPlayerAlly
+      ? `${heroDef.name} (союзник NPC) пал в бою! Отряд продолжает сражаться.`
+      : `${heroDef.name} пал от атаки «${sourceName}»!`,
+    hero.isPlayerAlly ? 'warning' : 'defeat'
+  );
 
   // Boss Raid defeat condition: Squad King dies (Michael Myers / Heavy / Jebus)
   if (isKingUnit(hero)) {
@@ -1048,7 +1230,8 @@ export function damageBoss(
   amount: number,
   hitPos: Pos,
   sourceLabel: string,
-  events: GameEvent[]
+  events: GameEvent[],
+  options?: { pierceShield?: boolean; shredCyberShield?: boolean }
 ): void {
   const boss = state.boss;
   if (!boss || state.winner) return;
@@ -1096,22 +1279,49 @@ export function damageBoss(
     return;
   }
 
-  boss.hp = Math.max(0, boss.hp - amount);
-  if (amount > 0) {
+  let effectiveBossDmg = amount;
+  if (boss.id === 'megatron' && (boss.cyberShieldTurns ?? 0) > 0 && amount > 0) {
+    if (options?.shredCyberShield) {
+      boss.cyberShieldTurns = 0;
+      events.push(
+        { type: 'vfx_burst', kind: 'matrix_burst', pos: { ...boss.pos } },
+        { type: 'floating_text', pos: { ...boss.pos }, text: 'КИБЕР-ЩИТ СБИТ!', color: 'cyan' }
+      );
+      addLog(state, `${sourceLabel} СБИЛ Кибер-щит Мегатрона!`, 'ability');
+    } else if (options?.pierceShield) {
+      events.push({
+        type: 'floating_text',
+        pos: { ...hitPos },
+        text: 'ПРОБИТИЕ ЩИТА!',
+        color: 'cyan',
+      });
+    } else {
+      effectiveBossDmg = Math.max(1, Math.round(amount * 0.55));
+      events.push({
+        type: 'floating_text',
+        pos: { ...boss.pos },
+        text: 'КИБЕР-ЩИТ -45%',
+        color: 'violet',
+      });
+    }
+  }
+
+  boss.hp = Math.max(0, boss.hp - effectiveBossDmg);
+  if (effectiveBossDmg > 0) {
     boss.bossDamagedThisRound = true;
   }
-  state.stats.damageDealt += amount;
+  state.stats.damageDealt += effectiveBossDmg;
 
   events.push(
-    { type: 'damage', pos: hitPos, amount, targetKind: 'boss' },
-    { type: 'boss_hit', bossId: boss.id, pos: hitPos, damage: amount },
+    { type: 'damage', pos: hitPos, amount: effectiveBossDmg, targetKind: 'boss' },
+    { type: 'boss_hit', bossId: boss.id, pos: hitPos, damage: effectiveBossDmg },
     { type: 'vfx_burst', kind: 'hit', pos: hitPos },
     { type: 'sound', sfx: 'bossHit' }
   );
 
   addLog(
     state,
-    `${sourceLabel} наносит ${amount} урона боссу ${boss.name} (${boss.hp}/${boss.maxHp} HP).`,
+    `${sourceLabel} наносит ${effectiveBossDmg} урона боссу ${boss.name} (${boss.hp}/${boss.maxHp} HP).`,
     'damage'
   );
 
@@ -1119,8 +1329,8 @@ export function damageBoss(
   const phase2Ratio = isNightmare ? 0.6 : 0.5;
 
   // Thanos Snap channel damage tracking & interrupt check!
-  if (boss.id === 'thanos' && boss.snapState === 'charging' && amount > 0 && boss.hp > 0) {
-    boss.snapDamageTaken = (boss.snapDamageTaken ?? 0) + amount;
+  if (boss.id === 'thanos' && boss.snapState === 'charging' && effectiveBossDmg > 0 && boss.hp > 0) {
+    boss.snapDamageTaken = (boss.snapDamageTaken ?? 0) + effectiveBossDmg;
     const req = boss.snapDamageRequired ?? (isNightmare ? 50 : 45);
     if (boss.snapDamageTaken >= req) {
       boss.snapState = 'interrupted';
@@ -1245,6 +1455,51 @@ export function damageBoss(
     addLog(
       state,
       `Танос входит в ФАЗУ 2 и поднимает Перчатку Бесконечности! Нанесите ≥${snapReq} урона за 2 хода, чтобы СОРВАТЬ Щелчок!`,
+      'warning'
+    );
+  } else if (
+    boss.id === 'megatron' &&
+    boss.phase === 1 &&
+    boss.hp > 0 &&
+    boss.hp <= Math.floor(boss.maxHp * phase2Ratio)
+  ) {
+    boss.phase = 2;
+    boss.cyberShieldTurns = Math.max(boss.cyberShieldTurns ?? 0, 2);
+    boss.nextIntentText = isNightmare
+      ? 'ФАЗА 2: Перегрузка термоядра (+ЭМИ), усиленный Кибер-щит и вызов Шоквейва!'
+      : 'ФАЗА 2: Усиленная Термоядерная пушка, Кибер-щит и подкрепление Шоквейва!';
+    events.push(
+      { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
+      { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } },
+      { type: 'vfx_burst', kind: 'cyber_shield', pos: { ...boss.pos } },
+      { type: 'floating_text', pos: { ...boss.pos }, text: 'ДЕСЕПТИКОНЫ, В АТАКУ!', color: 'violet' },
+      { type: 'sound', sfx: 'bossRoar' }
+    );
+    addLog(
+      state,
+      'Мегатрон входит в ФАЗУ 2! Кибер-щит активирован, Десептиконы вызывают Шоквейва!',
+      'warning'
+    );
+  } else if (
+    boss.id === 'king_kong' &&
+    boss.phase === 1 &&
+    boss.hp > 0 &&
+    boss.hp <= Math.floor(boss.maxHp * phase2Ratio)
+  ) {
+    boss.phase = 2;
+    boss.kongAxeCooldown = 0;
+    boss.nextIntentText = isNightmare
+      ? 'ФАЗА 2: Ярость Альфы — Боевой топор (пробивает щиты!) и Сейсмический афтершок!'
+      : 'ФАЗА 2: Боевой топор (рубящий сектор по 2 вертикалям, пробивает щиты!)';
+    events.push(
+      { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
+      { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } },
+      { type: 'floating_text', pos: { ...boss.pos }, text: 'БОЕВОЙ ТОПОР!', color: 'amber' },
+      { type: 'sound', sfx: 'bossRoar' }
+    );
+    addLog(
+      state,
+      'Кинг Конг хватает БОЕВОЙ ТОПОР (ФАЗА 2)! Его удары теперь пробивают временные щиты!',
       'warning'
     );
   }

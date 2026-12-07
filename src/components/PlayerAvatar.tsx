@@ -48,6 +48,8 @@ const FRAME_RING_STYLES: Record<AvatarFrameId, string> = {
     'bb-frame-nightmare-pulse bg-gradient-to-br from-rose-600 via-red-800 to-black ring-1 ring-rose-400/85 shadow-[0_0_20px_rgba(225,29,72,0.62)]',
   infinity_stones:
     'bb-frame-infinity-glow bg-gradient-to-tr from-amber-500 via-yellow-400 to-amber-700 ring-1 ring-amber-200/90 shadow-[0_0_20px_rgba(250,204,21,0.55)]',
+  cybertron_matrix:
+    'bb-frame-neon-pulse bg-gradient-to-tr from-sky-400 via-blue-600 to-amber-400 ring-1 ring-sky-200/90 shadow-[0_0_20px_rgba(56,189,248,0.6)]',
 };
 
 /**
@@ -311,6 +313,37 @@ const FrameOrnamentOverlay: React.FC<{ frameId: AvatarFrameId }> = ({ frameId })
         <circle cx="32" cy="61.4" r="2.9" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1" />
         <circle cx="6.5" cy="46.8" r="2.7" fill="#f97316" stroke="#7c2d12" strokeWidth="1" />
         <circle cx="6.5" cy="17.2" r="2.7" fill="#22c55e" stroke="#14532d" strokeWidth="1" />
+      </svg>
+    );
+  }
+
+  if (frameId === 'cybertron_matrix') {
+    const goldId = `bb-frame-matrix-gold-${uid}`;
+    const coreId = `bb-frame-matrix-core-${uid}`;
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="pointer-events-none absolute -inset-[9%] h-[118%] w-[118%]"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={goldId} x1="4" y1="6" x2="60" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fde047" />
+            <stop offset="50%" stopColor="#f59e0b" />
+            <stop offset="100%" stopColor="#38bdf8" />
+          </linearGradient>
+          <radialGradient id={coreId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="45%" stopColor="#38bdf8" />
+            <stop offset="100%" stopColor="#1d4ed8" />
+          </radialGradient>
+        </defs>
+        <circle cx="32" cy="32" r="29.6" stroke={`url(#${goldId})`} strokeWidth="2.1" />
+        <path d="M2 26 L7 23 V41 L2 38 Z" fill={`url(#${goldId})`} stroke="#78350f" strokeWidth="0.9" />
+        <path d="M62 26 L57 23 V41 L62 38 Z" fill={`url(#${goldId})`} stroke="#78350f" strokeWidth="0.9" />
+        <polygon points="32,0 37,5 32,9 27,5" fill={`url(#${coreId})`} stroke="#fde047" strokeWidth="1" />
+        <polygon points="32,64 36,59 32,56 28,59" fill={`url(#${coreId})`} stroke="#fde047" strokeWidth="1" />
       </svg>
     );
   }

@@ -87,6 +87,7 @@ import { ResolvedIceConfig } from './network/iceConfig';
 import {
   P2PConnectionStatus,
   P2PSession,
+  SignalingInfo,
   createHostSession,
   joinGuestSession,
 } from './network/p2p';
@@ -174,6 +175,7 @@ export const App: React.FC = () => {
   const [changelogOpen, setChangelogOpen] = useState<boolean>(false);
   const [robloxKickOpen, setRobloxKickOpen] = useState<boolean>(false);
   const [iceConfigInfo, setIceConfigInfo] = useState<ResolvedIceConfig | null>(null);
+  const [signalingInfo, setSignalingInfo] = useState<SignalingInfo | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<IncomingRoomInvite | null>(null);
   const [invitingFriendId, setInvitingFriendId] = useState<string | null>(null);
   const [inviteFeedback, setInviteFeedback] = useState<{
@@ -639,6 +641,7 @@ export const App: React.FC = () => {
       setOnlineStatus('idle');
       setOnlineError(null);
       setOnlineDisconnectReason(null);
+      setSignalingInfo(null);
       setPeerProfile(null);
       setRematchStatus('idle');
       setConfirmResign(false);
@@ -1194,6 +1197,9 @@ export const App: React.FC = () => {
       onIceConfigResolved: (cfg) => {
         setIceConfigInfo(cfg);
       },
+      onSignalingChange: (info) => {
+        setSignalingInfo(info);
+      },
       onPeerProfile: (profile) => {
         setPeerProfile(profile);
         friendsManager.updateFriendProfile(profile, true);
@@ -1284,6 +1290,9 @@ export const App: React.FC = () => {
         localProfile: playerProfile.getPeerSummary(),
         onIceConfigResolved: (cfg) => {
           setIceConfigInfo(cfg);
+        },
+        onSignalingChange: (info) => {
+          setSignalingInfo(info);
         },
         onPeerProfile: (profile) => {
           setPeerProfile(profile);
@@ -1878,6 +1887,7 @@ export const App: React.FC = () => {
           const allowedTeam = isOnlineMode ? localOnlineTeam : gameState.activeTeam;
           const isOwnControllable =
             !clickedOwnPiece.isBossAlly &&
+            !clickedOwnPiece.isPlayerAlly &&
             clickedOwnPiece.team === allowedTeam &&
             clickedOwnPiece.team === gameState.activeTeam &&
             (!gameState.lockedPieceId || clickedOwnPiece.id === gameState.lockedPieceId);
@@ -1907,6 +1917,9 @@ export const App: React.FC = () => {
       const inspectElectrified = (gameState.zones ?? []).find(
         (z) => z.kind === 'electrified_tile' && samePos(z.pos, pos)
       );
+      const inspectEmp = (gameState.zones ?? []).find(
+        (z) => z.kind === 'emp_zone' && samePos(z.pos, pos)
+      );
 
       const entityToInspect: HoveredEntity | null = inspectPiece
         ? { kind: 'piece', piece: inspectPiece, isBossMode }
@@ -1920,7 +1933,9 @@ export const App: React.FC = () => {
                 ? { kind: 'lava', turnsRemaining: inspectLava.turnsRemaining }
                 : inspectElectrified
                   ? { kind: 'electrified', turnsRemaining: inspectElectrified.turnsRemaining }
-                  : null;
+                  : inspectEmp
+                    ? { kind: 'emp', turnsRemaining: inspectEmp.turnsRemaining }
+                    : null;
 
       if (entityToInspect) {
         soundEngine.play('uiClick');
@@ -2033,6 +2048,7 @@ export const App: React.FC = () => {
             roomCode={onlineRoomCode}
             errorMessage={onlineError}
             iceConfigInfo={iceConfigInfo}
+            signalingInfo={signalingInfo}
             localProfile={localProfile}
             invitingFriendId={invitingFriendId}
             inviteFeedback={inviteFeedback}

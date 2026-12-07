@@ -313,10 +313,22 @@ function isValidPieceExtraFields(piece: unknown): boolean {
   if (piece.isBossAlly !== undefined && typeof piece.isBossAlly !== 'boolean') {
     return false;
   }
+  if (piece.isPlayerAlly !== undefined && typeof piece.isPlayerAlly !== 'boolean') {
+    return false;
+  }
   if (piece.glaiveReviveUsed !== undefined && typeof piece.glaiveReviveUsed !== 'boolean') {
     return false;
   }
-  for (const cdField of ['imperialDrillCd', 'soresuCd', 'damageShieldTurns'] as const) {
+  for (const cdField of [
+    'imperialDrillCd',
+    'soresuCd',
+    'damageShieldTurns',
+    'matrixCharge',
+    'spiderSenseCd',
+    'mysticShieldCd',
+    'vehiconShieldCd',
+    'beeDodgeCd',
+  ] as const) {
     const val = piece[cdField];
     if (val !== undefined && (typeof val !== 'number' || !Number.isInteger(val) || val < 0)) {
       return false;

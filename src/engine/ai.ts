@@ -310,9 +310,16 @@ function evaluateAbilityActionBonus(
   if (
     action.abilityId === 'sw_saber_spin' ||
     action.abilityId === 'sw_wookiee_roar' ||
-    action.abilityId === 'bo_hammer_slam'
+    action.abilityId === 'bo_hammer_slam' ||
+    action.abilityId === 'av_hulk_smash' ||
+    action.abilityId === 'av_stormbreaker' ||
+    action.abilityId === 'av_mjolnir_throw' ||
+    action.abilityId === 'av_unibeam' ||
+    action.abilityId === 'cyb_orbital_beam' ||
+    action.abilityId === 'cyb_twin_cannons' ||
+    action.abilityId === 'cyb_airstrike'
   ) {
-    return 34;
+    return 36;
   }
   if (
     action.abilityId === 'sw_force_push' ||
@@ -320,11 +327,26 @@ function evaluateAbilityActionBonus(
     action.abilityId === 'bo_tk_throw' ||
     action.abilityId === 'sw_suppressing_fire' ||
     action.abilityId === 'bo_telepathic_stun' ||
-    action.abilityId === 'bo_mind_siphon'
+    action.abilityId === 'bo_mind_siphon' ||
+    action.abilityId === 'av_web_yank' ||
+    action.abilityId === 'av_mirror_strike' ||
+    action.abilityId === 'av_micro_strike' ||
+    action.abilityId === 'av_repulsor_volley' ||
+    action.abilityId === 'cyb_null_ray' ||
+    action.abilityId === 'cyb_logic_disrupt' ||
+    action.abilityId === 'cyb_stinger_dash' ||
+    action.abilityId === 'cyb_cassette_deploy' ||
+    action.abilityId === 'cyb_sonic_wave' ||
+    action.abilityId === 'cyb_plasma_shot'
   ) {
-    return 26;
+    return 28;
   }
-  if (action.abilityId === 'sw_jedi_guard' || action.abilityId === 'sw_force_meditation') {
+  if (
+    action.abilityId === 'sw_jedi_guard' ||
+    action.abilityId === 'sw_force_meditation' ||
+    action.abilityId === 'av_sling_portal' ||
+    action.abilityId === 'cyb_bastion_guard'
+  ) {
     return 22;
   }
   if (action.abilityId === 'star_platinum_the_world' && action.target) {
