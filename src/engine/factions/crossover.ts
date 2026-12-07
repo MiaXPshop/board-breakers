@@ -34,7 +34,7 @@ export interface UnitDefinition {
 }
 
 export const CROSSOVER_UNITS: Record<
-  'superman' | 'myers' | 'scorpion' | 'steve' | 'jotaro' | 'vader' | 'david',
+  'superman' | 'myers' | 'scorpion' | 'steve' | 'jotaro' | 'david',
   UnitDefinition
 > = {
   superman: {
@@ -319,63 +319,6 @@ export const CROSSOVER_UNITS: Record<
     raidHp: 44,
     raidAttack: 19,
     aiValue: 365,
-  },
-  vader: {
-    unitId: 'vader',
-    faction: 'crossover',
-    pieceType: 'bishop',
-    isSpecial: true,
-    chessRoleRu: 'Слон',
-    name: 'Дарт Вейдер',
-    universe: 'Star Wars • скоро фракция',
-    accentHex: '#ec4899',
-    abilities: [
-      {
-        id: 'sith_armor',
-        name: 'Броня ситха',
-        type: 'passive',
-        cooldown: 3,
-        range: 0,
-        accentHex: '#a855f7',
-        shortDesc: 'Раз в 3 хода поглощает первый нелетальный удар / снижает урон босса на 50%.',
-        chessDesc:
-          'Пассивка: раз в 3 хода поглощает первый нелетальный урон (в т.ч. потерю 1-й жизни в режиме «2 жизни» или непрямой урон).',
-        bossDesc:
-          'Пассивка: раз в 3 хода снижает входящий урон от босса или миньона на 50%.',
-        bossDamage: 0,
-      },
-      {
-        id: 'force_choke',
-        name: 'Удушье Силой',
-        type: 'active',
-        cooldown: 3,
-        range: 3,
-        accentHex: '#ec4899',
-        shortDesc: 'Замораживает врага в радиусе 3 на 1 ход.',
-        chessDesc:
-          'Замораживает вражескую фигуру в радиусе 3 клеток на 1 ход (не может ходить и применять способности). КД: 3 хода.',
-        bossDesc:
-          'В радиусе 3 клеток: 16 урона миньону (или заморозка) / 16 урона боссу и срыв 1 опасной клетки телеграфа (или сбитие уворота Санса). КД: 3 хода.',
-        bossDamage: 16,
-      },
-      {
-        id: 'saber_throw',
-        name: 'Бросок светового меча',
-        type: 'active',
-        cooldown: 3,
-        range: 3,
-        accentHex: '#f43f5e',
-        shortDesc: 'Удар световым мечом по прямой до 3 клеток.',
-        chessDesc:
-          'Бросает световой меч по прямой (8 направлений, до 3 клеток), поражая врага без перемещения. КД: 3 хода.',
-        bossDesc:
-          'Бросает световой меч по прямой (до 3 клеток): 20 урона боссу или миньону. КД: 3 хода.',
-        bossDamage: 20,
-      },
-    ],
-    raidHp: 40,
-    raidAttack: 18,
-    aiValue: 350,
   },
   david: {
     unitId: 'david',

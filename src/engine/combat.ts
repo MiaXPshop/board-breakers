@@ -19,13 +19,26 @@ import {
 } from './factions';
 import { GameEvent, GameState, Minion, Piece, Pos, Team } from './types';
 
-export function isImmuneToKnockback(piece: Piece): boolean {
+export function isImmuneToKnockback(piece: Piece, state?: GameState): boolean {
   const unit = resolvePieceUnitId(piece);
-  return unit === 'steve' || unit === 'mc_tank';
+  if (unit === 'steve' || unit === 'mc_tank' || unit === 'sw_chewbacca' || unit === 'bo_cull') {
+    return true;
+  }
+  if (unit === 'sw_stormtrooper' && state) {
+    return state.pieces.some(
+      (ally) =>
+        ally.id !== piece.id &&
+        ally.team === piece.team &&
+        Boolean(ally.isBossAlly) === Boolean(piece.isBossAlly) &&
+        chebyshevDist(ally.pos, piece.pos) === 1
+    );
+  }
+  return false;
 }
 
 export function isImmuneToIndirectExplosion(piece: Piece): boolean {
-  return resolvePieceUnitId(piece) === 'steve';
+  const unit = resolvePieceUnitId(piece);
+  return unit === 'steve' || unit === 'bo_cull';
 }
 
 export function isImmuneToSlowAndTraps(piece: Piece): boolean {
@@ -40,7 +53,17 @@ export function tryBlockControlWithKrypton(
   target: Piece,
   events: GameEvent[]
 ): boolean {
-  if (resolvePieceUnitId(target) !== 'superman') return false;
+  const unit = resolvePieceUnitId(target);
+  if (unit === 'sw_yoda' && !target.isBossAlly) {
+    events.push(
+      { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...target.pos } },
+      { type: 'floating_text', pos: { ...target.pos }, text: 'МУДРОСТЬ СИЛЫ!', color: 'lime' },
+      { type: 'sound', sfx: 'obsidian' }
+    );
+    addLog(state, 'Мудрость Силы Йоды отразила эффект контроля!', 'ability');
+    return true;
+  }
+  if (unit !== 'superman') return false;
   if ((target.kryptonPassiveCd ?? 0) > 0) return false;
 
   // Add +1 when triggered on opponent's chess turn because finishChessTurn immediately ticks nextTeam CDs
@@ -60,16 +83,23 @@ export function tryBlockControlWithKrypton(
 }
 
 /**
- * Triggers Michael Myers' "Undying" or Jebus' "Salvation" passive if available.
- * Returns true if the King survived and teleported; false if he dies.
+ * Triggers King survival passive (Myers "Undying", Jebus "Salvation", Yoda "Force Wisdom",
+ * or Ebony Maw "Telekinetic Barrier") if available.
+ * Never activates on canonical Boss Allies (`isBossAlly`).
  */
 export function tryTriggerMyersUndying(
   state: GameState,
   piece: Piece,
   events: GameEvent[]
 ): boolean {
+  if (piece.isBossAlly) return false;
   const unitId = resolvePieceUnitId(piece);
-  if ((unitId !== 'myers' && unitId !== 'mc_jebus') || piece.passiveUsed) {
+  const isRescuableKing =
+    unitId === 'myers' ||
+    unitId === 'mc_jebus' ||
+    unitId === 'sw_yoda' ||
+    unitId === 'bo_ebony_maw';
+  if (!isRescuableKing || piece.passiveUsed) {
     return false;
   }
 
@@ -85,12 +115,26 @@ export function tryTriggerMyersUndying(
     state.matchStats.byTeam[piece.team].kingSaves += 1;
   }
   if (state.mode === 'boss_raid') {
-    piece.hp = 15;
+    piece.hp = unitId === 'bo_ebony_maw' ? 16 : 15;
   }
 
-  const label = unitId === 'mc_jebus' ? 'СПАСЕНИЕ!' : 'НЕУБИВАЕМЫЙ!';
+  const label =
+    unitId === 'mc_jebus'
+      ? 'СПАСЕНИЕ!'
+      : unitId === 'sw_yoda'
+        ? 'МУДРОСТЬ СИЛЫ!'
+        : unitId === 'bo_ebony_maw'
+          ? 'ТК-БАРЬЕР!'
+          : 'НЕУБИВАЕМЫЙ!';
   const def = getPieceDef(piece);
-  const burstKind = unitId === 'mc_jebus' ? 'holy_halo' : 'revive';
+  const burstKind =
+    unitId === 'mc_jebus'
+      ? 'holy_halo'
+      : unitId === 'sw_yoda'
+        ? 'jedi_guard'
+        : unitId === 'bo_ebony_maw'
+          ? 'phase_shift'
+          : 'revive';
 
   events.push(
     { type: 'vfx_burst', kind: burstKind, pos: oldPos },
@@ -105,6 +149,45 @@ export function tryTriggerMyersUndying(
     'ability'
   );
 
+  return true;
+}
+
+/**
+ * Corvus Glaive's 1-time "Immortal Glaive" survival passive (Chess non-explosion & Boss Raid).
+ */
+export function tryTriggerCorvusImmortalGlaive(
+  state: GameState,
+  piece: Piece,
+  events: GameEvent[],
+  isExplosion = false
+): boolean {
+  if (resolvePieceUnitId(piece) !== 'bo_corvus' || piece.glaiveReviveUsed) {
+    return false;
+  }
+  if (state.mode !== 'boss_raid' && isExplosion) {
+    return false;
+  }
+  const escapePos = findMyersEscapeSquare(state, piece.pos, piece.id);
+  if (!escapePos) return false;
+
+  const oldPos = { ...piece.pos };
+  piece.glaiveReviveUsed = true;
+  piece.pos = escapePos;
+  if (state.mode === 'boss_raid') {
+    piece.hp = piece.isBossAlly ? 10 : 16;
+  }
+
+  events.push(
+    { type: 'vfx_burst', kind: 'holy_halo', pos: oldPos },
+    { type: 'vfx_burst', kind: 'holy_halo', pos: escapePos },
+    { type: 'floating_text', pos: escapePos, text: 'БЕССМЕРТНАЯ ГЛЕФА!', color: 'amber' },
+    { type: 'sound', sfx: 'revive' }
+  );
+  addLog(
+    state,
+    `Бессмертная глефа спасла Корвуса Глейва — он отступил на ${formatCoord(escapePos, getBoardSize(state))}!`,
+    'ability'
+  );
   return true;
 }
 
@@ -182,13 +265,15 @@ export function eliminateChessPiece(
     return false;
   }
 
-  // 4. GOL3M armor immunity: vulnerable ONLY to Tank (mc_tank), Hank (mc_hank), explosions, or armor-piercing Ora-Ora
+  // 4. GOL3M armor immunity: vulnerable ONLY to Tank, Hank, Cull Obsidian, Corvus Glaive, explosions, or armor-piercing abilities
   if (
     victimUnit === 'mc_gol3m' &&
     !options.isExplosion &&
     !options.pierceArmor &&
     attackerUnit !== 'mc_tank' &&
-    attackerUnit !== 'mc_hank'
+    attackerUnit !== 'mc_hank' &&
+    attackerUnit !== 'bo_cull' &&
+    attackerUnit !== 'bo_corvus'
   ) {
     events.push(
       { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
@@ -268,8 +353,42 @@ export function eliminateChessPiece(
       addLog(state, 'Star Platinum (Угрожающе ゴゴゴ) отразил первый удар по Джотаро (КД: 3 хода)!', 'ability');
       return false;
     }
+    if (victimUnit === 'sw_obiwan' && (victim.soresuCd ?? 0) === 0 && !options.pierceArmor) {
+      victim.soresuCd = state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...victim.pos } },
+        { type: 'floating_text', pos: { ...victim.pos }, text: 'СОРЕСУ!', color: 'cyan' },
+        { type: 'sound', sfx: 'obsidian' }
+      );
+      addLog(state, 'Мастер Соресу Оби-Вана парировал первый удар (КД: 3 хода)!', 'ability');
+      return false;
+    }
+    if (
+      victimUnit === 'sw_stormtrooper' &&
+      (victim.imperialDrillCd ?? 0) === 0 &&
+      !options.pierceArmor &&
+      isImmuneToKnockback(victim, state)
+    ) {
+      victim.imperialDrillCd = state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
+        { type: 'floating_text', pos: { ...victim.pos }, text: 'ПРИКРЫТИЕ!', color: 'white' },
+        { type: 'sound', sfx: 'obsidian' }
+      );
+      addLog(state, 'Имперская выучка Штурмовика поглотила первый удар (КД: 3 хода)!', 'ability');
+      return false;
+    }
 
     victim.lives -= 1;
+    if (victimUnit === 'sw_chewbacca') {
+      for (const k of Object.keys(victim.cooldowns) as Array<keyof Piece['cooldowns']>) {
+        const val = victim.cooldowns[k];
+        if (typeof val === 'number' && val > 0) {
+          if (val <= 1) delete victim.cooldowns[k];
+          else victim.cooldowns[k] = val - 1;
+        }
+      }
+    }
     if (state.matchStats?.byTeam?.[victim.team]) {
       state.matchStats.byTeam[victim.team].livesLost += 1;
     }
@@ -307,9 +426,43 @@ export function eliminateChessPiece(
     addLog(state, 'Star Platinum отразил непрямой удар по Джотаро (КД: 3 хода)!', 'ability');
     return false;
   }
+  if (
+    options.isIndirect &&
+    !options.pierceArmor &&
+    victimUnit === 'sw_obiwan' &&
+    (victim.soresuCd ?? 0) === 0
+  ) {
+    victim.soresuCd = 3;
+    events.push(
+      { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'СОРЕСУ!', color: 'cyan' },
+      { type: 'sound', sfx: 'obsidian' }
+    );
+    addLog(state, 'Оби-Ван Кеноби парировал дистанционную атаку формой Соресу (КД: 3 хода)!', 'ability');
+    return false;
+  }
+  if (
+    options.isIndirect &&
+    !options.pierceArmor &&
+    victimUnit === 'sw_stormtrooper' &&
+    (victim.imperialDrillCd ?? 0) === 0 &&
+    isImmuneToKnockback(victim, state)
+  ) {
+    victim.imperialDrillCd = 3;
+    events.push(
+      { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'ПРИКРЫТИЕ!', color: 'white' },
+      { type: 'sound', sfx: 'obsidian' }
+    );
+    addLog(state, 'Имперская выучка защитила Штурмовика от непрямого удара!', 'ability');
+    return false;
+  }
 
-  // 8. Myers Undying / Jebus Salvation passive
+  // 8. King Rescue Passives (Myers / Jebus / Yoda / Ebony Maw) & Corvus Immortal Glaive
   if (tryTriggerMyersUndying(state, victim, events)) {
+    return false;
+  }
+  if (!options.pierceArmor && tryTriggerCorvusImmortalGlaive(state, victim, events, Boolean(options.isExplosion))) {
     return false;
   }
 
@@ -376,6 +529,41 @@ export function eliminateChessPiece(
       { type: 'vfx_burst', kind: 'menacing', pos: { ...attacker.pos } },
       { type: 'floating_text', pos: { ...attacker.pos }, text: reduced ? 'ゴゴゴ (-1 КД)' : 'ゴゴゴ', color: 'violet' }
     );
+  }
+
+  // Black Order Outrider Feral Rush: capturing reduces bo_pounce_bite CD by 1
+  if (attacker && attackerUnit === 'bo_outrider' && attacker.team !== victim.team) {
+    const pounceCd = attacker.cooldowns.bo_pounce_bite ?? 0;
+    if (pounceCd > 0) {
+      if (pounceCd <= 1) delete attacker.cooldowns.bo_pounce_bite;
+      else attacker.cooldowns.bo_pounce_bite = pounceCd - 1;
+      events.push({
+        type: 'floating_text',
+        pos: { ...attacker.pos },
+        text: 'НАТИСК -1 КД',
+        color: 'violet',
+      });
+    }
+  }
+
+  // Black Order Proxima Midnight Apex Hunter: capturing impaired target reduces bo_energy_spear CD by 1
+  if (
+    attacker &&
+    attackerUnit === 'bo_proxima' &&
+    attacker.team !== victim.team &&
+    (victim.frozenTurns > 0 || (victim.stunnedTurns ?? 0) > 0 || (victim.noAttackTurns ?? 0) > 0 || Boolean(victim.debtMarkedBy))
+  ) {
+    const spearCd = attacker.cooldowns.bo_energy_spear ?? 0;
+    if (spearCd > 0) {
+      if (spearCd <= 1) delete attacker.cooldowns.bo_energy_spear;
+      else attacker.cooldowns.bo_energy_spear = spearCd - 1;
+      events.push({
+        type: 'floating_text',
+        pos: { ...attacker.pos },
+        text: 'ОХОТНИЦА -1 КД',
+        color: 'cyan',
+      });
+    }
   }
 
   // Scorpion Hellfire Trail passive: tile Scorpion attacked FROM burns for 1 turn
@@ -638,9 +826,24 @@ export function damageHeroInRaid(
       return false;
     }
 
+    // Obi-Wan Jedi Guard shield: reduces next boss/ally hit by 70%!
+    if ((hero.damageShieldTurns ?? 0) > 0) {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.3));
+      hero.damageShieldTurns = 0;
+      events.push(
+        { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...hero.pos } },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'ЩИТ ДЖЕДАЯ -70%', color: 'cyan' }
+      );
+      addLog(
+        state,
+        `Защитная стойка Оби-Вана поглотила 70% урона по ${heroDef.name} (${amount} → ${effectiveAmount})!`,
+        'ability'
+      );
+    }
+
     // Superman Kryptonian Resilience: reduces Boss damage by 40% once per 4 turns
     if (heroUnit === 'superman' && (hero.kryptonPassiveCd ?? 0) === 0) {
-      effectiveAmount = Math.max(1, Math.round(amount * 0.6));
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.6));
       hero.kryptonPassiveCd = 4;
       events.push(
         { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...hero.pos } },
@@ -658,7 +861,7 @@ export function damageHeroInRaid(
       );
     } else if (heroUnit === 'vader' && (hero.sithArmorCd ?? 0) === 0) {
       // Darth Vader Sith Armor: reduces Boss damage by 50% once per 3 turns
-      effectiveAmount = Math.max(1, Math.round(amount * 0.5));
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.5));
       hero.sithArmorCd = 3;
       events.push(
         { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...hero.pos } },
@@ -676,7 +879,7 @@ export function damageHeroInRaid(
       );
     } else if (heroUnit === 'jotaro' && (hero.menacingShieldCd ?? 0) === 0) {
       // Jotaro Menacing (ゴゴゴ) passive: Star Platinum reduces Boss/Minion hit by 45% once per 3 turns
-      effectiveAmount = Math.max(1, Math.round(amount * 0.55));
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.55));
       hero.menacingShieldCd = 3;
       events.push(
         { type: 'vfx_burst', kind: 'menacing', pos: { ...hero.pos } },
@@ -692,9 +895,43 @@ export function damageHeroInRaid(
         `Star Platinum (Угрожающе ゴゴゴ) снизил урон по Джотаро (${amount} → ${effectiveAmount})!`,
         'ability'
       );
+    } else if (heroUnit === 'sw_obiwan' && (hero.soresuCd ?? 0) === 0) {
+      // Obi-Wan Soresu Master: reduces Boss hit by 50% once per 3 turns and counter-strikes Boss for 10 dmg!
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.5));
+      hero.soresuCd = 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...hero.pos } },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'СОРЕСУ -50%', color: 'cyan' }
+      );
+      addLog(
+        state,
+        `Мастер Соресу Оби-Вана снизил урон (${amount} → ${effectiveAmount}) и отразил 10 урона!`,
+        'ability'
+      );
+      if (state.boss && state.boss.hp > 0 && state.boss.id !== 'sans') {
+        damageBoss(state, 10, { ...state.boss.pos }, 'Контратака Соресу Оби-Вана', events);
+      }
+    } else if (heroUnit === 'sw_stormtrooper' && isImmuneToKnockback(hero, state)) {
+      // Stormtrooper Imperial Drill: -30% damage when adjacent to an ally
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.7));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: 'СТРОЙ -30%',
+        color: 'white',
+      });
+    } else if (heroUnit === 'bo_cull') {
+      // Cull Obsidian Titan Plate: constant -25% incoming raid damage
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: 'ТИТАН -25%',
+        color: 'amber',
+      });
     } else if (heroUnit === 'tf2_heavy' && hero.heavySpunUp) {
       // TF2 Heavy Spun-Up armor: reduces incoming boss damage by 25%
-      effectiveAmount = Math.max(1, Math.round(amount * 0.75));
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
       events.push(
         { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...hero.pos } },
         {
@@ -737,8 +974,11 @@ export function damageHeroInRaid(
     return false;
   }
 
-  // Lethal blow — check Michael Myers passive
+  // Lethal blow — check King survival passive or Corvus Immortal Glaive
   if (tryTriggerMyersUndying(state, hero, events)) {
+    return false;
+  }
+  if (tryTriggerCorvusImmortalGlaive(state, hero, events, false)) {
     return false;
   }
 
@@ -877,6 +1117,42 @@ export function damageBoss(
 
   const isNightmare = (state.bossDifficulty ?? boss.difficulty) === 'nightmare';
   const phase2Ratio = isNightmare ? 0.6 : 0.5;
+
+  // Thanos Snap channel damage tracking & interrupt check!
+  if (boss.id === 'thanos' && boss.snapState === 'charging' && amount > 0 && boss.hp > 0) {
+    boss.snapDamageTaken = (boss.snapDamageTaken ?? 0) + amount;
+    const req = boss.snapDamageRequired ?? (isNightmare ? 50 : 45);
+    if (boss.snapDamageTaken >= req) {
+      boss.snapState = 'interrupted';
+      boss.snapTurnsLeft = 0;
+      boss.stunnedTurns = 1;
+      boss.telegraphs = [];
+      // Clutch Snap interrupt triggers 15 stagger feedback damage & disrupts boss allies for 1 turn!
+      const staggerDmg = Math.min(15, Math.max(0, boss.hp - 1));
+      if (staggerDmg > 0) {
+        boss.hp -= staggerDmg;
+        state.stats.damageDealt += staggerDmg;
+      }
+      for (const ba of state.pieces) {
+        if (ba.isBossAlly) {
+          ba.stunnedTurns = Math.max(ba.stunnedTurns ?? 0, 1);
+        }
+      }
+      boss.nextIntentText = 'ОГЛУШЁН (1 ход) — Щелчок сорван! Атакуйте без риска!';
+      events.push(
+        { type: 'vfx_burst', kind: 'time_stop', pos: { ...boss.pos } },
+        { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } },
+        { type: 'floating_text', pos: { ...boss.pos }, text: 'ЩЕЛЧОК СОРВАН! -15 ОГЛУШЁН!', color: 'lime' },
+        { type: 'sound', sfx: 'victory' }
+      );
+      addLog(
+        state,
+        `Щелчок Таноса СОРВАН (${boss.snapDamageTaken}/${req} ур.)! Отдача Перчатки наносит -${staggerDmg} HP, Танос и Чёрный Орден оглушены на 1 ход!`,
+        'ability'
+      );
+    }
+  }
+
   if (
     boss.id === 'eye_of_cthulhu' &&
     boss.phase === 1 &&
@@ -924,6 +1200,51 @@ export function damageBoss(
       isNightmare
         ? 'Стена Плоти входит в ФАЗУ 2! Неумолимый пресс: сдвиг вниз каждый раунд!'
         : 'Стена Плоти впадает в ярость (ФАЗА 2)!',
+      'warning'
+    );
+  } else if (
+    boss.id === 'sidious' &&
+    boss.phase === 1 &&
+    boss.hp > 0 &&
+    boss.hp <= Math.floor(boss.maxHp * phase2Ratio)
+  ) {
+    boss.phase = 2;
+    boss.nextIntentText = isNightmare
+      ? 'ФАЗА 2: Приказ 66 + Двойная Цепная молния Силы (Шторм)!'
+      : 'ФАЗА 2: Двойная Цепная молния Силы и вызов ситха-лейтенанта!';
+    events.push(
+      { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
+      { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } },
+      { type: 'floating_text', pos: { ...boss.pos }, text: 'БЕЗГРАНИЧНАЯ ВЛАСТЬ!', color: 'violet' },
+      { type: 'sound', sfx: 'lightning' }
+    );
+    addLog(
+      state,
+      'Дарт Сидиус входит в ФАЗУ 2! Безграничная власть: двойная Цепная молния и подкрепление ситхов!',
+      'warning'
+    );
+  } else if (
+    boss.id === 'thanos' &&
+    boss.phase === 1 &&
+    boss.hp > 0 &&
+    boss.hp <= Math.floor(boss.maxHp * phase2Ratio)
+  ) {
+    boss.phase = 2;
+    const snapReq = isNightmare ? 50 : 45;
+    boss.snapState = 'charging';
+    boss.snapTurnsLeft = 2;
+    boss.snapDamageRequired = snapReq;
+    boss.snapDamageTaken = 0;
+    boss.nextIntentText = `ФАЗА 2: ЗАРЯДКА ЩЕЛЧКА! Нанесите ${snapReq} ур. за 2 хода, чтобы сорвать!`;
+    events.push(
+      { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
+      { type: 'vfx_burst', kind: 'infinity_snap', pos: { ...boss.pos } },
+      { type: 'floating_text', pos: { ...boss.pos }, text: `ЩЕЛЧОК: 0/${snapReq}`, color: 'amber' },
+      { type: 'sound', sfx: 'bossRoar' }
+    );
+    addLog(
+      state,
+      `Танос входит в ФАЗУ 2 и поднимает Перчатку Бесконечности! Нанесите ≥${snapReq} урона за 2 хода, чтобы СОРВАТЬ Щелчок!`,
       'warning'
     );
   }
@@ -978,6 +1299,73 @@ export function damageMinion(
   addLog(
     state,
     `${sourceLabel} нанёс ${amount} урона (${minion.name}: ${minion.hp}/${minion.maxHp} HP).`,
+    'damage'
+  );
+  return false;
+}
+
+/**
+ * Deals damage to a canonical Boss Ally lieutenant (`isBossAlly: true`) in Boss Raid.
+ * Applies the lieutenant's real defensive passives (Vader Sith Armor, Cull Titan Plate, Corvus Glaive)
+ * without polluting `fallenPieces` (so `perfect_raid` stays accurate for player heroes).
+ */
+export function damageBossAlly(
+  state: GameState,
+  ally: Piece,
+  amount: number,
+  sourceLabel: string,
+  events: GameEvent[]
+): boolean {
+  const allyDef = getPieceDef(ally);
+  const allyUnit = resolvePieceUnitId(ally);
+  let effectiveAmount = amount;
+
+  if (allyUnit === 'vader' && (ally.sithArmorCd ?? 0) === 0) {
+    effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.5));
+    ally.sithArmorCd = 3;
+    events.push({
+      type: 'floating_text',
+      pos: { ...ally.pos },
+      text: 'БРОНЯ -50%',
+      color: 'violet',
+    });
+  } else if (allyUnit === 'bo_cull') {
+    effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
+    events.push({
+      type: 'floating_text',
+      pos: { ...ally.pos },
+      text: 'ТИТАН -25%',
+      color: 'amber',
+    });
+  } else if (allyUnit === 'sw_stormtrooper' && isImmuneToKnockback(ally, state)) {
+    effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
+  }
+
+  ally.hp = Math.max(0, ally.hp - effectiveAmount);
+  state.stats.damageDealt += effectiveAmount;
+
+  events.push(
+    { type: 'damage', pos: { ...ally.pos }, amount: effectiveAmount, targetKind: 'minion' },
+    { type: 'vfx_burst', kind: 'hit', pos: { ...ally.pos } },
+    { type: 'sound', sfx: 'capture' }
+  );
+
+  if (ally.hp <= 0) {
+    if (tryTriggerCorvusImmortalGlaive(state, ally, events, false)) {
+      return false;
+    }
+    state.pieces = state.pieces.filter((p) => p.id !== ally.id);
+    state.stats.enemiesDefeated += 1;
+    if (state.matchStats?.byTeam?.white) {
+      state.matchStats.byTeam.white.captures += 1;
+    }
+    addLog(state, `${sourceLabel} уничтожил союзника босса: ${allyDef.name}!`, 'damage');
+    return true;
+  }
+
+  addLog(
+    state,
+    `${sourceLabel} нанёс ${effectiveAmount} урона (${allyDef.name}: ${ally.hp}/${ally.maxHp} HP).`,
     'damage'
   );
   return false;

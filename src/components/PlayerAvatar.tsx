@@ -46,6 +46,8 @@ const FRAME_RING_STYLES: Record<AvatarFrameId, string> = {
     'bb-frame-menacing-pulse bg-gradient-to-tr from-purple-700 via-fuchsia-500 to-amber-300 ring-1 ring-purple-300/80 shadow-[0_0_18px_rgba(168,85,247,0.58)]',
   nightmare_aura:
     'bb-frame-nightmare-pulse bg-gradient-to-br from-rose-600 via-red-800 to-black ring-1 ring-rose-400/85 shadow-[0_0_20px_rgba(225,29,72,0.62)]',
+  infinity_stones:
+    'bb-frame-infinity-glow bg-gradient-to-tr from-amber-500 via-yellow-400 to-amber-700 ring-1 ring-amber-200/90 shadow-[0_0_20px_rgba(250,204,21,0.55)]',
 };
 
 /**
@@ -275,6 +277,40 @@ const FrameOrnamentOverlay: React.FC<{ frameId: AvatarFrameId }> = ({ frameId })
         <polygon points="55,9 52,15 49,12" fill="#f43f5e" />
         <polygon points="9,55 12,49 15,52" fill="#f43f5e" />
         <polygon points="55,55 49,52 52,49" fill="#f43f5e" />
+      </svg>
+    );
+  }
+
+  if (frameId === 'infinity_stones') {
+    const bezelId = `bb-frame-inf-bezel-${uid}`;
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="pointer-events-none absolute -inset-[8%] h-[116%] w-[116%]"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={bezelId} x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fef08a" />
+            <stop offset="50%" stopColor="#d97706" />
+            <stop offset="100%" stopColor="#78350f" />
+          </linearGradient>
+        </defs>
+        <circle
+          cx="32"
+          cy="32"
+          r="29.6"
+          stroke={`url(#${bezelId})`}
+          strokeWidth="2.1"
+        />
+        {/* 6 Infinity Stones: Mind (yellow), Power (purple), Space (blue), Reality (red), Soul (orange), Time (green) */}
+        <circle cx="32" cy="2.6" r="3" fill="#facc15" stroke="#713f12" strokeWidth="1" />
+        <circle cx="57.5" cy="17.2" r="2.7" fill="#a855f7" stroke="#3b0764" strokeWidth="1" />
+        <circle cx="57.5" cy="46.8" r="2.7" fill="#3b82f6" stroke="#1e3a8a" strokeWidth="1" />
+        <circle cx="32" cy="61.4" r="2.9" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1" />
+        <circle cx="6.5" cy="46.8" r="2.7" fill="#f97316" stroke="#7c2d12" strokeWidth="1" />
+        <circle cx="6.5" cy="17.2" r="2.7" fill="#22c55e" stroke="#14532d" strokeWidth="1" />
       </svg>
     );
   }

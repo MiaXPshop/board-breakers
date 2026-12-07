@@ -16,11 +16,12 @@ import {
 import { createEmptyPlayerStats, PlayerStatsManager } from '../../stats/playerStats';
 
 describe('Board Breakers v1.5.0 Wave 1 Mechanics & Achievements', () => {
-  it('places Jotaro Kujo in Crossover Bishop slot while preserving Darth Vader intact', () => {
+  it('places Jotaro Kujo in Crossover Bishop slot while Darth Vader leads Star Wars Bishop slot & Total Chaos', () => {
     expect(FACTION_CATALOG.crossover.baseUnits.bishop).toBe('jotaro');
     expect(FACTION_CATALOG.crossover.rosterOrder).toContain('jotaro');
-    expect(FACTION_CATALOG.crossover.specialUnits).toContain('vader');
-    expect(UNIT_CATALOG.vader.isSpecial).toBe(true);
+    expect(FACTION_CATALOG.star_wars.baseUnits.bishop).toBe('vader');
+    expect(UNIT_CATALOG.vader.faction).toBe('star_wars');
+    expect(UNIT_CATALOG.vader.isSpecial).toBeFalsy();
 
     const chess = createChessGame('chess_ai', { whiteFaction: 'crossover', blackFaction: 'crossover' });
     const whiteBishops = chess.pieces.filter((p) => p.team === 'white' && p.type === 'bishop');
@@ -337,11 +338,11 @@ describe('Board Breakers v1.5.0 Wave 1 Mechanics & Achievements', () => {
     expect(moves.some((m) => m.to.row === 4 && m.to.col === 3)).toBe(true); // sideways pounce
   });
 
-  it('has 41 unique achievements (target 50) and enforces Constructor rules for old_school & david_goliath', () => {
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(41);
+  it('has 44 unique achievements in Wave 2 (target 50) and enforces Constructor rules for old_school & david_goliath', () => {
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(44);
     expect(PLATINUM_ACHIEVEMENTS_TARGET).toBe(50);
     const uniqueIds = new Set(ACHIEVEMENT_CATALOG.map((a) => a.id));
-    expect(uniqueIds.size).toBe(41);
+    expect(uniqueIds.size).toBe(44);
 
     const baseWin = createChessGame('chess_ai', {
       whiteFaction: 'crossover',

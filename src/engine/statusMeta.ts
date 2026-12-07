@@ -33,9 +33,31 @@ export function getPassiveBadgeStatus(
   piece: Piece,
   abilityDef: AbilityDefinition
 ): { label: string; isDepleted: boolean; isOnCooldown: boolean } {
-  if (abilityDef.id === 'undying' || abilityDef.id === 'mc_salvation') {
+  if (
+    abilityDef.id === 'undying' ||
+    abilityDef.id === 'mc_salvation' ||
+    abilityDef.id === 'sw_force_wisdom' ||
+    abilityDef.id === 'bo_tk_barrier'
+  ) {
     return piece.passiveUsed
       ? { label: 'ПАССИВ • Потрачена', isDepleted: true, isOnCooldown: false }
+      : { label: 'ПАССИВ • Готова', isDepleted: false, isOnCooldown: false };
+  }
+  if (abilityDef.id === 'bo_immortal_glaive') {
+    return piece.glaiveReviveUsed
+      ? { label: 'ПАССИВ • Спасение потрачено', isDepleted: true, isOnCooldown: false }
+      : { label: 'ПАССИВ • Глефа готова', isDepleted: false, isOnCooldown: false };
+  }
+  if (abilityDef.id === 'sw_imperial_drill') {
+    const cd = piece.imperialDrillCd ?? 0;
+    return cd > 0
+      ? { label: `ПАССИВ • КД ${cd}`, isDepleted: false, isOnCooldown: true }
+      : { label: 'ПАССИВ • Готова', isDepleted: false, isOnCooldown: false };
+  }
+  if (abilityDef.id === 'sw_soresu_master') {
+    const cd = piece.soresuCd ?? 0;
+    return cd > 0
+      ? { label: `ПАССИВ • КД ${cd}`, isDepleted: false, isOnCooldown: true }
       : { label: 'ПАССИВ • Готова', isDepleted: false, isOnCooldown: false };
   }
   if (abilityDef.id === 'kryptonian_resilience') {
@@ -193,6 +215,16 @@ export function getPieceStatusChips(piece: Piece): PieceStatusChip[] {
       label: 'Неуязвимость',
       tone: 'amber',
       description: 'Фигуру невозможно уничтожить или ранить до истечения щита.',
+    });
+  }
+
+  if ((piece.damageShieldTurns ?? 0) > 0) {
+    chips.push({
+      id: 'jedi_guard',
+      icon: '🛡️',
+      label: 'Стойка (-70% ур.)',
+      tone: 'sky',
+      description: 'Защитная стойка Оби-Вана Кеноби: следующий удар босса или союзника нанесёт на 70% меньше урона.',
     });
   }
 
@@ -408,7 +440,7 @@ export const RANDOM_EVENT_GUIDE_ITEMS: readonly EventGuideItem[] = [
 
 export const MODIFIER_TOOLTIPS = {
   factions:
-    'Кроссовер — 6 героев (включая Джотаро Кудзё со Star Platinum). TF2 — позиционная тактика, турели, Снайпер, Шпион и Пулемётчик. Madness Combat — агрессия, выбор превращения Грайндхеда, Танк, Хэнк и 9 спецбойцов в Конструкторе (где также доступен Дарт Вейдер).',
+    '5 фракций: Кроссовер (6 героев), Наёмники TF2 (турели, Снайпер, Шпион, Пулемётчик), Madness Combat (Хэнк, Джебус, Танк + 9 спецбойцов), Звёздные войны (Йода, Оби-Ван, Вейдер, Мол, Чубакка, Штурмовик) и Чёрный Орден (Эбони Мо, Корвус Глейв, Кулл Обсидиан, Супергигант, Проксима, Аутрайдер).',
   randomEvents:
     'Каждые 3 или 2 полных раунда на доске срабатывает одно из 15 детерминированных событий: Мина, Парный Телепорт, Вихрь, Пожар, Заморозка, Подарок, Двойной ход, Туман войны, Курицы, Обмен, Чёрная дыра, Ящик с турелью, Праздник, Потоп и Кошачья мутация.',
   twoLives:

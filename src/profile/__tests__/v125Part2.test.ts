@@ -253,8 +253,8 @@ describe('Board Breakers v1.2.5 Part 2 — Profile, Photo Compression & P2P v4',
 
 describe('Board Breakers v1.2.5 Part 2 — Achievements & Reward Frames', () => {
   it('retroactively credits cumulative achievements silently without toast spam and unlocks 6 reward frames', () => {
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(41);
-    expect(ALL_AVATAR_FRAME_IDS).toHaveLength(11);
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(44);
+    expect(ALL_AVATAR_FRAME_IDS).toHaveLength(12);
 
     const store = createMemoryStorage();
     const toasts: string[] = [];

@@ -5,6 +5,7 @@ import {
   KNIGHT_DELTAS,
   ORTHO_DIRS,
   getBoardSize,
+  getBossAllyAt,
   getMinionAt,
   getObstacleAt,
   getPieceAt,
@@ -173,7 +174,10 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
           }
           for (const dc of [-1, 1]) {
             const df = { row: piece.pos.row - 1, col: piece.pos.col + dc };
-            if (inBounds(df, boardSize) && (isBossAt(state.boss, df) || getMinionAt(state, df))) {
+            if (
+              inBounds(df, boardSize) &&
+              (isBossAt(state.boss, df) || getMinionAt(state, df) || getBossAllyAt(state, df))
+            ) {
               tryAddTarget(df, false, true);
             }
           }
@@ -228,7 +232,13 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
             for (let step = 1; step <= maxRange; step++) {
               const p = { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step };
               if (!inBounds(p, boardSize)) break;
-              if (getObstacleAt(state, p) || getPieceAt(state, p)) break;
+              if (getObstacleAt(state, p)) break;
+              const bossAlly = getBossAllyAt(state, p);
+              if (bossAlly) {
+                if (step >= 2) moves.push({ to: p, isAttack: true, targetKind: 'piece' });
+                break;
+              }
+              if (getPieceAt(state, p)) break;
               if (isBossAt(state.boss, p)) {
                 if (step >= 2) moves.push({ to: p, isAttack: true, targetKind: 'boss' });
                 break;
@@ -256,7 +266,13 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
             for (let step = 1; step <= 3; step++) {
               const p = { row: piece.pos.row + d.row * step, col: piece.pos.col + d.col * step };
               if (!inBounds(p, boardSize)) break;
-              if (getObstacleAt(state, p) || getPieceAt(state, p)) break;
+              if (getObstacleAt(state, p)) break;
+              const bossAlly = getBossAllyAt(state, p);
+              if (bossAlly) {
+                moves.push({ to: p, isAttack: true, targetKind: 'piece' });
+                break;
+              }
+              if (getPieceAt(state, p)) break;
               if (isBossAt(state.boss, p)) {
                 moves.push({ to: p, isAttack: true, targetKind: 'boss' });
                 break;
@@ -311,7 +327,10 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
           }
           for (const dc of [-1, 1]) {
             const df = { row: piece.pos.row - 1, col: piece.pos.col + dc };
-            if (inBounds(df, boardSize) && (isBossAt(state.boss, df) || getMinionAt(state, df))) {
+            if (
+              inBounds(df, boardSize) &&
+              (isBossAt(state.boss, df) || getMinionAt(state, df) || getBossAllyAt(state, df))
+            ) {
               tryAddTarget(df, false, true);
             }
           }
@@ -333,7 +352,10 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
           { row: piece.pos.row - 1, col: piece.pos.col + 1 },
         ];
         for (const df of diagFwd) {
-          if (inBounds(df, boardSize) && (isBossAt(state.boss, df) || getMinionAt(state, df))) {
+          if (
+            inBounds(df, boardSize) &&
+            (isBossAt(state.boss, df) || getMinionAt(state, df) || getBossAllyAt(state, df))
+          ) {
             if (!moves.some((m) => samePos(m.to, df))) {
               tryAddTarget(df, false, true);
             }

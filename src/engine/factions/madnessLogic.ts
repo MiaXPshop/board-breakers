@@ -9,6 +9,7 @@ import {
   findMyersEscapeSquare,
   formatCoord,
   getBoardSize,
+  getBossAllyAt,
   getMinionAt,
   getObstacleAt,
   getPieceAt,
@@ -22,6 +23,7 @@ import {
 import { getPieceDef } from '../characters';
 import {
   damageBoss,
+  damageBossAlly,
   damageMinion,
   eliminateChessPiece,
   isImmuneToKnockback,
@@ -418,7 +420,7 @@ export function madnessAbilityTargetProvider(
             if (state.mode === 'boss_raid') {
               if (!occ && !minion && !bossHere) {
                 targets.push(p);
-              } else if (minion || bossHere) {
+              } else if (minion || bossHere || (occ && occ.isBossAlly)) {
                 targets.push(p);
               }
             } else if (!occ || occ.team !== piece.team) {
@@ -439,7 +441,7 @@ export function madnessAbilityTargetProvider(
           for (const dist of [2, 3]) {
             const p = { row: piece.pos.row + d.row * dist, col: piece.pos.col + d.col * dist };
             if (!inBounds(p, boardSize)) continue;
-            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
               targets.push(p);
               break;
             }
@@ -673,8 +675,12 @@ export function madnessAbilityExecutor(
 
       if (state.mode === 'boss_raid') {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           const killed = damageMinion(state, minion, abilityDef.bossDamage || 22, 'Крюк Сэнфорда', events);
+          if (killed) piece.pos = { ...targetPos };
+        } else if (bossAlly) {
+          const killed = damageBossAlly(state, bossAlly, abilityDef.bossDamage || 22, 'Крюк Сэнфорда', events);
           if (killed) piece.pos = { ...targetPos };
         } else if (isBossAt(state.boss, targetPos)) {
           damageBoss(state, abilityDef.bossDamage || 22, targetPos, 'Крюк Сэнфорда', events);
@@ -707,8 +713,9 @@ export function madnessAbilityExecutor(
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       if (state.mode === 'boss_raid') {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         const bossHere = isBossAt(state.boss, targetPos);
-        if (!minion && !bossHere) {
+        if (!minion && !bossAlly && !bossHere) {
           return { handled: true, ok: false, consumedTurnAction: false };
         }
         piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
@@ -721,6 +728,8 @@ export function madnessAbilityExecutor(
         );
         if (minion) {
           damageMinion(state, minion, abilityDef.bossDamage || 28, 'Подрыв C4 Деймоса', events);
+        } else if (bossAlly) {
+          damageBossAlly(state, bossAlly, abilityDef.bossDamage || 28, 'Подрыв C4 Деймоса', events);
         } else {
           damageBoss(state, abilityDef.bossDamage || 28, targetPos, 'Подрыв C4 Деймоса', events);
         }

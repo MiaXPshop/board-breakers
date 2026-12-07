@@ -380,7 +380,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-2">
                   <div className="text-sm font-black text-emerald-300">
-                    {state.pieces.length} / 7
+                    {state.pieces.filter((p) => !p.isBossAlly).length} / 7
                   </div>
                   <div className="text-[10px] text-slate-400">Выживших героев</div>
                 </div>

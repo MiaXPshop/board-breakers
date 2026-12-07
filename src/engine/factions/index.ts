@@ -9,17 +9,28 @@ import {
   Team,
   UnitId,
 } from '../types';
+import { BLACK_ORDER_UNITS } from './blackOrder';
 import { AbilityDefinition, CROSSOVER_BY_PIECE_TYPE, CROSSOVER_UNITS, UnitDefinition } from './crossover';
 import { MADNESS_UNITS } from './madness';
+import { STAR_WARS_UNITS } from './starWars';
 import { TF2_UNITS } from './tf2';
 
 export type { AbilityDefinition, UnitDefinition };
-export { CROSSOVER_BY_PIECE_TYPE, CROSSOVER_UNITS, MADNESS_UNITS, TF2_UNITS };
+export {
+  BLACK_ORDER_UNITS,
+  CROSSOVER_BY_PIECE_TYPE,
+  CROSSOVER_UNITS,
+  MADNESS_UNITS,
+  STAR_WARS_UNITS,
+  TF2_UNITS,
+};
 
 export const UNIT_CATALOG: Record<UnitId, UnitDefinition> = {
   ...CROSSOVER_UNITS,
   ...TF2_UNITS,
   ...MADNESS_UNITS,
+  ...STAR_WARS_UNITS,
+  ...BLACK_ORDER_UNITS,
 };
 
 export interface FactionMeta {
@@ -49,7 +60,7 @@ export const FACTION_CATALOG: Record<FactionId, FactionMeta> = {
       pawn: 'david',
     },
     rosterOrder: ['superman', 'myers', 'scorpion', 'steve', 'jotaro', 'david'],
-    specialUnits: ['vader'],
+    specialUnits: [],
   },
   tf2: {
     id: 'tf2',
@@ -111,9 +122,58 @@ export const FACTION_CATALOG: Record<FactionId, FactionMeta> = {
       'mc_clown',
     ],
   },
+  star_wars: {
+    id: 'star_wars',
+    name: 'Звёздные войны',
+    shortName: 'Star Wars',
+    accentHex: '#38bdf8',
+    description:
+      'Йода, Оби-Ван Кеноби, Дарт Вейдер, Дарт Мол, Чубакка и Штурмовик — Сила, световые клинки, контроль и защита.',
+    baseUnits: {
+      king: 'sw_yoda',
+      queen: 'sw_obiwan',
+      rook: 'sw_chewbacca',
+      bishop: 'vader',
+      knight: 'sw_maul',
+      pawn: 'sw_stormtrooper',
+    },
+    rosterOrder: ['sw_yoda', 'sw_obiwan', 'sw_chewbacca', 'vader', 'sw_maul', 'sw_stormtrooper'],
+    specialUnits: [],
+  },
+  black_order: {
+    id: 'black_order',
+    name: 'Чёрный Орден',
+    shortName: 'Ч. Орден',
+    accentHex: '#a855f7',
+    description:
+      'Эбони Мо, Корвус Глейв, Кулл Обсидиан, Супергигант, Проксима Миднайт и Аутрайдер — беспощадная элита Таноса.',
+    baseUnits: {
+      king: 'bo_ebony_maw',
+      queen: 'bo_corvus',
+      rook: 'bo_cull',
+      bishop: 'bo_supergiant',
+      knight: 'bo_proxima',
+      pawn: 'bo_outrider',
+    },
+    rosterOrder: [
+      'bo_ebony_maw',
+      'bo_corvus',
+      'bo_cull',
+      'bo_supergiant',
+      'bo_proxima',
+      'bo_outrider',
+    ],
+    specialUnits: [],
+  },
 };
 
-export const FACTION_ORDER: readonly FactionId[] = ['crossover', 'tf2', 'madness'];
+export const FACTION_ORDER: readonly FactionId[] = [
+  'crossover',
+  'tf2',
+  'madness',
+  'star_wars',
+  'black_order',
+];
 
 export const ALL_UNIT_IDS: readonly UnitId[] = Object.keys(UNIT_CATALOG) as UnitId[];
 
@@ -160,7 +220,8 @@ export function getUnitAbilityDef(
   return getUnitDef(pieceOrId).abilities.find((a) => a.id === abilityId);
 }
 
-export function isKingUnit(piece: Pick<Piece, 'type' | 'unitId' | 'faction'>): boolean {
+export function isKingUnit(piece: Pick<Piece, 'type' | 'unitId' | 'faction' | 'isBossAlly'>): boolean {
+  if (piece.isBossAlly) return false;
   const def = getUnitDef(piece);
   return Boolean(def.isKingRole || piece.type === 'king');
 }
@@ -291,7 +352,7 @@ export function createStandardFactionPieces(
 }
 
 export function createConstructorPresets(): Record<
-  'classic' | 'tf2_vs_madness' | 'total_chaos',
+  'classic' | 'tf2_vs_madness' | 'cosmic_clash' | 'total_chaos',
   { label: string; description: string; setup: CustomBoardSetup }
 > {
   const classicPieces = createStandardFactionPieces(8, 'crossover', 'crossover').map((p) => ({
@@ -301,6 +362,12 @@ export function createConstructorPresets(): Record<
   }));
 
   const tf2MadnessPieces = createStandardFactionPieces(8, 'tf2', 'madness').map((p) => ({
+    team: p.team,
+    unitId: resolvePieceUnitId(p),
+    pos: p.pos,
+  }));
+
+  const cosmicClashPieces = createStandardFactionPieces(8, 'star_wars', 'black_order').map((p) => ({
     team: p.team,
     unitId: resolvePieceUnitId(p),
     pos: p.pos,
@@ -351,6 +418,11 @@ export function createConstructorPresets(): Record<
       label: 'TF2 vs Madness',
       description: 'Наёмники TF2 (Белые) против Madness Combat (Чёрные)',
       setup: { boardSize: 8, pieces: tf2MadnessPieces },
+    },
+    cosmic_clash: {
+      label: 'Космос (8×8)',
+      description: 'Звёздные войны (Белые) против Чёрного Ордена (Чёрные)',
+      setup: { boardSize: 8, pieces: cosmicClashPieces },
     },
     total_chaos: {
       label: 'Полный хаос (10×10)',

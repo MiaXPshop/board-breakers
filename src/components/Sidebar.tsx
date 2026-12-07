@@ -6,6 +6,7 @@ import {
   getPieceDef,
 } from '../engine/characters';
 import { hasAnyLegalAction } from '../engine/gameReducer';
+import { isKingUnit } from '../engine/factions';
 import {
   MODIFIER_TOOLTIPS,
   formatActiveCooldownBadge,
@@ -100,7 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isBossMode = state.mode === 'boss_raid';
   const isOnlineMode = state.mode === 'chess_online' && Boolean(onlineInfo);
   const kingInRaid = isBossMode
-    ? state.pieces.find((p) => p.type === 'king')
+    ? state.pieces.find((p) => isKingUnit(p))
     : undefined;
   const kingInRaidDef = kingInRaid ? getPieceDef(kingInRaid) : null;
   const kingPassiveLabel = kingInRaid
@@ -112,9 +113,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ? kingInRaid.passiveUsed
           ? 'Спасение потрачено'
           : 'Спасение готово'
-        : kingInRaid.passiveUsed
-          ? 'Неубиваемый потрачен'
-          : 'Неубиваемый готов'
+        : kingInRaid.unitId === 'sw_yoda'
+          ? kingInRaid.passiveUsed
+            ? 'Мудрость потрачена'
+            : 'Мудрость Силы готова'
+          : kingInRaid.unitId === 'bo_ebony_maw'
+            ? kingInRaid.passiveUsed
+              ? 'ТК-барьер потрачен'
+              : 'ТК-барьер готов'
+            : kingInRaid.passiveUsed
+              ? 'Неубиваемый потрачен'
+              : 'Неубиваемый готов'
     : '';
 
   const selectedDef = selectedPiece ? getPieceDef(selectedPiece) : null;
@@ -500,15 +509,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       style={{ width: `${(state.boss.hp / state.boss.maxHp) * 100}%` }}
                     />
                     {/* Phase 2 threshold tick (50% Normal / 60% Nightmare) */}
-                    {(state.boss.id === 'eye_of_cthulhu' || state.boss.id === 'wall_of_flesh') && (
-                      <div
-                        className="absolute top-0 bottom-0 w-0.5 bg-amber-300/90"
-                        style={{
-                          left: state.bossDifficulty === 'nightmare' ? '60%' : '50%',
-                        }}
-                        title={`Порог 2-й фазы (${state.bossDifficulty === 'nightmare' ? '60%' : '50%'} HP)`}
-                      />
-                    )}
+                    <div
+                      className="absolute top-0 bottom-0 w-0.5 bg-amber-300/90"
+                      style={{
+                        left: state.bossDifficulty === 'nightmare' ? '60%' : '50%',
+                      }}
+                      title={`Порог 2-й фазы (${state.bossDifficulty === 'nightmare' ? '60%' : '50%'} HP)`}
+                    />
                   </div>
                 </div>
               )}
@@ -524,6 +531,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   ? 'СДВИГ ВНИЗ В ЭТОТ ХОД!'
                   : `Сдвиг через: ${state.boss.turnsUntilAdvance} хода`}
               </span>
+            </div>
+          )}
+
+          {/* Thanos Snap Channel Interrupt Progress Bar */}
+          {state.boss.id === 'thanos' && state.boss.snapState === 'charging' && (
+            <div
+              data-testid="sidebar-thanos-snap-bar"
+              className="mt-2.5 rounded-xl border border-amber-400/60 bg-amber-950/40 p-2.5 shadow-[0_0_16px_rgba(250,204,21,0.2)]"
+            >
+              <div className="flex items-center justify-between text-[11px] font-black text-amber-200">
+                <span>🫰 ЗАРЯДКА ЩЕЛЧКА</span>
+                <span className="font-mono text-white">
+                  {state.boss.snapDamageTaken ?? 0} / {state.boss.snapDamageRequired ?? 45} • {state.boss.snapTurnsLeft}х
+                </span>
+              </div>
+              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-950 ring-1 ring-amber-400/50">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-fuchsia-400 transition-all duration-300"
+                  style={{
+                    width: `${Math.min(100, ((state.boss.snapDamageTaken ?? 0) / Math.max(1, state.boss.snapDamageRequired ?? 45)) * 100)}%`,
+                  }}
+                />
+              </div>
+              <div className="mt-1 text-[10px] text-amber-100/90">
+                Нанесите нужный урон до конца отсчёта, чтобы СОРВАТЬ Щелчок и оглушить Таноса!
+              </div>
             </div>
           )}
 

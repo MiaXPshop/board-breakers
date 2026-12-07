@@ -1,13 +1,18 @@
 import {
   ALL_EIGHT_DIRS,
   BOARD_SIZE,
+  DIAG_DIRS,
+  KNIGHT_DELTAS,
   ORTHO_DIRS,
   addLog,
+  chebyshevDist,
   formatCoord,
+  getBossAllies,
   getBossCells,
   getMinionAt,
   getObstacleAt,
   getPieceAt,
+  getRaidHeroes,
   inBounds,
   isBossAt,
   isCellFree,
@@ -18,15 +23,29 @@ import {
   posKey,
   samePos,
 } from './board';
-import { CHARACTER_CATALOG } from './characters';
+import { CHARACTER_CATALOG, getPieceDef } from './characters';
 import { damageHeroInRaid, findSansTeleportCell, isImmuneToKnockback } from './combat';
-import { FACTION_CATALOG, UNIT_CATALOG, isKingUnit } from './factions';
-import { BossDifficulty, BossId, BossState, FactionId, GameEvent, GameState, Piece, PieceType, Pos, TelegraphZone } from './types';
+import { FACTION_CATALOG, UNIT_CATALOG, createUnitPiece, isKingUnit, resolvePieceUnitId } from './factions';
+import {
+  BossDifficulty,
+  BossId,
+  BossState,
+  FactionId,
+  GameEvent,
+  GameState,
+  Piece,
+  PieceType,
+  Pos,
+  TelegraphZone,
+  UnitId,
+} from './types';
 
 export interface BossDifficultyTuning {
   difficulty: BossDifficulty;
   eyeMaxHp: number;
   wallMaxHp: number;
+  sidiousMaxHp: number;
+  thanosMaxHp: number;
   hpMultiplier: number;
   phase2ThresholdRatio: number;
   damageMultiplier: number;
@@ -37,6 +56,10 @@ export interface BossDifficultyTuning {
   eyeMaxMinions: number;
   eyeServantsPerTurn: number;
   sansKarmaDamage: number;
+  sidiousChainJumps: number;
+  sidiousMaxAllies: number;
+  thanosSnapThreshold: number;
+  thanosMaxAllies: number;
 }
 
 export function getBossDifficultyTuning(
@@ -47,6 +70,8 @@ export function getBossDifficultyTuning(
       difficulty: 'nightmare',
       eyeMaxHp: 185,
       wallMaxHp: 210,
+      sidiousMaxHp: 175,
+      thanosMaxHp: 225,
       hpMultiplier: 1.15,
       phase2ThresholdRatio: 0.6,
       damageMultiplier: 1.15,
@@ -57,12 +82,18 @@ export function getBossDifficultyTuning(
       eyeMaxMinions: 4,
       eyeServantsPerTurn: 2,
       sansKarmaDamage: 6,
+      sidiousChainJumps: 2,
+      sidiousMaxAllies: 3,
+      thanosSnapThreshold: 50,
+      thanosMaxAllies: 3,
     };
   }
   return {
     difficulty: 'normal',
     eyeMaxHp: 160,
     wallMaxHp: 190,
+    sidiousMaxHp: 155,
+    thanosMaxHp: 200,
     hpMultiplier: 1,
     phase2ThresholdRatio: 0.5,
     damageMultiplier: 1,
@@ -73,6 +104,10 @@ export function getBossDifficultyTuning(
     eyeMaxMinions: 2,
     eyeServantsPerTurn: 1,
     sansKarmaDamage: 0,
+    sidiousChainJumps: 1,
+    sidiousMaxAllies: 2,
+    thanosSnapThreshold: 45,
+    thanosMaxAllies: 2,
   };
 }
 
@@ -214,14 +249,167 @@ export function createInitialBoss(
         turnCounter: 0,
         bossDamagedThisRound: false,
       };
+    case 'sidious': {
+      const hp = tuning.sidiousMaxHp;
+      return {
+        id: 'sidious',
+        difficulty,
+        name: 'Дарт Сидиус',
+        subtitle: difficulty === 'nightmare' ? 'Star Wars • 1×1 • КОШМАР' : 'Star Wars • 1×1',
+        pos: { row: 1, col: 4 },
+        width: 1,
+        height: 1,
+        hp,
+        maxHp: hp,
+        phase: 1,
+        dodgeCharges: 0,
+        maxDodgeCharges: 0,
+        turnsUntilAdvance: 0,
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Шторм Силы (Цепная молния до 2 прыжков + ⚡ ТОК) и Штурмовики/Ситхи!'
+            : 'Цепная молния Силы (перескок на соседей!) и телепорт после атаки',
+        telegraphs: [],
+        turnCounter: 0,
+        bossDamagedThisRound: false,
+        phase2ReinforcementSpawned: false,
+      };
+    }
+    case 'thanos': {
+      const hp = tuning.thanosMaxHp;
+      return {
+        id: 'thanos',
+        difficulty,
+        name: 'Танос',
+        subtitle: difficulty === 'nightmare' ? 'Marvel • 2×2 • КОШМАР' : 'Marvel • 2×2',
+        pos: { row: 1, col: 3 },
+        width: 2,
+        height: 2,
+        hp,
+        maxHp: hp,
+        phase: 1,
+        dodgeCharges: 0,
+        maxDodgeCharges: 0,
+        turnsUntilAdvance: 0,
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Камни Бесконечности (+ Чёрный Орден; Щелчок 50 ур. во 2-й фазе)!'
+            : 'Камни Бесконечности (+ Чёрный Орден; Щелчок 45 ур. во 2-й фазе)',
+        telegraphs: [],
+        turnCounter: 0,
+        bossDamagedThisRound: false,
+        snapState: 'idle',
+        snapTurnsLeft: 0,
+        snapDamageRequired: tuning.thanosSnapThreshold,
+        snapDamageTaken: 0,
+        stunnedTurns: 0,
+        stoneCycleIndex: 0,
+        phase2ReinforcementSpawned: false,
+      };
+    }
   }
 }
 
+function spawnCanonicalBossAlly(
+  state: GameState,
+  unitId: UnitId,
+  preferredPositions: Pos[],
+  hpOverride: number,
+  atkOverride: number,
+  events?: GameEvent[]
+): Piece | null {
+  let chosenPos: Pos | null = null;
+  for (const p of preferredPositions) {
+    if (isCellFree(state, p)) {
+      chosenPos = { ...p };
+      break;
+    }
+  }
+  if (!chosenPos && state.boss) {
+    const bossCells = getBossCells(state.boss);
+    for (const bc of bossCells) {
+      for (const d of ALL_EIGHT_DIRS) {
+        const cand = { row: bc.row + d.row, col: bc.col + d.col };
+        if (isCellFree(state, cand)) {
+          chosenPos = cand;
+          break;
+        }
+      }
+      if (chosenPos) break;
+    }
+  }
+  if (!chosenPos) return null;
+
+  const ally = createUnitPiece({
+    id: nextUid(state, `boss-ally-${unitId}`),
+    team: 'black',
+    unitId,
+    pos: chosenPos,
+  });
+  ally.isBossAlly = true;
+  ally.hp = hpOverride;
+  ally.maxHp = hpOverride;
+  ally.attack = atkOverride;
+  ally.facing = { row: 1, col: 0 };
+  state.pieces.push(ally);
+
+  if (events) {
+    const def = getPieceDef(ally);
+    events.push(
+      { type: 'vfx_burst', kind: 'phase_shift', pos: { ...chosenPos } },
+      { type: 'floating_text', pos: { ...chosenPos }, text: `${def.name.toUpperCase()}!`, color: 'red' }
+    );
+    addLog(
+      state,
+      `Подкрепление босса: ${def.name} (${hpOverride} HP) вышел на ${formatCoord(chosenPos)}!`,
+      'boss'
+    );
+  }
+  return ally;
+}
+
 /**
- * Generates initial telegraphs at the start of a Boss Raid so the player immediately sees danger zones!
+ * Generates initial canonical Boss Allies (for Sidious & Thanos) and initial red telegraphs
+ * at the start of a Boss Raid so the player immediately sees danger zones!
  */
 export function seedInitialBossTelegraphs(state: GameState): void {
   if (!state.boss) return;
+  const nightmare = isNightmareState(state);
+
+  if (state.boss.id === 'sidious') {
+    spawnCanonicalBossAlly(
+      state,
+      'sw_stormtrooper',
+      [{ row: 2, col: 1 }, { row: 1, col: 1 }, { row: 2, col: 2 }],
+      nightmare ? 22 : 20,
+      nightmare ? 10 : 9
+    );
+    if (nightmare) {
+      spawnCanonicalBossAlly(
+        state,
+        'sw_maul',
+        [{ row: 2, col: 6 }, { row: 1, col: 6 }, { row: 2, col: 5 }],
+        24,
+        11
+      );
+    }
+  } else if (state.boss.id === 'thanos') {
+    spawnCanonicalBossAlly(
+      state,
+      'bo_proxima',
+      [{ row: 2, col: 1 }, { row: 1, col: 1 }, { row: 2, col: 0 }],
+      nightmare ? 24 : 22,
+      nightmare ? 11 : 10
+    );
+    spawnCanonicalBossAlly(
+      state,
+      'bo_cull',
+      [{ row: 2, col: 6 }, { row: 1, col: 6 }, { row: 2, col: 7 }],
+      nightmare ? 28 : 26,
+      nightmare ? 12 : 11
+    );
+  }
+
   planNextBossTelegraphs(state);
 }
 
@@ -270,28 +458,58 @@ export function executeBossTurn(state: GameState, events: GameEvent[]): void {
   }
   boss.bossDamagedThisRound = false;
 
-  // Step 1: Execute currently telegraphed boss attacks
+  // Step 1: Execute currently telegraphed boss attacks (unless Thanos is stunned from Snap interrupt!)
+  const bossStunned = Boolean(boss.stunnedTurns && boss.stunnedTurns > 0);
   const currentTelegraphs = [...boss.telegraphs];
   boss.telegraphs = [];
   let wallAdvancedThisTurn = false;
   // Deduplicate cells across overlapping Gaster Blasters so intersection tiles deal 25 dmg ONCE (not 50!)
   const gasterResolvedCells = new Set<string>();
 
-  for (const zone of currentTelegraphs) {
-    if (state.winner) return;
-    if (zone.kind === 'wall_advance') {
-      wallAdvancedThisTurn = true;
+  if (bossStunned) {
+    boss.stunnedTurns = Math.max(0, (boss.stunnedTurns ?? 1) - 1);
+    events.push({
+      type: 'floating_text',
+      pos: { ...boss.pos },
+      text: 'ОГЛУШЁН!',
+      color: 'amber',
+    });
+    addLog(state, `${boss.name} оглушён после срыва Щелчка и пропускает атаки в этом раунде!`, 'ability');
+  } else {
+    for (const zone of currentTelegraphs) {
+      if (state.winner) return;
+      if (zone.kind === 'wall_advance') {
+        wallAdvancedThisTurn = true;
+      }
+      resolveTelegraphZone(state, zone, events, gasterResolvedCells);
     }
-    resolveTelegraphZone(state, zone, events, gasterResolvedCells);
+
+    // Thanos Snap countdown resolution!
+    if (!state.winner && boss.id === 'thanos' && boss.snapState === 'charging') {
+      boss.snapTurnsLeft = Math.max(0, (boss.snapTurnsLeft ?? 1) - 1);
+      if (boss.snapTurnsLeft <= 0) {
+        executeThanosSnap(state, events);
+      } else {
+        const req = boss.snapDamageRequired ?? tuning.thanosSnapThreshold;
+        const taken = boss.snapDamageTaken ?? 0;
+        addLog(
+          state,
+          `Танос сжимает Перчатку Бесконечности! До Щелчка остался ${boss.snapTurnsLeft} ход (урон: ${taken}/${req})!`,
+          'warning'
+        );
+      }
+    }
   }
 
   if (state.winner) return;
 
-  // Step 2: Minions act (Servants of Cthulhu)
+  // Step 2: Minions & Canonical Boss Allies act!
   resolveMinionsTurn(state, events);
   if (state.winner) return;
+  resolveBossAlliesTurn(state, events);
+  if (state.winner) return;
 
-  // Step 3: Boss between-attack actions (movement / summons / Wall advance countdown)
+  // Step 3: Boss between-attack actions (movement / summons / reinforcements / Wall advance countdown)
   if (boss.id === 'eye_of_cthulhu') {
     if (boss.phase === 1) {
       moveEyePhase1(state, events);
@@ -306,6 +524,10 @@ export function executeBossTurn(state: GameState, events: GameEvent[]): void {
     // Sans casually shifts position after firing blasters
     const newPos = findSansTeleportCell(state, boss.pos);
     boss.pos = newPos;
+  } else if (boss.id === 'sidious') {
+    executeSidiousBetweenTurn(state, events);
+  } else if (boss.id === 'thanos' && !bossStunned) {
+    executeThanosBetweenTurn(state, events);
   }
 
   if (state.winner) return;
@@ -334,7 +556,7 @@ function resolveTelegraphZone(
           continue;
         }
         const hero = getPieceAt(state, cell);
-        if (hero) {
+        if (hero && !hero.isBossAlly) {
           damageHeroInRaid(state, hero, zone.damage, 'Выпад Глаза Ктулху', events);
           if (state.winner) return;
         }
@@ -369,14 +591,24 @@ function resolveTelegraphZone(
           continue;
         }
         const hero = getPieceAt(state, cell);
-        if (hero) {
+        if (hero && !hero.isBossAlly) {
           damageHeroInRaid(state, hero, zone.damage, 'Лазер Стены Плоти', events);
           if (state.winner) return;
         }
 
         // Nightmare Scorched Lava: empty laser cells become impassable lava for 1 full player turn!
+        // Softlock safety guard: never seal the last free exit directly adjacent to the King.
+        const king = getRaidHeroes(state).find((p) => isKingUnit(p));
+        const sealsKingLastExit = Boolean(
+          king &&
+            chebyshevDist(cell, king.pos) === 1 &&
+            ALL_EIGHT_DIRS.filter((d) =>
+              isCellFree(state, { row: king.pos.row + d.row, col: king.pos.col + d.col })
+            ).length <= 2
+        );
         if (
           nightmare &&
+          !sealsKingLastExit &&
           !getPieceAt(state, cell) &&
           !getObstacleAt(state, cell) &&
           !getMinionAt(state, cell) &&
@@ -439,7 +671,7 @@ function resolveTelegraphZone(
           continue;
         }
         const hero = getPieceAt(state, cell);
-        if (hero) {
+        if (hero && !hero.isBossAlly) {
           const heroId = hero.id;
           damageHeroInRaid(state, hero, zone.damage, 'Гастер-бластер Санса', events);
           if (state.winner) return;
@@ -464,6 +696,189 @@ function resolveTelegraphZone(
             }
           }
         }
+      }
+      break;
+    }
+
+    case 'sidious_lightning': {
+      events.push({ type: 'sound', sfx: 'lightning' });
+      const nightmare = isNightmareState(state);
+      const tuning = getBossDifficultyTuning(nightmare ? 'nightmare' : 'normal');
+      let electrifiedSpawned = 0;
+
+      for (const cell of zone.cells) {
+        if (state.winner) return;
+        events.push({
+          type: 'vfx_beam',
+          kind: 'force_lightning',
+          from: { ...boss.pos },
+          to: { ...cell },
+        });
+
+        const obs = getObstacleAt(state, cell);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+          events.push({ type: 'floating_text', pos: cell, text: 'ПОГЛОЩЕНО!', color: 'violet' });
+          continue;
+        }
+
+        const primaryHero = getPieceAt(state, cell);
+        const hitIds = new Set<string>();
+        const shockCells: Pos[] = [cell];
+
+        if (primaryHero && !primaryHero.isBossAlly) {
+          hitIds.add(primaryHero.id);
+          damageHeroInRaid(state, primaryHero, zone.damage, 'Цепная молния Сидиуса', events);
+          if (state.winner) return;
+
+          // Chain lightning jumps across adjacent player heroes (1 hop Normal, 2 hops Nightmare)
+          let currentOrigin: Pos = { ...cell };
+          const hopDamages = [scaleBossDamage(16, state), scaleBossDamage(13, state)];
+          for (let hop = 0; hop < tuning.sidiousChainJumps; hop++) {
+            if (state.winner) return;
+            const adjacentHeroes = getRaidHeroes(state)
+              .filter((h) => !hitIds.has(h.id) && chebyshevDist(h.pos, currentOrigin) === 1)
+              .sort((a, b) => a.hp - b.hp);
+            if (adjacentHeroes.length === 0) break;
+            const nextTarget = adjacentHeroes[0];
+            hitIds.add(nextTarget.id);
+            const nextPos = { ...nextTarget.pos };
+            events.push(
+              { type: 'vfx_beam', kind: 'force_lightning', from: currentOrigin, to: nextPos },
+              { type: 'floating_text', pos: nextPos, text: 'ЦЕПНАЯ МОЛНИЯ!', color: 'cyan' }
+            );
+            damageHeroInRaid(
+              state,
+              nextTarget,
+              hopDamages[hop] ?? scaleBossDamage(13, state),
+              'Перескок молнии Сидиуса',
+              events
+            );
+            currentOrigin = nextPos;
+            shockCells.push(nextPos);
+          }
+        }
+
+        // Nightmare Force Storm: leave up to 2 electrified tiles (passable, -10 HP shock on step-in)
+        if (nightmare) {
+          for (const sc of shockCells) {
+            if (electrifiedSpawned >= 2) break;
+            if (
+              !isBossAt(boss, sc) &&
+              !(state.zones ?? []).some((z) => z.kind === 'electrified_tile' && samePos(z.pos, sc))
+            ) {
+              state.zones.push({
+                id: nextUid(state, 'shock'),
+                kind: 'electrified_tile',
+                pos: { ...sc },
+                owner: 'neutral',
+                turnsRemaining: 2, // lasts 1 full squad turn
+              });
+              electrifiedSpawned += 1;
+            }
+          }
+        }
+      }
+
+      if (electrifiedSpawned > 0) {
+        addLog(
+          state,
+          `Шторм Силы: ${electrifiedSpawned} кл. наэлектризованы на 1 ход (⚡ -10 HP при заходе)!`,
+          'warning'
+        );
+      }
+      break;
+    }
+
+    case 'thanos_power': {
+      events.push({ type: 'sound', sfx: 'explosion' });
+      for (const cell of zone.cells) {
+        if (state.winner) return;
+        events.push({ type: 'vfx_burst', kind: 'explosion', pos: { ...cell } });
+        const obs = getObstacleAt(state, cell);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+          continue;
+        }
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Камень Силы Таноса', events);
+        }
+      }
+      break;
+    }
+
+    case 'thanos_space': {
+      events.push({ type: 'sound', sfx: 'waterWind' });
+      const bossCenter = { row: boss.pos.row + 0.5, col: boss.pos.col + 0.5 };
+      for (const cell of zone.cells) {
+        if (state.winner) return;
+        events.push({ type: 'vfx_burst', kind: 'portal_warp', pos: { ...cell } });
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          const heroId = hero.id;
+          damageHeroInRaid(state, hero, zone.damage, 'Камень Пространства Таноса', events);
+          if (state.winner) return;
+          const survivor = state.pieces.find((p) => p.id === heroId);
+          if (survivor && !isImmuneToKnockback(survivor, state)) {
+            const dr = Math.sign(Math.round(bossCenter.row) - survivor.pos.row);
+            const dc = Math.sign(Math.round(bossCenter.col) - survivor.pos.col);
+            const pullPos = { row: survivor.pos.row + dr, col: survivor.pos.col + dc };
+            if (isCellFree(state, pullPos)) {
+              const orig = { ...survivor.pos };
+              survivor.pos = pullPos;
+              events.push(
+                { type: 'move', pieceId: survivor.id, from: orig, to: pullPos },
+                { type: 'floating_text', pos: pullPos, text: 'ПРИТЯНУТ!', color: 'cyan' }
+              );
+            }
+          }
+        }
+      }
+      break;
+    }
+
+    case 'thanos_reality': {
+      events.push({ type: 'sound', sfx: 'obsidian' });
+      const existingDebris = state.obstacles.filter((o) => o.kind === 'reality_debris').length;
+      let spawnedDebris = 0;
+      const king = getRaidHeroes(state).find((p) => isKingUnit(p));
+      for (const cell of zone.cells) {
+        if (state.winner) return;
+        events.push({ type: 'vfx_burst', kind: 'reality_warp', pos: { ...cell } });
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Камень Реальности Таноса', events);
+          if (state.winner) return;
+        }
+        const blocksKingLastExit = Boolean(
+          king &&
+            chebyshevDist(cell, king.pos) === 1 &&
+            ALL_EIGHT_DIRS.filter((d) =>
+              isCellFree(state, { row: king.pos.row + d.row, col: king.pos.col + d.col })
+            ).length <= 2
+        );
+        if (
+          existingDebris + spawnedDebris < 3 &&
+          !blocksKingLastExit &&
+          isCellFree(state, cell)
+        ) {
+          state.obstacles.push({
+            id: nextUid(state, 'debris'),
+            pos: { ...cell },
+            owner: 'neutral',
+            turnsRemaining: 2,
+            kind: 'reality_debris',
+          });
+          spawnedDebris += 1;
+        }
+      }
+      if (spawnedDebris > 0) {
+        addLog(
+          state,
+          `Камень Реальности исказил поле: появилось ${spawnedDebris} обломка на 2 хода!`,
+          'boss'
+        );
       }
       break;
     }
@@ -615,7 +1030,7 @@ export function advanceWallOfFlesh(state: GameState, events: GameEvent[]): void 
   state.minions = state.minions.filter((m) => m.pos.row !== newRow);
 
   // Process heroes caught in `newRow`
-  const caughtHeroes = state.pieces.filter((p) => p.pos.row === newRow);
+  const caughtHeroes = getRaidHeroes(state).filter((p) => p.pos.row === newRow);
   for (const hero of caughtHeroes) {
     if (state.winner) return;
     // Check if hero is still in state (could have been removed)
@@ -834,10 +1249,11 @@ function resolveMinionsTurn(state: GameState, events: GameEvent[]): void {
       continue;
     }
 
-    if (state.pieces.length === 0) continue;
+    const heroes = getRaidHeroes(state);
+    if (heroes.length === 0) continue;
 
     // Find nearest hero
-    const sortedHeroes = [...state.pieces].sort(
+    const sortedHeroes = [...heroes].sort(
       (a, b) => manhattanDist(minion.pos, a.pos) - manhattanDist(minion.pos, b.pos)
     );
     const targetHero = sortedHeroes[0];
@@ -866,6 +1282,461 @@ function resolveMinionsTurn(state: GameState, events: GameEvent[]): void {
       }
     }
   }
+}
+
+/**
+ * AI controller for Canonical Boss Allies (`isBossAlly: true`, e.g. Stormtroopers/Sith for Sidious,
+ * Black Order lieutenants for Thanos). Uses real chess movement & calibrated signature abilities!
+ */
+function resolveBossAlliesTurn(state: GameState, events: GameEvent[]): void {
+  const heroesForOrder = getRaidHeroes(state);
+  const alliesSnapshot = [...getBossAllies(state)].sort((a, b) => {
+    const distA = heroesForOrder.length > 0 ? Math.min(...heroesForOrder.map((h) => manhattanDist(a.pos, h.pos))) : 0;
+    const distB = heroesForOrder.length > 0 ? Math.min(...heroesForOrder.map((h) => manhattanDist(b.pos, h.pos))) : 0;
+    return distA - distB;
+  });
+  let actionsTaken = 0;
+  for (const snap of alliesSnapshot) {
+    if (state.winner || actionsTaken >= 2) return;
+    const ally = state.pieces.find((p) => p.id === snap.id && p.isBossAlly);
+    if (!ally) continue;
+
+    if (ally.frozenTurns > 0 || (ally.stunnedTurns ?? 0) > 0) {
+      addLog(state, `${getPieceDef(ally).name} обездвижен и пропускает ход.`, 'info');
+      continue;
+    }
+    actionsTaken += 1;
+
+    const heroes = getRaidHeroes(state);
+    if (heroes.length === 0) continue;
+
+    const unitId = resolvePieceUnitId(ally);
+    const def = getPieceDef(ally);
+    const sortedHeroes = [...heroes].sort((a, b) => {
+      const dDiff = manhattanDist(ally.pos, a.pos) - manhattanDist(ally.pos, b.pos);
+      if (dDiff !== 0) return dDiff;
+      return a.hp - b.hp;
+    });
+    const nearestHero = sortedHeroes[0];
+
+    // 1. Try signature ranged/tactical ability if off cooldown and in range (calibrated lieutenant damage)
+    let usedAbility = false;
+    const tryCastLineShot = (
+      abilityId: keyof Piece['cooldowns'],
+      range: number,
+      cd: number,
+      dmg: number,
+      beam: 'blaster_bolt' | 'saber_throw' | 'energy_spear' | 'glaive_slash' | 'chain_pull',
+      sfx: 'armCannon' | 'silentSlash' | 'laser' | 'harpoon' | 'sniperShot',
+      label: string
+    ): boolean => {
+      if ((ally.cooldowns[abilityId] ?? 0) > 0) return false;
+      for (const dir of ALL_EIGHT_DIRS) {
+        for (let step = 1; step <= range; step++) {
+          const p = { row: ally.pos.row + dir.row * step, col: ally.pos.col + dir.col * step };
+          if (!inBounds(p)) break;
+          if (getObstacleAt(state, p) || isBossAt(state.boss, p)) break;
+          const occ = getPieceAt(state, p);
+          if (occ) {
+            if (!occ.isBossAlly && occ.team === 'white') {
+              ally.cooldowns[abilityId] = cd;
+              events.push(
+                { type: 'vfx_beam', kind: beam, from: { ...ally.pos }, to: { ...p } },
+                { type: 'sound', sfx }
+              );
+              damageHeroInRaid(state, occ, dmg, label, events);
+              return true;
+            }
+            break;
+          }
+        }
+      }
+      return false;
+    };
+
+    if (unitId === 'sw_stormtrooper') {
+      usedAbility = tryCastLineShot(
+        'sw_blaster_shot',
+        2,
+        3,
+        scaleBossDamage(10, state),
+        'blaster_bolt',
+        'armCannon',
+        'Бластер Штурмовика'
+      );
+    } else if (unitId === 'vader') {
+      usedAbility = tryCastLineShot(
+        'saber_throw',
+        3,
+        4,
+        scaleBossDamage(12, state),
+        'saber_throw',
+        'silentSlash',
+        'Бросок меча Вейдера'
+      );
+    } else if (unitId === 'bo_proxima') {
+      usedAbility = tryCastLineShot(
+        'bo_energy_spear',
+        3,
+        4,
+        scaleBossDamage(11, state),
+        'energy_spear',
+        'laser',
+        'Копьё Проксимы Миднайт'
+      );
+    } else if (unitId === 'bo_ebony_maw') {
+      usedAbility = tryCastLineShot(
+        'bo_shard_barrage',
+        3,
+        4,
+        scaleBossDamage(11, state),
+        'glaive_slash',
+        'sniperShot',
+        'Осколки Эбони Мо'
+      );
+    } else if (unitId === 'bo_cull' && (ally.cooldowns.bo_hammer_slam ?? 0) === 0) {
+      const adjHeroes = heroes.filter((h) => chebyshevDist(h.pos, ally.pos) === 1);
+      if (adjHeroes.length >= 1) {
+        ally.cooldowns.bo_hammer_slam = 4;
+        events.push(
+          { type: 'vfx_burst', kind: 'explosion', pos: { ...ally.pos } },
+          { type: 'sound', sfx: 'explosion' }
+        );
+        for (const h of adjHeroes) {
+          if (state.winner) break;
+          damageHeroInRaid(state, h, scaleBossDamage(12, state), 'Молот Кулла Обсидиана', events);
+        }
+        usedAbility = true;
+      }
+    } else if (unitId === 'bo_corvus' && (ally.cooldowns.bo_shadow_strike ?? 0) === 0) {
+      const closeTarget = sortedHeroes.find((h) => chebyshevDist(h.pos, ally.pos) <= 2);
+      if (closeTarget) {
+        ally.cooldowns.bo_shadow_strike = 4;
+        events.push(
+          { type: 'vfx_beam', kind: 'glaive_slash', from: { ...ally.pos }, to: { ...closeTarget.pos } },
+          { type: 'sound', sfx: 'silentSlash' }
+        );
+        damageHeroInRaid(state, closeTarget, scaleBossDamage(12, state), 'Теневой удар Корвуса', events);
+        usedAbility = true;
+      }
+    } else if (unitId === 'sw_maul' && (ally.cooldowns.sw_dark_rage ?? 0) === 0) {
+      const closeTarget = sortedHeroes.find((h) => chebyshevDist(h.pos, ally.pos) <= 2);
+      if (closeTarget) {
+        ally.cooldowns.sw_dark_rage = 4;
+        events.push(
+          { type: 'vfx_beam', kind: 'saber_throw', from: { ...ally.pos }, to: { ...closeTarget.pos } },
+          { type: 'sound', sfx: 'silentSlash' }
+        );
+        damageHeroInRaid(state, closeTarget, scaleBossDamage(12, state), 'Тёмная ярость Мола', events);
+        usedAbility = true;
+      }
+    }
+
+    if (usedAbility || state.winner) continue;
+
+    // 2. Otherwise compute chess-pattern attacks & advances (capped at 2 tiles per step for sliders so they don't teleport across board)
+    const attackTargets: Piece[] = [];
+    const moveCells: Pos[] = [];
+
+    if (ally.type === 'knight') {
+      for (const d of KNIGHT_DELTAS) {
+        const p = { row: ally.pos.row + d.row, col: ally.pos.col + d.col };
+        if (!inBounds(p)) continue;
+        const occ = getPieceAt(state, p);
+        if (occ && !occ.isBossAlly) attackTargets.push(occ);
+        else if (isCellFree(state, p)) moveCells.push(p);
+      }
+    } else if (ally.type === 'pawn' || ally.type === 'king') {
+      for (const d of ALL_EIGHT_DIRS) {
+        const p = { row: ally.pos.row + d.row, col: ally.pos.col + d.col };
+        if (!inBounds(p)) continue;
+        const occ = getPieceAt(state, p);
+        if (occ && !occ.isBossAlly) attackTargets.push(occ);
+        else if (isCellFree(state, p)) moveCells.push(p);
+      }
+    } else {
+      const dirs =
+        ally.type === 'rook' ? ORTHO_DIRS : ally.type === 'bishop' ? DIAG_DIRS : ALL_EIGHT_DIRS;
+      for (const d of dirs) {
+        for (let step = 1; step <= 2; step++) {
+          const p = { row: ally.pos.row + d.row * step, col: ally.pos.col + d.col * step };
+          if (!inBounds(p) || getObstacleAt(state, p) || isBossAt(state.boss, p)) break;
+          const occ = getPieceAt(state, p);
+          if (occ) {
+            if (!occ.isBossAlly) attackTargets.push(occ);
+            break;
+          }
+          if (isCellFree(state, p)) moveCells.push(p);
+          else break;
+        }
+      }
+    }
+
+    if (attackTargets.length > 0) {
+      attackTargets.sort((a, b) => a.hp - b.hp);
+      const victim = attackTargets[0];
+      events.push(
+        { type: 'bounce_attack', pieceId: ally.id, from: { ...ally.pos }, target: { ...victim.pos } },
+        { type: 'sound', sfx: 'capture' }
+      );
+      damageHeroInRaid(state, victim, ally.attack, def.name, events);
+    } else if (moveCells.length > 0) {
+      moveCells.sort(
+        (a, b) => manhattanDist(a, nearestHero.pos) - manhattanDist(b, nearestHero.pos)
+      );
+      const dest = moveCells[0];
+      const prev = { ...ally.pos };
+      ally.pos = dest;
+      events.push({ type: 'move', pieceId: ally.id, from: prev, to: dest });
+    }
+  }
+}
+
+function executeSidiousBetweenTurn(state: GameState, events: GameEvent[]): void {
+  const boss = state.boss;
+  if (!boss || boss.id !== 'sidious') return;
+  const nightmare = isNightmareState(state);
+  const tuning = getBossDifficultyTuning(nightmare ? 'nightmare' : 'normal');
+  const heroes = getRaidHeroes(state);
+
+  // Teleport to a safe cell in upper/mid rows (0..4) at tactical distance 2..4 from heroes
+  const candidates: Pos[] = [];
+  for (let r = 0; r <= 4; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const p = { row: r, col: c };
+      if (samePos(p, boss.pos) || !isCellFree(state, p)) continue;
+      if ((state.zones ?? []).some((z) => z.kind === 'electrified_tile' && samePos(z.pos, p))) continue;
+      candidates.push(p);
+    }
+  }
+  if (candidates.length > 0) {
+    const scored = candidates.map((p) => {
+      const minD = heroes.length > 0 ? Math.min(...heroes.map((h) => manhattanDist(p, h.pos))) : 3;
+      const idealPenalty = Math.abs(minD - 3);
+      return { p, score: idealPenalty };
+    });
+    scored.sort((a, b) => a.score - b.score);
+    const pool = scored.slice(0, Math.min(5, scored.length)).map((x) => x.p);
+    const prev = { ...boss.pos };
+    boss.pos = pickRandom(state, pool);
+    events.push(
+      { type: 'vfx_burst', kind: 'phase_shift', pos: prev },
+      { type: 'vfx_burst', kind: 'phase_shift', pos: { ...boss.pos } },
+      { type: 'sound', sfx: 'dodge' }
+    );
+  }
+
+  // Canonical Star Wars reinforcements (Stormtroopers + Sith Lieutenants Vader / Maul)
+  const activeAllies = getBossAllies(state);
+  if (boss.phase === 2 && !boss.phase2ReinforcementSpawned) {
+    boss.phase2ReinforcementSpawned = true;
+    const hasVader = activeAllies.some((a) => resolvePieceUnitId(a) === 'vader');
+    const eliteUnit: UnitId = hasVader ? 'sw_maul' : 'vader';
+    if (activeAllies.length < tuning.sidiousMaxAllies) {
+      spawnCanonicalBossAlly(
+        state,
+        eliteUnit,
+        [{ row: 2, col: 2 }, { row: 2, col: 5 }, { row: 1, col: 2 }, { row: 1, col: 5 }],
+        nightmare ? 26 : 24,
+        nightmare ? 11 : 10,
+        events
+      );
+    }
+  }
+
+  const alliesNow = getBossAllies(state);
+  if (boss.phase === 2 && nightmare) {
+    // Nightmare Order 66: either call reinforcement up to cap OR Force-pull 1 non-King hero 1 tile closer!
+    if (alliesNow.length < Math.min(2, tuning.sidiousMaxAllies)) {
+      spawnCanonicalBossAlly(
+        state,
+        'sw_stormtrooper',
+        [{ row: 2, col: 0 }, { row: 2, col: 7 }, { row: 3, col: 1 }, { row: 3, col: 6 }],
+        22,
+        10,
+        events
+      );
+    } else {
+      const pullable = heroes.filter(
+        (h) => !isKingUnit(h) && !isImmuneToKnockback(h, state) && manhattanDist(h.pos, boss.pos) >= 2
+      );
+      if (pullable.length > 0) {
+        const victim = pickRandom(state, pullable);
+        const dr = Math.sign(boss.pos.row - victim.pos.row);
+        const dc = Math.sign(boss.pos.col - victim.pos.col);
+        const pullPos = { row: victim.pos.row + dr, col: victim.pos.col + dc };
+        if (isCellFree(state, pullPos)) {
+          const orig = { ...victim.pos };
+          victim.pos = pullPos;
+          events.push(
+            { type: 'move', pieceId: victim.id, from: orig, to: pullPos },
+            { type: 'floating_text', pos: pullPos, text: 'ПРИКАЗ 66!', color: 'violet' }
+          );
+          addLog(
+            state,
+            `Приказ 66: Дарт Сидиус притянул ${getPieceDef(victim).name} Силой на ${formatCoord(pullPos)}!`,
+            'boss'
+          );
+        }
+      }
+    }
+  } else if (boss.turnCounter % 2 === 0 && alliesNow.length < tuning.sidiousMaxAllies) {
+    spawnCanonicalBossAlly(
+      state,
+      'sw_stormtrooper',
+      [{ row: 2, col: 1 }, { row: 2, col: 6 }, { row: 1, col: 0 }, { row: 1, col: 7 }],
+      nightmare ? 24 : 22,
+      nightmare ? 12 : 11,
+      events
+    );
+  }
+}
+
+function executeThanosBetweenTurn(state: GameState, events: GameEvent[]): void {
+  const boss = state.boss;
+  if (!boss || boss.id !== 'thanos') return;
+  const nightmare = isNightmareState(state);
+  const tuning = getBossDifficultyTuning(nightmare ? 'nightmare' : 'normal');
+
+  // Subtle 2x2 repositioning on Space Stone turns toward center/upper-mid board
+  if ((boss.stoneCycleIndex ?? 0) % 3 === 1) {
+    const validStarts: Pos[] = [];
+    for (const d of ORTHO_DIRS) {
+      const nr = boss.pos.row + d.row;
+      const nc = boss.pos.col + d.col;
+      if (nr < 0 || nr + 2 > 5 || nc < 0 || nc + 2 > BOARD_SIZE) continue;
+      let clear = true;
+      for (let r = nr; r < nr + 2; r++) {
+        for (let c = nc; c < nc + 2; c++) {
+          const p = { row: r, col: c };
+          if (isBossAt(boss, p)) continue;
+          if (getPieceAt(state, p) || getObstacleAt(state, p) || getMinionAt(state, p)) {
+            clear = false;
+            break;
+          }
+        }
+        if (!clear) break;
+      }
+      if (clear) validStarts.push({ row: nr, col: nc });
+    }
+    if (validStarts.length > 0) {
+      boss.pos = pickRandom(state, validStarts);
+    }
+  }
+
+  // Phase 2 Canonical Black Order reinforcement (Corvus Glaive on P2 entry; Nightmare Ebony Maw / Outrider on turn % 4)
+  if (boss.phase === 2 && !boss.phase2ReinforcementSpawned) {
+    boss.phase2ReinforcementSpawned = true;
+    const activeAllies = getBossAllies(state);
+    if (activeAllies.length < tuning.thanosMaxAllies) {
+      spawnCanonicalBossAlly(
+        state,
+        'bo_corvus',
+        [{ row: 2, col: 2 }, { row: 2, col: 5 }, { row: 1, col: 1 }, { row: 1, col: 6 }],
+        nightmare ? 24 : 22,
+        nightmare ? 11 : 10,
+        events
+      );
+    }
+  } else if (
+    nightmare &&
+    boss.phase === 2 &&
+    boss.snapState !== 'charging' &&
+    boss.turnCounter % 4 === 0 &&
+    getBossAllies(state).length < Math.min(2, tuning.thanosMaxAllies)
+  ) {
+    const extraUnit: UnitId = getBossAllies(state).some((a) => resolvePieceUnitId(a) === 'bo_ebony_maw')
+      ? 'bo_outrider'
+      : 'bo_ebony_maw';
+    spawnCanonicalBossAlly(
+      state,
+      extraUnit,
+      [{ row: 2, col: 0 }, { row: 2, col: 7 }, { row: 1, col: 0 }, { row: 1, col: 7 }],
+      extraUnit === 'bo_ebony_maw' ? 22 : 20,
+      10,
+      events
+    );
+  }
+
+  // Nightmare Phase 2 Time Stone: every 3rd turn adds +1 CD to nearest non-King heroes within range 4
+  if (nightmare && boss.phase === 2 && boss.turnCounter % 3 === 0) {
+    const heroes = getRaidHeroes(state)
+      .filter((h) => !isKingUnit(h) && chebyshevDist(h.pos, boss.pos) <= 4)
+      .sort((a, b) => manhattanDist(a.pos, boss.pos) - manhattanDist(b.pos, boss.pos))
+      .slice(0, 2);
+    for (const h of heroes) {
+      let increased = false;
+      for (const k of Object.keys(h.cooldowns) as Array<keyof Piece['cooldowns']>) {
+        const val = h.cooldowns[k];
+        if (typeof val === 'number' && val > 0) {
+          h.cooldowns[k] = val + 1;
+          increased = true;
+        }
+      }
+      if (!increased) {
+        const firstAct = getPieceDef(h).abilities.find((a) => a.type === 'active');
+        if (firstAct) h.cooldowns[firstAct.id] = 1;
+      }
+      events.push(
+        { type: 'vfx_burst', kind: 'time_stop', pos: { ...h.pos } },
+        { type: 'floating_text', pos: { ...h.pos }, text: '⏳ +1 КД', color: 'lime' }
+      );
+    }
+    if (heroes.length > 0) {
+      addLog(
+        state,
+        `Камень Времени Таноса исказил время: ${heroes.map((h) => getPieceDef(h).name).join(', ')} получили +1 к КД!`,
+        'warning'
+      );
+    }
+  }
+
+  boss.stoneCycleIndex = ((boss.stoneCycleIndex ?? 0) + 1) % 3;
+}
+
+function executeThanosSnap(state: GameState, events: GameEvent[]): void {
+  const boss = state.boss;
+  if (!boss) return;
+  boss.snapState = 'fired';
+  boss.snapTurnsLeft = 0;
+
+  events.push(
+    { type: 'vfx_burst', kind: 'infinity_snap', pos: { ...boss.pos } },
+    { type: 'floating_text', pos: { ...boss.pos }, text: 'ЩЕЛЧОК ТАНОСА!', color: 'amber' },
+    { type: 'sound', sfx: 'bossRoar' },
+    { type: 'sound', sfx: 'explosion' }
+  );
+
+  const heroes = getRaidHeroes(state);
+  const nonKings = heroes.filter((h) => !isKingUnit(h));
+  const eraseCount = nonKings.length > 0 ? Math.max(1, Math.floor(nonKings.length / 2)) : 0;
+
+  const shuffled = [...nonKings].sort(() => nextRandom(state) - 0.5);
+  const doomed = shuffled.slice(0, eraseCount);
+
+  for (const victim of doomed) {
+    if (state.winner) return;
+    const live = state.pieces.find((p) => p.id === victim.id);
+    if (!live) continue;
+    events.push({ type: 'vfx_burst', kind: 'infinity_snap', pos: { ...live.pos } });
+    // Massive Snap damage (respects Corvus Glaive / Obi-Wan Jedi Guard shield!)
+    damageHeroInRaid(state, live, live.maxHp + 20, 'Щелчок Таноса', events);
+  }
+
+  // King takes a fair non-lethal 40% maxHp shockwave (never instant-killing a healthy King!)
+  const king = getRaidHeroes(state).find((h) => isKingUnit(h));
+  if (king && !state.winner && king.hp > 1) {
+    const kingShock = Math.min(Math.round(king.maxHp * 0.4), king.hp - 1);
+    if (kingShock > 0) {
+      damageHeroInRaid(state, king, kingShock, 'Ударная волна Щелчка', events);
+    }
+  }
+
+  addLog(
+    state,
+    `ЩЕЛЧОК ТАНОСА СРАБОТАЛ! Половина отряда (${doomed.length} героев) стёрта в пыль!`,
+    'defeat'
+  );
 }
 
 /**
@@ -987,14 +1858,14 @@ export function planNextBossTelegraphs(state: GameState): void {
         const isHorizDash = direction === 'left' || direction === 'right';
         if (isHorizDash) {
           // Pick a hero column near the dash or midpoint column for a perpendicular vertical slash
-          const heroInRange = state.pieces.find((p) => isKingUnit(p)) ?? state.pieces[0];
+          const heroInRange = getRaidHeroes(state).find((p) => isKingUnit(p)) ?? getRaidHeroes(state)[0];
           const pivotCol = heroInRange ? heroInRange.pos.col : Math.min(6, Math.max(1, boss.pos.col + 1));
           for (let r = Math.max(0, boss.pos.row - 2); r <= Math.min(BOARD_SIZE - 1, boss.pos.row + 3); r++) {
             addCrossCell({ row: r, col: pivotCol });
           }
         } else {
           // Vertical dash -> perpendicular horizontal slash across hero row or mid-board
-          const kingOrHero = state.pieces.find((p) => isKingUnit(p)) ?? state.pieces[0];
+          const kingOrHero = getRaidHeroes(state).find((p) => isKingUnit(p)) ?? getRaidHeroes(state)[0];
           const pivotRow = kingOrHero ? kingOrHero.pos.row : Math.min(6, Math.max(1, boss.pos.row + 2));
           for (let c = Math.max(0, boss.pos.col - 2); c <= Math.min(BOARD_SIZE - 1, boss.pos.col + 3); c++) {
             addCrossCell({ row: pivotRow, col: c });
@@ -1044,7 +1915,7 @@ export function planNextBossTelegraphs(state: GameState): void {
     const used = new Set<string>();
 
     // Target 1–2 heroes directly so player has tactical dodging decisions
-    const eligibleHeroes = state.pieces.filter((p) => p.pos.row >= minLaserRow);
+    const eligibleHeroes = getRaidHeroes(state).filter((p) => p.pos.row >= minLaserRow);
     const shuffledHeroes = [...eligibleHeroes].sort(() => nextRandom(state) - 0.5);
     for (const h of shuffledHeroes.slice(0, 2)) {
       const k = posKey(h.pos);
@@ -1085,8 +1956,9 @@ export function planNextBossTelegraphs(state: GameState): void {
   }
 
   if (boss.id === 'sans') {
-    const king = state.pieces.find((p) => isKingUnit(p));
-    const otherHeroes = state.pieces.filter((p) => !isKingUnit(p));
+    const raidHeroes = getRaidHeroes(state);
+    const king = raidHeroes.find((p) => isKingUnit(p));
+    const otherHeroes = raidHeroes.filter((p) => !isKingUnit(p));
     const secondaryHero =
       otherHeroes.length > 0
         ? pickRandom(state, otherHeroes)
@@ -1108,7 +1980,7 @@ export function planNextBossTelegraphs(state: GameState): void {
     } else {
       // Normal: Cross Gaster Blasters targeting near a random hero
       const targetHero =
-        state.pieces.length > 0 ? pickRandom(state, state.pieces) : { pos: { row: 6, col: 4 } };
+        raidHeroes.length > 0 ? pickRandom(state, raidHeroes) : { pos: { row: 6, col: 4 } };
       rowIdx = targetHero.pos.row;
       colIdx = targetHero.pos.col;
     }
@@ -1176,6 +2048,137 @@ export function planNextBossTelegraphs(state: GameState): void {
         tuning.difficulty === 'nightmare'
           ? `Охота на Короля: Гастер-бластеры (${gasterDmg} ур.) + Карма KR!`
           : `Перекрёстный залп Гастер-бластеров по ряду и столбцу (${gasterDmg} ур.)`;
+    }
+    return;
+  }
+
+  if (boss.id === 'sidious') {
+    const heroes = getRaidHeroes(state);
+    const strikeCount = boss.phase === 2 ? 2 : 1;
+    const lightningDmg = scaleBossDamage(22, state);
+    const picked: Pos[] = [];
+
+    // Prefer heroes who have adjacent allies (forces player to spread formation!)
+    const ranked = [...heroes].sort((a, b) => {
+      const adjA = heroes.filter((o) => o.id !== a.id && chebyshevDist(o.pos, a.pos) === 1).length;
+      const adjB = heroes.filter((o) => o.id !== b.id && chebyshevDist(o.pos, b.pos) === 1).length;
+      if (adjA !== adjB) return adjB - adjA;
+      return nextRandom(state) - 0.5;
+    });
+
+    for (const h of ranked) {
+      if (picked.length >= strikeCount) break;
+      if (!picked.some((p) => samePos(p, h.pos))) {
+        picked.push({ ...h.pos });
+      }
+    }
+    if (picked.length === 0) {
+      picked.push({ row: 6, col: 4 });
+    }
+
+    boss.telegraphs.push({
+      id: nextUid(state, 'tele'),
+      kind: 'sidious_lightning',
+      cells: picked,
+      damage: lightningDmg,
+      label: `Цепная молния Силы (${lightningDmg} ур. + перескок)`,
+    });
+
+    const hopsLabel = tuning.sidiousChainJumps === 2 ? 'до 2 перескоков + ⚡ ТОК' : '1 перескок на соседа';
+    boss.nextIntentText = `Цепная молния по ${picked.map((p) => formatCoord(p)).join(' и ')} (${lightningDmg} ур., ${hopsLabel})!`;
+    return;
+  }
+
+  if (boss.id === 'thanos') {
+    const heroes = getRaidHeroes(state);
+    const cycle = (boss.stoneCycleIndex ?? 0) % 3;
+    const anchorHero =
+      heroes.length > 0 ? pickRandom(state, heroes) : { pos: { row: 6, col: 4 } };
+
+    if (cycle === 0) {
+      // Power Stone: 3x2 blast zone centered near a hero
+      const startR = Math.max(boss.pos.row + 2, Math.min(BOARD_SIZE - 2, anchorHero.pos.row - 1));
+      const startC = Math.max(0, Math.min(BOARD_SIZE - 3, anchorHero.pos.col - 1));
+      const cells: Pos[] = [];
+      for (let r = startR; r < startR + 2; r++) {
+        for (let c = startC; c < startC + 3; c++) {
+          const p = { row: r, col: c };
+          if (inBounds(p) && !isBossAt(boss, p)) cells.push(p);
+        }
+      }
+      const dmg = scaleBossDamage(20, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'thanos_power',
+        cells,
+        damage: dmg,
+        label: `Камень Силы (${dmg} ур.)`,
+      });
+      boss.nextIntentText =
+        boss.snapState === 'charging'
+          ? `🫰 ЩЕЛЧОК (${boss.snapDamageTaken ?? 0}/${boss.snapDamageRequired ?? tuning.thanosSnapThreshold}, ${boss.snapTurnsLeft}х) + Камень Силы!`
+          : `Камень Силы: мощная ударная волна (${dmg} ур.)!`;
+    } else if (cycle === 1) {
+      // Space Stone: gravity vortex on 3-4 cells targeting heroes
+      const cells: Pos[] = [];
+      const used = new Set<string>();
+      const shuffled = [...heroes].sort(() => nextRandom(state) - 0.5);
+      for (const h of shuffled.slice(0, 2)) {
+        used.add(posKey(h.pos));
+        cells.push({ ...h.pos });
+      }
+      for (const d of ORTHO_DIRS) {
+        if (cells.length >= 4) break;
+        const cand = { row: anchorHero.pos.row + d.row, col: anchorHero.pos.col + d.col };
+        if (inBounds(cand) && !isBossAt(boss, cand) && !used.has(posKey(cand))) {
+          used.add(posKey(cand));
+          cells.push(cand);
+        }
+      }
+      const dmg = scaleBossDamage(16, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'thanos_space',
+        cells,
+        damage: dmg,
+        label: `Камень Пространства (${dmg} ур. + притяжение)`,
+      });
+      boss.nextIntentText =
+        boss.snapState === 'charging'
+          ? `🫰 ЩЕЛЧОК (${boss.snapDamageTaken ?? 0}/${boss.snapDamageRequired ?? tuning.thanosSnapThreshold}, ${boss.snapTurnsLeft}х) + Камень Пространства!`
+          : `Камень Пространства: притяжение героев (${dmg} ур.)!`;
+    } else {
+      // Reality Stone: 3-4 cells warping empty squares into Reality Debris
+      const cells: Pos[] = [];
+      const used = new Set<string>();
+      const count = 3 + tuning.extraTelegraphCount;
+      for (const h of [...heroes].sort(() => nextRandom(state) - 0.5).slice(0, 2)) {
+        used.add(posKey(h.pos));
+        cells.push({ ...h.pos });
+      }
+      const candidates: Pos[] = [];
+      for (let r = Math.min(7, boss.pos.row + 2); r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          const p = { row: r, col: c };
+          if (!used.has(posKey(p)) && !isBossAt(boss, p)) candidates.push(p);
+        }
+      }
+      while (cells.length < count && candidates.length > 0) {
+        const idx = Math.floor(nextRandom(state) * candidates.length);
+        cells.push(candidates.splice(idx, 1)[0]);
+      }
+      const dmg = scaleBossDamage(16, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'thanos_reality',
+        cells,
+        damage: dmg,
+        label: `Камень Реальности (${dmg} ур. + обломки)`,
+      });
+      boss.nextIntentText =
+        boss.snapState === 'charging'
+          ? `🫰 ЩЕЛЧОК (${boss.snapDamageTaken ?? 0}/${boss.snapDamageRequired ?? tuning.thanosSnapThreshold}, ${boss.snapTurnsLeft}х) + Камень Реальности!`
+          : `Камень Реальности: обломки на пустых клетках (${dmg} ур.)!`;
     }
   }
 }

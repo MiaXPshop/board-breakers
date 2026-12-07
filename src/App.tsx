@@ -471,27 +471,24 @@ export const App: React.FC = () => {
       localTeam: Team
     ) => {
       if (prevState) {
-        // 1. Myers Undying saves via exact 'revive' SFX (filtered to local player's king)
-        const reviveSounds = events.filter(
-          (ev) => ev.type === 'sound' && ev.sfx === 'revive'
-        ).length;
-        if (reviveSounds > 0) {
-          if (nextState.mode === 'boss_raid' || nextState.mode === 'chess_pvp') {
-            playerStats.recordUndyingSave(reviveSounds);
-            localKingSavedThisMatchRef.current = true;
-          } else {
-            const myTeam: Team = nextState.mode === 'chess_online' ? localTeam : 'white';
-            const prevKing = prevState.pieces.find(
-              (p) => p.type === 'king' && p.team === myTeam
-            );
-            const nextKing = nextState.pieces.find(
-              (p) => p.type === 'king' && p.team === myTeam
-            );
-            if (prevKing && !prevKing.passiveUsed && nextKing?.passiveUsed) {
-              playerStats.recordUndyingSave(1);
-              localKingSavedThisMatchRef.current = true;
-            }
-          }
+        // 1. King survival passive saves (Myers / Jebus / Yoda / Ebony Maw — excludes Corvus queen revive)
+        const myTeamForSave: Team =
+          nextState.mode === 'chess_online'
+            ? localTeam
+            : nextState.mode === 'chess_pvp'
+              ? prevState.activeTeam === 'white'
+                ? 'black'
+                : 'white'
+              : 'white';
+        const prevKing = prevState.pieces.find(
+          (p) => isKingUnit(p) && (nextState.mode === 'boss_raid' ? !p.isBossAlly : p.team === myTeamForSave)
+        );
+        const nextKing = nextState.pieces.find(
+          (p) => isKingUnit(p) && (nextState.mode === 'boss_raid' ? !p.isBossAlly : p.team === myTeamForSave)
+        );
+        if (prevKing && !prevKing.passiveUsed && nextKing?.passiveUsed) {
+          playerStats.recordUndyingSave(1);
+          localKingSavedThisMatchRef.current = true;
         }
 
         // 2. Local player's active abilities and captures/defeats
@@ -1880,6 +1877,7 @@ export const App: React.FC = () => {
         if (clickedOwnPiece) {
           const allowedTeam = isOnlineMode ? localOnlineTeam : gameState.activeTeam;
           const isOwnControllable =
+            !clickedOwnPiece.isBossAlly &&
             clickedOwnPiece.team === allowedTeam &&
             clickedOwnPiece.team === gameState.activeTeam &&
             (!gameState.lockedPieceId || clickedOwnPiece.id === gameState.lockedPieceId);
@@ -1906,6 +1904,9 @@ export const App: React.FC = () => {
       const inspectLava = (gameState.zones ?? []).find(
         (z) => z.kind === 'scorched_lava' && samePos(z.pos, pos)
       );
+      const inspectElectrified = (gameState.zones ?? []).find(
+        (z) => z.kind === 'electrified_tile' && samePos(z.pos, pos)
+      );
 
       const entityToInspect: HoveredEntity | null = inspectPiece
         ? { kind: 'piece', piece: inspectPiece, isBossMode }
@@ -1917,7 +1918,9 @@ export const App: React.FC = () => {
               ? { kind: 'boss', boss: inspectBoss }
               : inspectLava
                 ? { kind: 'lava', turnsRemaining: inspectLava.turnsRemaining }
-                : null;
+                : inspectElectrified
+                  ? { kind: 'electrified', turnsRemaining: inspectElectrified.turnsRemaining }
+                  : null;
 
       if (entityToInspect) {
         soundEngine.play('uiClick');

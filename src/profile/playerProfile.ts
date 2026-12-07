@@ -1,4 +1,5 @@
 import { StorageLike } from '../audio/audioSettings';
+import { BOSS_ORDER } from '../engine/characters';
 import { ALL_UNIT_IDS } from '../engine/factions';
 import { BossId, UnitId } from '../engine/types';
 import { AvatarFrameId, isValidAvatarFrameId } from './avatarFrames';
@@ -15,7 +16,7 @@ export const AVATAR_FALLBACK_CANVAS_SIZE = 96;
 
 const PROFILE_ID_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PROFILE_ID_REGEX = /^BB-[A-Z0-9]{6}$/;
-const ALLOWED_BOSS_IDS = new Set<string>(['eye_of_cthulhu', 'wall_of_flesh', 'sans']);
+const ALLOWED_BOSS_IDS = new Set<string>(BOSS_ORDER);
 const ALLOWED_UNIT_IDS = new Set<string>(ALL_UNIT_IDS);
 const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'image/jpeg',

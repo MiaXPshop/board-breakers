@@ -127,6 +127,18 @@ export function getPieceAt(state: GameState, pos: Pos): Piece | undefined {
   return state.pieces.find((p) => samePos(p.pos, pos));
 }
 
+export function getBossAllyAt(state: GameState, pos: Pos): Piece | undefined {
+  return state.pieces.find((p) => Boolean(p.isBossAlly) && samePos(p.pos, pos));
+}
+
+export function getRaidHeroes(state: GameState): Piece[] {
+  return state.pieces.filter((p) => !p.isBossAlly && p.team === 'white');
+}
+
+export function getBossAllies(state: GameState): Piece[] {
+  return state.pieces.filter((p) => Boolean(p.isBossAlly));
+}
+
 export function getObstacleAt(state: GameState, pos: Pos): Obstacle | undefined {
   return state.obstacles.find((o) => samePos(o.pos, pos));
 }

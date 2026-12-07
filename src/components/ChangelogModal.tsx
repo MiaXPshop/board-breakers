@@ -89,7 +89,7 @@ export const ChangelogWelcomeOverlay: React.FC<ChangelogWelcomeOverlayProps> = (
         <div className="flex justify-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-indigo-200">
             <CloudRain className="w-3.5 h-3.5 text-sky-300" />
-            Обновление v1.5.0 · Волна 1
+            Обновление v1.5.0 · Волны 1–2 (Космос)
           </div>
         </div>
 
@@ -101,7 +101,7 @@ export const ChangelogWelcomeOverlay: React.FC<ChangelogWelcomeOverlayProps> = (
             Добро пожаловать в Board Breakers 1.5.0
           </h2>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Джотаро Кудзё, режим «Кошмар», стабильный P2P с TURN, 41 достижение, секретные классические шахматы и атмосферный чейнджлог под шум дождя.
+            «Звёздные войны», «Чёрный Орден», боссы Дарт Сидиус и Танос с каноничными союзниками, Джотаро Кудзё, режим «Кошмар», 44 достижения и секретные классические шахматы.
           </p>
         </div>
 
@@ -168,6 +168,28 @@ interface ChangelogEntry {
 }
 
 const WAVE_1_ENTRIES: readonly ChangelogEntry[] = [
+  {
+    icon: <Sparkles className="w-4 h-4 text-sky-300" />,
+    accentClass: 'border-sky-500/40 bg-sky-950/25',
+    title: 'Волна 2 (Космос): фракции «Звёздные войны» и «Чёрный Орден»',
+    tag: 'Волна 2',
+    items: [
+      'Дарт Вейдер переехал в свою родную фракцию «Звёздные войны» вместе с Штурмовиком, Чубаккой, Дартом Молом, Оби-Ваном Кеноби и Магистром Йодой.',
+      'Новая фракция «Чёрный Орден»: Аутрайдер, Кулл Обсидиан, Проксима Миднайт, Супергигант, Корвус Глейв (бессмертная глефа) и Эбони Мо (телекинез).',
+      'Обе фракции работают во всех режимах: Шахматы, Босс-рейд, Конструктор (новый пресет «Космос»), P2P и Профиль.',
+    ],
+  },
+  {
+    icon: <Skull className="w-4 h-4 text-amber-300" />,
+    accentClass: 'border-amber-500/40 bg-amber-950/25',
+    title: 'Волна 2: Боссы Дарт Сидиус, Танос и каноничные союзники боссов',
+    tag: 'Волна 2',
+    items: [
+      'Дарт Сидиус (1×1): Цепная молния Силы, телепорт, Приказ 66, проходимые электризованные клетки (-10 HP на Кошмаре) и поддержка ситхов/штурмовиков.',
+      'Танос (2×2): цикл Камней Бесконечности (Сила, Пространство, Реальность + Время на Кошмаре), механика «Щелчка» с прерыванием и оглушением на 1 ход, и лейтенанты Чёрного Ордена.',
+      '44 из 50 достижений («Да пребудет с тобой Сила», «Дети Таноса», «Повелитель космоса») и новая анимированная рамка «Камни Бесконечности».',
+    ],
+  },
   {
     icon: <Swords className="w-4 h-4 text-violet-300" />,
     accentClass: 'border-violet-500/35 bg-violet-950/25',
@@ -322,11 +344,11 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ isOpen, onClose 
                   Чейнджлог v1.5.0
                 </h2>
                 <span className="rounded-full border border-indigo-400/40 bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-200">
-                  Волна 1 / 4
+                  Волны 1–2 / 4
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Ночной выпуск · Сеть, Джотаро, Кошмар и Секреты
+                Космос + Ночной выпуск · 5 фракций, 5 боссов, Кошмар и Секреты
               </p>
             </div>
 
@@ -365,11 +387,11 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ isOpen, onClose 
                 Чейнджлог v1.5.0
               </h2>
               <span className="rounded-full border border-indigo-400/40 bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-200">
-                Волна 1 / 4
+                Волны 1–2 / 4
               </span>
             </div>
             <p className="text-[11px] text-slate-400 leading-snug">
-              Ночной выпуск · Сеть, Джотаро, Кошмар и Секреты
+              Космос + Ночной выпуск · 5 фракций, 5 боссов, Кошмар и Секреты
             </p>
           </div>
 
@@ -410,7 +432,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ isOpen, onClose 
           <div className="rounded-xl border border-sky-500/25 bg-sky-950/20 px-3.5 py-2.5 flex items-start gap-2 text-xs text-sky-100/90 leading-relaxed">
             <CloudRain className="w-4 h-4 mt-0.5 text-sky-300 shrink-0" />
             <span>
-              Волна 1 закладывает фундамент масштабного обновления v1.5.0: далее в Волнах 2–4 появятся ещё 6 фракций, 6 боссов и Титан Оптимус Прайм.
+              Волна 2 («Космос») расширяет v1.5.0 до 5 фракций, 5 боссов с каноничными союзниками и 44 достижений. В Волнах 3–4 появятся ещё 4 фракции, 4 босса и Титан Оптимус Прайм!
             </span>
           </div>
 

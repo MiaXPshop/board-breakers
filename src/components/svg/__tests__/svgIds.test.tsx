@@ -6,7 +6,7 @@ import { BossId, PieceType } from '../../../engine/types';
 import { ALL_AVATAR_FRAME_IDS } from '../../../profile/avatarFrames';
 import { PlayerAvatar } from '../../PlayerAvatar';
 import { VfxOverlay } from '../../VfxOverlay';
-import { BossSprite, GasterBlasterIcon } from '../BossIcons';
+import { BossSprite, GasterBlasterIcon, RealityDebrisIcon } from '../BossIcons';
 import { BloodDropIcon, CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../CharacterIcons';
 import { ClassicStauntonIcon } from '../ClassicStauntonIcons';
 import { IneffableLogo } from '../IneffableLogo';
@@ -44,7 +44,7 @@ function collectSvgIdsAndRefs(markup: string): {
 
 describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)', () => {
   it('generates globally unique <defs> IDs across multiple BossSprite instances (MobileBossStrip + Board + Sidebar)', () => {
-    const bosses: BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'];
+    const bosses: BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans', 'sidious', 'thanos'];
     const markup = renderToStaticMarkup(
       <div>
         {bosses.map((bossId) => (
@@ -58,6 +58,8 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
         ))}
         <GasterBlasterIcon />
         <GasterBlasterIcon rotationDeg={-90} />
+        <RealityDebrisIcon />
+        <RealityDebrisIcon />
       </div>
     );
 
@@ -169,6 +171,8 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
         <SantaHatOverlay variant="sans" />
         <SantaHatOverlay variant="eye_of_cthulhu" />
         <SantaHatOverlay variant="wall_of_flesh" />
+        <SantaHatOverlay variant="sidious" />
+        <SantaHatOverlay variant="thanos" />
         <HolidayGarland testId="g1" />
         <HolidayGarland testId="g2" />
         <VfxOverlay

@@ -4,6 +4,7 @@ import {
   chebyshevDist,
   formatCoord,
   getBoardSize,
+  getBossAllyAt,
   getMinionAt,
   getObstacleAt,
   getPieceAt,
@@ -22,15 +23,24 @@ import {
 } from './characters';
 import {
   damageBoss,
+  damageBossAlly,
   damageMinion,
   eliminateChessPiece,
   isImmuneToKnockback,
   tryBlockControlWithKrypton,
 } from './combat';
 import {
+  blackOrderAbilityExecutor,
+  blackOrderAbilityTargetProvider,
+} from './factions/blackOrderLogic';
+import {
   madnessAbilityExecutor,
   madnessAbilityTargetProvider,
 } from './factions/madnessLogic';
+import {
+  starWarsAbilityExecutor,
+  starWarsAbilityTargetProvider,
+} from './factions/starWarsLogic';
 import { tf2AbilityExecutor, tf2AbilityTargetProvider } from './factions/tf2Logic';
 import { getLegalMoves } from './moves';
 import { AbilityId, GameEvent, GameState, Piece, Pos } from './types';
@@ -44,8 +54,18 @@ export interface AbilityAvailability {
   twoStepTarget?: boolean;
 }
 
-const factionTargetProviders = [tf2AbilityTargetProvider, madnessAbilityTargetProvider];
-const factionExecutors = [tf2AbilityExecutor, madnessAbilityExecutor];
+const factionTargetProviders = [
+  tf2AbilityTargetProvider,
+  madnessAbilityTargetProvider,
+  starWarsAbilityTargetProvider,
+  blackOrderAbilityTargetProvider,
+];
+const factionExecutors = [
+  tf2AbilityExecutor,
+  madnessAbilityExecutor,
+  starWarsAbilityExecutor,
+  blackOrderAbilityExecutor,
+];
 
 /**
  * Returns whether the piece can activate the specified ability right now, and all valid target cells.
@@ -78,9 +98,19 @@ export function getAbilityAvailability(
           ? `Перезарядка: ещё ${piece.sithArmorCd} ход(а)`
           : resolvedDef.id === 'menacing_aura' && (piece.menacingShieldCd ?? 0) > 0
             ? `Перезарядка щита: ещё ${piece.menacingShieldCd} ход(а)`
-            : piece.passiveUsed && (resolvedDef.id === 'undying' || resolvedDef.id === 'mc_salvation')
-              ? 'Пассивка уже использована в этом бою'
-              : 'Пассивная способность — срабатывает автоматически';
+            : resolvedDef.id === 'sw_imperial_drill' && (piece.imperialDrillCd ?? 0) > 0
+              ? `Перезарядка прикрытия: ещё ${piece.imperialDrillCd} ход(а)`
+              : resolvedDef.id === 'sw_soresu_master' && (piece.soresuCd ?? 0) > 0
+                ? `Перезарядка Соресу: ещё ${piece.soresuCd} ход(а)`
+                : resolvedDef.id === 'bo_immortal_glaive' && piece.glaiveReviveUsed
+                  ? 'Спасение глефой уже потрачено в этом бою'
+                  : piece.passiveUsed &&
+                      (resolvedDef.id === 'undying' ||
+                        resolvedDef.id === 'mc_salvation' ||
+                        resolvedDef.id === 'sw_force_wisdom' ||
+                        resolvedDef.id === 'bo_tk_barrier')
+                    ? 'Пассивка уже использована в этом бою'
+                    : 'Пассивная способность — срабатывает автоматически';
     return {
       abilityId: resolvedDef.id,
       canUse: false,
@@ -247,7 +277,7 @@ function computeTntAffectedCells(state: GameState, piece: Piece): Pos[] {
       hitCells.push(p);
       continue;
     }
-    if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p))) {
+    if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p))) {
       hitCells.push(p);
       continue;
     }
@@ -282,7 +312,7 @@ export function computeAbilityTargets(
           if (!inBounds(p, boardSize)) break;
           if (getObstacleAt(state, p)) break;
 
-          if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p))) {
+          if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p))) {
             targets.push(p);
             break;
           }
@@ -308,7 +338,7 @@ export function computeAbilityTargets(
           if (chebyshevDist(piece.pos, p) > abilityDef.range) continue;
 
           if (isBossMode) {
-            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
               targets.push(p);
             }
           } else {
@@ -349,7 +379,11 @@ export function computeAbilityTargets(
             const adj = { row: p.row + d.row, col: p.col + d.col };
             if (!inBounds(adj, boardSize)) return false;
             if (isBossMode) {
-              return isBossAt(state.boss, adj) || Boolean(getMinionAt(state, adj));
+              return (
+                isBossAt(state.boss, adj) ||
+                Boolean(getMinionAt(state, adj)) ||
+                Boolean(getBossAllyAt(state, adj))
+              );
             }
             const occ = getPieceAt(state, adj);
             return Boolean(occ && occ.team !== piece.team);
@@ -369,7 +403,7 @@ export function computeAbilityTargets(
         if (!inBounds(p, boardSize)) continue;
 
         if (isBossMode) {
-          if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+          if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
             targets.push(p);
           }
         } else {
@@ -390,7 +424,7 @@ export function computeAbilityTargets(
           if (getObstacleAt(state, p)) break;
 
           if (isBossMode) {
-            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
               targets.push(p);
               break;
             }
@@ -432,7 +466,7 @@ export function computeAbilityTargets(
           if (chebyshevDist(piece.pos, p) > abilityDef.range) continue;
 
           if (isBossMode) {
-            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
               targets.push(p);
             }
           } else {
@@ -461,7 +495,7 @@ export function computeAbilityTargets(
             break;
           }
 
-          if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p))) {
+          if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p))) {
             targets.push(p);
             break;
           }
@@ -564,8 +598,11 @@ export function executeAbilityOnState(
 
       if (isBossMode) {
         const minion = getMinionAt(state, p);
+        const bossAlly = getBossAllyAt(state, p);
         if (minion) {
           damageMinion(state, minion, abilityDef.bossDamage, 'Взрыв ТНТ Стива', events);
+        } else if (bossAlly) {
+          damageBossAlly(state, bossAlly, abilityDef.bossDamage, 'Взрыв ТНТ Стива', events);
         } else if (!hitBossOnce && isBossAt(state.boss, p)) {
           hitBossOnce = true;
           damageBoss(state, abilityDef.bossDamage, p, 'Взрыв ТНТ Стива', events);
@@ -629,8 +666,11 @@ export function executeAbilityOnState(
 
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           damageMinion(state, minion, abilityDef.bossDamage, label, events);
+        } else if (bossAlly) {
+          damageBossAlly(state, bossAlly, abilityDef.bossDamage, label, events);
         } else if (isBossAt(state.boss, targetPos)) {
           damageBoss(state, abilityDef.bossDamage, targetPos, label, events);
         }
@@ -658,10 +698,17 @@ export function executeAbilityOnState(
 
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           const killed = damageMinion(state, minion, abilityDef.bossDamage, 'Ледяное дыхание', events);
           if (!killed) {
             minion.frozenTurns = 1;
+            events.push({ type: 'floating_text', pos: { ...targetPos }, text: 'ЗАМОРОЖЕН!', color: 'cyan' });
+          }
+        } else if (bossAlly) {
+          const killed = damageBossAlly(state, bossAlly, abilityDef.bossDamage, 'Ледяное дыхание', events);
+          if (!killed) {
+            bossAlly.frozenTurns = 1;
             events.push({ type: 'floating_text', pos: { ...targetPos }, text: 'ЗАМОРОЖЕН!', color: 'cyan' });
           }
         } else if (isBossAt(state.boss, targetPos)) {
@@ -735,8 +782,11 @@ export function executeAbilityOnState(
 
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           damageMinion(state, minion, abilityDef.bossDamage, 'Тихий удар Майерса', events);
+        } else if (bossAlly) {
+          damageBossAlly(state, bossAlly, abilityDef.bossDamage, 'Тихий удар Майерса', events);
         } else if (isBossAt(state.boss, targetPos)) {
           damageBoss(state, abilityDef.bossDamage, targetPos, 'Тихий удар Майерса', events);
         }
@@ -786,6 +836,7 @@ export function executeAbilityOnState(
 
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           const killed = damageMinion(
             state,
@@ -801,6 +852,17 @@ export function executeAbilityOnState(
               `Скорпион притянул ${minion.name} на клетку ${formatCoord(pullDest, boardSize)}!`,
               'ability'
             );
+          }
+        } else if (bossAlly) {
+          const killed = damageBossAlly(
+            state,
+            bossAlly,
+            abilityDef.bossDamage,
+            'Гарпун Скорпиона',
+            events
+          );
+          if (!killed && dist >= 2 && !isImmuneToKnockback(bossAlly, state) && isCellFree(state, pullDest)) {
+            bossAlly.pos = pullDest;
           }
         } else if (isBossAt(state.boss, targetPos)) {
           const strikeLabel =
@@ -866,6 +928,7 @@ export function executeAbilityOnState(
 
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           const killed = damageMinion(
             state,
@@ -876,6 +939,23 @@ export function executeAbilityOnState(
           );
           if (!killed) {
             minion.frozenTurns = 1;
+            events.push({
+              type: 'floating_text',
+              pos: { ...targetPos },
+              text: 'ЗАМОРОЖЕН!',
+              color: 'violet',
+            });
+          }
+        } else if (bossAlly) {
+          const killed = damageBossAlly(
+            state,
+            bossAlly,
+            abilityDef.bossDamage,
+            'Удушье Силой Вейдера',
+            events
+          );
+          if (!killed) {
+            bossAlly.frozenTurns = 1;
             events.push({
               type: 'floating_text',
               pos: { ...targetPos },
@@ -936,8 +1016,11 @@ export function executeAbilityOnState(
 
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           damageMinion(state, minion, abilityDef.bossDamage, 'Ора-Ора (Star Platinum)', events);
+        } else if (bossAlly) {
+          damageBossAlly(state, bossAlly, abilityDef.bossDamage, 'Ора-Ора (Star Platinum)', events);
         } else if (isBossAt(state.boss, targetPos)) {
           damageBoss(state, abilityDef.bossDamage, targetPos, 'Ора-Ора (Star Platinum)', events);
         }
@@ -962,6 +1045,7 @@ export function executeAbilityOnState(
 
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           const killed = damageMinion(
             state,
@@ -972,6 +1056,23 @@ export function executeAbilityOnState(
           );
           if (!killed) {
             minion.frozenTurns = 1;
+            events.push({
+              type: 'floating_text',
+              pos: { ...targetPos },
+              text: 'ВРЕМЯ ОСТАНОВЛЕНО!',
+              color: 'violet',
+            });
+          }
+        } else if (bossAlly) {
+          const killed = damageBossAlly(
+            state,
+            bossAlly,
+            abilityDef.bossDamage,
+            'Star Platinum: The World',
+            events
+          );
+          if (!killed) {
+            bossAlly.frozenTurns = 1;
             events.push({
               type: 'floating_text',
               pos: { ...targetPos },
@@ -1034,7 +1135,10 @@ function disruptOneTelegraphCell(
   if (disruptable.length === 0) return;
 
   for (const t of disruptable) {
-    const heroCellIdx = t.cells.findIndex((c) => Boolean(getPieceAt(state, c)));
+    const heroCellIdx = t.cells.findIndex((c) => {
+      const p = getPieceAt(state, c);
+      return Boolean(p && !p.isBossAlly);
+    });
     if (heroCellIdx !== -1) {
       const removed = t.cells.splice(heroCellIdx, 1)[0];
       events.push({

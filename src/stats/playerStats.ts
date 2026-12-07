@@ -1,5 +1,5 @@
 import { StorageLike } from '../audio/audioSettings';
-import { ALL_ABILITY_IDS } from '../engine/characters';
+import { ALL_ABILITY_IDS, BOSS_ORDER } from '../engine/characters';
 import { AbilityId, BossDifficulty, BossId, GameMode, Team } from '../engine/types';
 import { subscribeAppLifecycle } from '../platform/device';
 
@@ -76,7 +76,7 @@ export interface PlayerStatsDeps {
 
 type StatsListener = (stats: PlayerStats) => void;
 
-const BOSS_IDS: readonly BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'];
+const BOSS_IDS: readonly BossId[] = BOSS_ORDER;
 
 function safeLocalStorage(): StorageLike | null {
   try {
@@ -143,6 +143,24 @@ export function createEmptyPlayerStats(nowIso: string): PlayerStats {
         nightmareLosses: 0,
         nightmareBestTurns: null,
       },
+      sidious: {
+        wins: 0,
+        losses: 0,
+        attempts: 0,
+        bestTurns: null,
+        nightmareWins: 0,
+        nightmareLosses: 0,
+        nightmareBestTurns: null,
+      },
+      thanos: {
+        wins: 0,
+        losses: 0,
+        attempts: 0,
+        bestTurns: null,
+        nightmareWins: 0,
+        nightmareLosses: 0,
+        nightmareBestTurns: null,
+      },
     },
     piecesCaptured: 0,
     abilitiesUsed: 0,
@@ -164,6 +182,8 @@ export function clonePlayerStats(stats: PlayerStats): PlayerStats {
       eye_of_cthulhu: { ...stats.bosses.eye_of_cthulhu },
       wall_of_flesh: { ...stats.bosses.wall_of_flesh },
       sans: { ...stats.bosses.sans },
+      sidious: { ...stats.bosses.sidious },
+      thanos: { ...stats.bosses.thanos },
     },
     abilityCounts: { ...stats.abilityCounts },
   };

@@ -9,7 +9,8 @@ export type AvatarFrameId =
   | 'dj_vinyl'
   | 'grand_tactician'
   | 'menacing_jojo'
-  | 'nightmare_aura';
+  | 'nightmare_aura'
+  | 'infinity_stones';
 
 export type FrameUnlockAchievementId =
   | 'ability_master_50'
@@ -19,7 +20,8 @@ export type FrameUnlockAchievementId =
   | 'custom_dj'
   | 'constructor_12x12_win'
   | 'yare_yare'
-  | 'nightmare_first';
+  | 'nightmare_first'
+  | 'cosmic_conqueror';
 
 export interface AvatarFrameDef {
   id: AvatarFrameId;
@@ -127,6 +129,15 @@ export const AVATAR_FRAMES: readonly AvatarFrameDef[] = [
     rarity: 'legendary',
     unlockAchievementId: 'nightmare_first',
     unlockHint: 'Достижение «Первый Кошмар» (победить любого босса на «Кошмаре»)',
+    animated: true,
+  },
+  {
+    id: 'infinity_stones',
+    name: 'Камни Бесконечности',
+    description: 'Золотая оправа Перчатки с шестью сияющими Камнями Бесконечности.',
+    rarity: 'rare',
+    unlockAchievementId: 'cosmic_conqueror',
+    unlockHint: 'Достижение «Повелитель космоса» (победить Дарта Сидиуса и Таноса)',
     animated: true,
   },
 ];

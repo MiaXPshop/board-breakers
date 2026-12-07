@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BOSS_CATALOG } from '../engine/characters';
+import { BOSS_CATALOG, BOSS_ORDER } from '../engine/characters';
 import { UNIT_CATALOG } from '../engine/factions';
-import { AbilityId, BossId } from '../engine/types';
+import { AbilityId } from '../engine/types';
 import { hapticFeedback, useBackHandler } from '../platform/device';
 import {
   APP_VERSION,
@@ -50,8 +50,6 @@ interface StatsModalProps {
   onOpenProfile?: () => void;
   onClose: () => void;
 }
-
-const BOSS_ORDER: readonly BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'];
 
 function buildAbilityNameMap(): Record<AbilityId, string> {
   const map = {} as Record<AbilityId, string>;
@@ -262,7 +260,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 />
               </div>
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
-                <span>Доступно в Волне 1: {totalAchievements} из {PLATINUM_ACHIEVEMENTS_TARGET}</span>
+                <span>Доступно в Волне 2: {totalAchievements} из {PLATINUM_ACHIEVEMENTS_TARGET}</span>
                 <span>50/50 откроет Титана в Волне 4</span>
               </div>
             </div>

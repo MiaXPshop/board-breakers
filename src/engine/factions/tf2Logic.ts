@@ -8,6 +8,7 @@ import {
   chebyshevDist,
   formatCoord,
   getBoardSize,
+  getBossAllyAt,
   getMinionAt,
   getObstacleAt,
   getPieceAt,
@@ -18,7 +19,7 @@ import {
   samePos,
 } from '../board';
 import { getPieceDef } from '../characters';
-import { damageBoss, damageMinion, eliminateChessPiece } from '../combat';
+import { damageBoss, damageBossAlly, damageMinion, eliminateChessPiece } from '../combat';
 import { AbilityDefinition, resolvePieceUnitId } from './index';
 import { GameEvent, GameState, MoveOption, Piece, Pos, Team } from '../types';
 
@@ -272,12 +273,12 @@ export function tf2AbilityTargetProvider(
             if (dr === 0 && dc === 0) continue;
             const p = { row: piece.pos.row + dr, col: piece.pos.col + dc };
             if (!inBounds(p, boardSize)) continue;
-            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
               targets.push(p);
               continue;
             }
             const ally = getPieceAt(state, p);
-            if (ally && ally.team === piece.team && ally.hp < ally.maxHp) {
+            if (ally && ally.team === piece.team && !ally.isBossAlly && ally.hp < ally.maxHp) {
               targets.push(p);
             }
           }
@@ -308,7 +309,7 @@ export function tf2AbilityTargetProvider(
             break;
           }
           if (state.mode === 'boss_raid') {
-            if (isBossAt(state.boss, p) || getMinionAt(state, p)) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
               targets.push(p);
               break;
             }
@@ -434,8 +435,11 @@ export function tf2AbilityExecutor(
           const p = { row: origin.row + d.row, col: origin.col + d.col };
           if (!inBounds(p, boardSize)) continue;
           const minion = getMinionAt(state, p);
+          const bossAlly = getBossAllyAt(state, p);
           if (minion) {
             damageMinion(state, minion, abilityDef.bossDamage || 40, 'Подрыв Подрывника', events);
+          } else if (bossAlly) {
+            damageBossAlly(state, bossAlly, abilityDef.bossDamage || 40, 'Подрыв Подрывника', events);
           } else if (!hitBoss && isBossAt(state.boss, p)) {
             hitBoss = true;
             damageBoss(state, abilityDef.bossDamage || 40, p, 'Подрыв Подрывника', events);
@@ -551,7 +555,8 @@ export function tf2AbilityExecutor(
           return { handled: true, ok: true, consumedTurnAction: true };
         }
         const minion = getMinionAt(state, targetPos);
-        if (minion || isBossAt(state.boss, targetPos)) {
+        const bossAlly = getBossAllyAt(state, targetPos);
+        if (minion || bossAlly || isBossAt(state.boss, targetPos)) {
           piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
           state.stats.abilitiesUsed += 1;
           events.push(
@@ -561,6 +566,8 @@ export function tf2AbilityExecutor(
           );
           if (minion) {
             damageMinion(state, minion, abilityDef.bossDamage || 26, 'Убер-заряд Медика', events);
+          } else if (bossAlly) {
+            damageBossAlly(state, bossAlly, abilityDef.bossDamage || 26, 'Убер-заряд Медика', events);
           } else {
             damageBoss(state, abilityDef.bossDamage || 26, targetPos, 'Убер-заряд Медика', events);
           }
@@ -596,8 +603,11 @@ export function tf2AbilityExecutor(
       );
       if (state.mode === 'boss_raid') {
         const minion = getMinionAt(state, targetPos);
+        const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           damageMinion(state, minion, abilityDef.bossDamage || 26, 'Миниган Пулемётчика', events);
+        } else if (bossAlly) {
+          damageBossAlly(state, bossAlly, abilityDef.bossDamage || 26, 'Миниган Пулемётчика', events);
         } else if (isBossAt(state.boss, targetPos)) {
           damageBoss(state, abilityDef.bossDamage || 26, targetPos, 'Миниган Пулемётчика', events);
         }
@@ -656,6 +666,7 @@ export function tickTurretsForTeam(state: GameState, team: Team, events: GameEve
           const p = { row: turret.pos.row + dr, col: turret.pos.col + dc };
           if (!inBounds(p, boardSize)) continue;
           const minion = getMinionAt(state, p);
+          const bossAlly = getBossAllyAt(state, p);
           if (minion) {
             events.push(
               { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: p },
@@ -663,6 +674,14 @@ export function tickTurretsForTeam(state: GameState, team: Team, events: GameEve
               { type: 'sound', sfx: 'minigun' }
             );
             damageMinion(state, minion, 14, 'Авто-турель Инженера', events);
+            fired = true;
+          } else if (bossAlly) {
+            events.push(
+              { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: p },
+              { type: 'floating_text', pos: p, text: 'ТУРЕЛЬ!', color: 'amber' },
+              { type: 'sound', sfx: 'minigun' }
+            );
+            damageBossAlly(state, bossAlly, 14, 'Авто-турель Инженера', events);
             fired = true;
           } else if (isBossAt(state.boss, p)) {
             events.push(

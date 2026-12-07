@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BOSS_CATALOG, getBossPreviewInfo } from '../engine/characters';
+import { BOSS_CATALOG, BOSS_ORDER, getBossPreviewInfo } from '../engine/characters';
 import { FACTION_CATALOG, UNIT_CATALOG } from '../engine/factions';
 import { MODIFIER_TOOLTIPS, formatActiveCooldownBadge } from '../engine/statusMeta';
 import { BossDifficulty, BossId, FactionId, MatchModifiers, UnitId } from '../engine/types';
@@ -68,8 +68,6 @@ interface MainMenuProps {
   onOpenHowToPlay: () => void;
   onOpenBugReport: () => void;
 }
-
-const BOSS_ORDER: BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'];
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   whiteFaction,
@@ -599,7 +597,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   ? 'классический баланс Кроссовера (+ Джотаро)'
                   : bossFaction === 'tf2'
                     ? 'турель, Убер-хил/урон, Миниган и Подрыв'
-                    : 'броня Танка, C4, Гарпун и воскрешение Джебуса'}
+                    : bossFaction === 'madness'
+                      ? 'броня Танка, C4, Гарпун и воскрешение Джебуса'
+                      : bossFaction === 'star_wars'
+                        ? 'Сила Вейдера/Йоды, Соресу Оби-Вана и двуручный Мол'
+                        : 'телекинез Эбони Мо, бессмертие Корвуса и танковый Кулл'}
               </div>
             </div>
 

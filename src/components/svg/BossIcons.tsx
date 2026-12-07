@@ -31,6 +31,12 @@ export const BossSprite: React.FC<BossSpriteProps> = ({
   if (bossId === 'wall_of_flesh') {
     return <WallOfFleshSvg className={className} compact={compact} />;
   }
+  if (bossId === 'sidious') {
+    return <DarthSidiousSvg phase={phase} className={className} />;
+  }
+  if (bossId === 'thanos') {
+    return <ThanosSvg phase={phase} className={className} />;
+  }
   return <SansSvg className={className} />;
 };
 
@@ -286,6 +292,177 @@ const SansSvg: React.FC<{ className?: string }> = ({ className }) => {
       {/* Classic wide skeletal grin */}
       <path d="M22 35 Q32 40 42 35" stroke="#020617" strokeWidth="2.2" strokeLinecap="round" />
       <path d="M26 36.2 V39.5 M30 37.2 V40.5 M34 37.2 V40.5 M38 36.2 V39.5" stroke="#020617" strokeWidth="1.4" />
+    </svg>
+  );
+};
+
+const DarthSidiousSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, className }) => {
+  const uid = useSvgUid('sidious');
+  const auraId = `${uid}-aura`;
+  const cloakId = `${uid}-cloak`;
+
+  return (
+    <svg
+      viewBox="0 0 128 128"
+      className={className}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label="Дарт Сидиус"
+    >
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="50%" r="52%">
+          <stop offset="0%" stopColor={phase === 2 ? '#c084fc' : '#38bdf8'} stopOpacity="0.6" />
+          <stop offset="65%" stopColor="#6d28d9" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={cloakId} x1="64" y1="12" x2="64" y2="118" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1e1b4b" />
+          <stop offset="45%" stopColor="#0f172a" />
+          <stop offset="100%" stopColor="#020617" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="64" cy="64" r="60" fill={`url(#${auraId})`} />
+      <path
+        d="M20 116 L28 60 C28 24 44 12 64 12 C84 12 100 24 100 60 L108 116 Q64 124 20 116 Z"
+        fill={`url(#${cloakId})`}
+        stroke={phase === 2 ? '#c084fc' : '#6366f1'}
+        strokeWidth="3"
+      />
+      <path
+        d="M38 66 C38 34 48 24 64 24 C80 24 90 34 90 66 Q64 78 38 66 Z"
+        fill="#020617"
+        stroke="#4338ca"
+        strokeWidth="2"
+      />
+      <path d="M46 58 Q64 74 82 58 Q64 64 46 58 Z" fill="#94a3b8" fillOpacity="0.55" />
+      <ellipse cx="53" cy="50" rx="5.5" ry="2.8" fill="#facc15" />
+      <ellipse cx="75" cy="50" rx="5.5" ry="2.8" fill="#facc15" />
+      <circle cx="53" cy="50" r="1.6" fill="#dc2626" />
+      <circle cx="75" cy="50" r="1.6" fill="#dc2626" />
+      <path d="M54 63 Q64 69 74 63" stroke="#e2e8f0" strokeWidth="2.2" strokeLinecap="round" />
+      <polyline
+        points="24,84 14,72 22,62 10,48"
+        stroke="#38bdf8"
+        strokeWidth={phase === 2 ? '4.5' : '3.2'}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <polyline
+        points="24,84 14,72 22,62 10,48"
+        stroke="#ffffff"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <polyline
+        points="104,84 114,72 106,62 118,48"
+        stroke="#c084fc"
+        strokeWidth={phase === 2 ? '4.5' : '3.2'}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <polyline
+        points="104,84 114,72 106,62 118,48"
+        stroke="#ffffff"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="64" cy="84" r="5" fill="#312e81" stroke="#a5b4fc" strokeWidth="1.6" />
+    </svg>
+  );
+};
+
+const ThanosSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, className }) => {
+  const uid = useSvgUid('thanos');
+  const auraId = `${uid}-aura`;
+  const goldId = `${uid}-gold`;
+
+  return (
+    <svg
+      viewBox="0 0 128 128"
+      className={className}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label="Танос"
+    >
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="50%" r="52%">
+          <stop offset="0%" stopColor={phase === 2 ? '#facc15' : '#a855f7'} stopOpacity="0.55" />
+          <stop offset="60%" stopColor="#7e22ce" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={goldId} x1="20" y1="16" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fef08a" />
+          <stop offset="50%" stopColor="#eab308" />
+          <stop offset="100%" stopColor="#a16207" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="64" cy="64" r="61" fill={`url(#${auraId})`} />
+      <path
+        d="M14 116 L24 72 L104 72 L114 116 Q64 124 14 116 Z"
+        fill="#1e1b4b"
+        stroke={`url(#${goldId})`}
+        strokeWidth="3.5"
+      />
+      <path d="M36 74 L64 98 L92 74" stroke={`url(#${goldId})`} strokeWidth="5" fill="none" />
+      <rect x="38" y="24" width="52" height="52" rx="18" fill="#7e22ce" stroke="#4c1d95" strokeWidth="2.8" />
+      <path
+        d="M36 44 C36 18 92 18 92 44 L86 35 L64 29 L42 35 Z"
+        fill={`url(#${goldId})`}
+        stroke="#713f12"
+        strokeWidth="2"
+      />
+      <polygon points="64,14 70,34 58,34" fill={`url(#${goldId})`} stroke="#713f12" strokeWidth="1.5" />
+      <rect x="47" y="45" width="11" height="4.5" rx="2" fill={phase === 2 ? '#fef08a' : '#38bdf8'} />
+      <rect x="70" y="45" width="11" height="4.5" rx="2" fill={phase === 2 ? '#fef08a' : '#38bdf8'} />
+      <path d="M52 60 H76" stroke="#3b0764" strokeWidth="2.6" strokeLinecap="round" />
+      <path d="M54 66 V74 M60 67 V75 M64 67 V75 M68 67 V75 M74 66 V74" stroke="#4c1d95" strokeWidth="2" strokeLinecap="round" />
+      <g transform="translate(80, 62)">
+        <rect
+          x="2"
+          y="10"
+          width="34"
+          height="42"
+          rx="10"
+          fill={`url(#${goldId})`}
+          stroke="#713f12"
+          strokeWidth="2.2"
+        />
+        <circle cx="9" cy="18" r="3.4" fill="#a855f7" stroke="#ffffff" strokeWidth="0.9" />
+        <circle cx="16.5" cy="17" r="3.4" fill="#3b82f6" stroke="#ffffff" strokeWidth="0.9" />
+        <circle cx="24" cy="18" r="3.4" fill="#ef4444" stroke="#ffffff" strokeWidth="0.9" />
+        <circle cx="30.5" cy="21" r="3.2" fill="#f97316" stroke="#ffffff" strokeWidth="0.9" />
+        <circle cx="19" cy="31" r="5" fill="#facc15" stroke="#ffffff" strokeWidth="1.2" />
+        <circle cx="6.5" cy="31" r="3.4" fill="#22c55e" stroke="#ffffff" strokeWidth="0.9" />
+      </g>
+    </svg>
+  );
+};
+
+/** Reality Debris obstacle icon (Thanos Reality Stone) */
+export const RealityDebrisIcon: React.FC<{ className?: string }> = ({ className = 'w-full h-full' }) => {
+  const gradId = useSvgUid('reality-debris');
+  return (
+    <svg viewBox="0 0 64 64" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#f43f5e" />
+          <stop offset="55%" stopColor="#7e22ce" />
+          <stop offset="100%" stopColor="#1e1b4b" />
+        </linearGradient>
+      </defs>
+      <polygon
+        points="16,52 10,28 28,10 52,18 54,46 34,56"
+        fill={`url(#${gradId})`}
+        stroke="#fda4af"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      <polyline points="28,10 30,32 54,46" stroke="#fecdd3" strokeWidth="1.6" strokeOpacity="0.7" />
+      <polyline points="10,28 30,32 16,52" stroke="#e879f9" strokeWidth="1.6" strokeOpacity="0.65" />
     </svg>
   );
 };

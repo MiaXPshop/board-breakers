@@ -465,6 +465,62 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
               </g>
             );
 
+          case 'blaster_bolt':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ef4444" strokeWidth="16" strokeOpacity="0.45" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fca5a5" strokeWidth="6" strokeDasharray="24 14" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="20" fill="#ef4444" fillOpacity="0.55" />
+              </g>
+            );
+
+          case 'force_push':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#38bdf8" strokeWidth="36" strokeOpacity="0.32" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#bae6fd" strokeWidth="10" strokeDasharray="16 14" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="32" fill="none" stroke="#7dd3fc" strokeWidth="5" />
+              </g>
+            );
+
+          case 'force_lightning': {
+            const pts = buildZigzagPoints(a, b, 7, 22);
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <polyline points={pts} fill="none" stroke="#7c3aed" strokeWidth="18" strokeOpacity="0.45" strokeLinejoin="round" />
+                <polyline points={pts} fill="none" stroke="#38bdf8" strokeWidth="8" strokeLinejoin="round" />
+                <polyline points={pts} fill="none" stroke="#ffffff" strokeWidth="3" strokeLinejoin="round" />
+              </g>
+            );
+          }
+
+          case 'glaive_slash':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ca8a04" strokeWidth="18" strokeOpacity="0.45" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fde047" strokeWidth="6" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="26" fill="#facc15" fillOpacity="0.38" />
+              </g>
+            );
+
+          case 'energy_spear':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#06b6d4" strokeWidth="16" strokeOpacity="0.45" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#e0f2fe" strokeWidth="5" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="22" fill="#22d3ee" fillOpacity="0.5" />
+              </g>
+            );
+
+          case 'chain_pull':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#d97706" strokeWidth="11" strokeDasharray="12 8" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fef08a" strokeWidth="4" strokeDasharray="12 8" />
+                <circle cx={b.x} cy={b.y} r="22" fill="#f59e0b" fillOpacity="0.5" />
+              </g>
+            );
+
           case 'eye_dash':
           default:
             return (
@@ -872,6 +928,50 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
                   <line x1="0" y1="-34" x2="0" y2="34" stroke="#ffffff" strokeWidth="4" />
                   <line x1="-29" y1="-17" x2="29" y2="17" stroke="#ffffff" strokeWidth="4" />
                   <line x1="29" y1="-17" x2="-29" y2="17" stroke="#ffffff" strokeWidth="4" />
+                </g>
+              </g>
+            );
+
+          case 'infinity_snap':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="76" fill="#facc15" fillOpacity="0.3" stroke="#facc15" strokeWidth="6" />
+                  <circle r="48" fill="#a855f7" fillOpacity="0.35" stroke="#ffffff" strokeWidth="4" strokeDasharray="10 8" />
+                  {['#a855f7', '#3b82f6', '#ef4444', '#f97316', '#22c55e', '#facc15'].map((col, idx) => {
+                    const rad = (idx * 60 * Math.PI) / 180;
+                    return (
+                      <circle
+                        key={col}
+                        cx={Math.cos(rad) * 44}
+                        cy={Math.sin(rad) * 44}
+                        r="8"
+                        fill={col}
+                        stroke="#ffffff"
+                        strokeWidth="2"
+                      />
+                    );
+                  })}
+                </g>
+              </g>
+            );
+
+          case 'reality_warp':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <polygon points="0,-46 42,-12 26,42 -26,42 -42,-12" fill="#e11d48" fillOpacity="0.32" stroke="#fb7185" strokeWidth="5" />
+                  <circle r="18" fill="#7e22ce" fillOpacity="0.55" />
+                </g>
+              </g>
+            );
+
+          case 'jedi_guard':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="46" fill="#38bdf8" fillOpacity="0.22" stroke="#7dd3fc" strokeWidth="5" />
+                  <circle r="30" fill="none" stroke="#e0f2fe" strokeWidth="3" strokeDasharray="8 6" />
                 </g>
               </g>
             );

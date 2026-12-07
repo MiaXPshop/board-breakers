@@ -1,6 +1,6 @@
 import { getBoardSize, inBounds } from '../engine/board';
 import { ALL_ABILITY_IDS, getAbilityDef } from '../engine/characters';
-import { ALL_UNIT_IDS } from '../engine/factions';
+import { ALL_UNIT_IDS, FACTION_ORDER } from '../engine/factions';
 import { applyGameAction, hasAnyLegalAction } from '../engine/gameReducer';
 import { AbilityId, GameAction, GameEvent, GameState, Pos, Team, UnitId } from '../engine/types';
 import { PeerProfileSummary, sanitizePeerProfileSummary } from '../profile/playerProfile';
@@ -310,6 +310,27 @@ function isValidPieceExtraFields(piece: unknown): boolean {
   if (piece.catShieldActive !== undefined && typeof piece.catShieldActive !== 'boolean') {
     return false;
   }
+  if (piece.isBossAlly !== undefined && typeof piece.isBossAlly !== 'boolean') {
+    return false;
+  }
+  if (piece.glaiveReviveUsed !== undefined && typeof piece.glaiveReviveUsed !== 'boolean') {
+    return false;
+  }
+  for (const cdField of ['imperialDrillCd', 'soresuCd', 'damageShieldTurns'] as const) {
+    const val = piece[cdField];
+    if (val !== undefined && (typeof val !== 'number' || !Number.isInteger(val) || val < 0)) {
+      return false;
+    }
+  }
+  if (piece.unitId !== undefined && !isValidUnitId(piece.unitId)) {
+    return false;
+  }
+  if (
+    piece.faction !== undefined &&
+    (typeof piece.faction !== 'string' || !(FACTION_ORDER as readonly string[]).includes(piece.faction))
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -380,6 +401,17 @@ function isValidMatchModifiers(val: unknown): boolean {
   return true;
 }
 
+function isValidFactionsField(val: unknown): boolean {
+  if (val === undefined) return true;
+  if (!isRecord(val)) return false;
+  return (
+    typeof val.white === 'string' &&
+    typeof val.black === 'string' &&
+    (FACTION_ORDER as readonly string[]).includes(val.white) &&
+    (FACTION_ORDER as readonly string[]).includes(val.black)
+  );
+}
+
 function isValidGameStateShape(val: unknown): val is GameState {
   if (!isRecord(val)) return false;
   return (
@@ -390,6 +422,7 @@ function isValidGameStateShape(val: unknown): val is GameState {
     (val.bossDifficulty === undefined ||
       val.bossDifficulty === 'normal' ||
       val.bossDifficulty === 'nightmare') &&
+    isValidFactionsField(val.factions) &&
     typeof val.turnNumber === 'number' &&
     Number.isInteger(val.turnNumber) &&
     val.turnNumber >= 1 &&

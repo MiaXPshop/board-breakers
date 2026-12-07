@@ -4,16 +4,15 @@ export type PieceType = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn'
 
 export type BoardSize = 6 | 8 | 10 | 12;
 
-export type FactionId = 'crossover' | 'tf2' | 'madness';
+export type FactionId = 'crossover' | 'tf2' | 'madness' | 'star_wars' | 'black_order';
 
 export type UnitId =
-  // Crossover (6 base + 1 reserve Vader moving to Star Wars in Wave 2)
+  // Crossover (6 base)
   | 'superman'
   | 'myers'
   | 'scorpion'
   | 'steve'
   | 'jotaro'
-  | 'vader'
   | 'david'
   // TF2 Mercenaries (7)
   | 'tf2_scout'
@@ -40,7 +39,21 @@ export type UnitId =
   | 'mc_gol3m'
   | 'mc_atp_sniper'
   | 'mc_bomber'
-  | 'mc_clown';
+  | 'mc_clown'
+  // Star Wars (6 — Darth Vader moved from Crossover + 5 new heroes)
+  | 'sw_stormtrooper'
+  | 'sw_chewbacca'
+  | 'sw_maul'
+  | 'vader'
+  | 'sw_obiwan'
+  | 'sw_yoda'
+  // Black Order (6)
+  | 'bo_outrider'
+  | 'bo_cull'
+  | 'bo_proxima'
+  | 'bo_supergiant'
+  | 'bo_corvus'
+  | 'bo_ebony_maw';
 
 export type AbilityId =
   // Crossover (original 8)
@@ -106,7 +119,42 @@ export type AbilityId =
   | 'mc_place_mine'
   | 'mc_detonate_mines'
   | 'mc_juggle'
-  | 'mc_clown_aura';
+  | 'mc_clown_aura'
+  // Star Wars (15 new + Vader's 3 existing)
+  | 'sw_imperial_drill'
+  | 'sw_blaster_shot'
+  | 'sw_suppressing_fire'
+  | 'sw_wookiee_resilience'
+  | 'sw_bowcaster'
+  | 'sw_wookiee_roar'
+  | 'sw_double_blade'
+  | 'sw_saber_spin'
+  | 'sw_dark_rage'
+  | 'sw_soresu_master'
+  | 'sw_force_push'
+  | 'sw_jedi_guard'
+  | 'sw_force_wisdom'
+  | 'sw_ataru_leap'
+  | 'sw_force_meditation'
+  // Black Order (18)
+  | 'bo_feral_rush'
+  | 'bo_pounce_bite'
+  | 'bo_reckless_charge'
+  | 'bo_titan_plate'
+  | 'bo_hammer_slam'
+  | 'bo_chain_pull'
+  | 'bo_apex_hunter'
+  | 'bo_energy_spear'
+  | 'bo_swift_lunge'
+  | 'bo_mental_parasite'
+  | 'bo_telepathic_stun'
+  | 'bo_mind_siphon'
+  | 'bo_immortal_glaive'
+  | 'bo_cleaving_dash'
+  | 'bo_shadow_strike'
+  | 'bo_tk_barrier'
+  | 'bo_tk_throw'
+  | 'bo_shard_barrage';
 
 export type RandomEventFrequency = 'off' | 'every_3' | 'every_2';
 
@@ -166,7 +214,7 @@ export interface ChessMatchOptions {
 
 export type GameMode = 'chess_ai' | 'chess_pvp' | 'chess_online' | 'boss_raid';
 
-export type BossId = 'eye_of_cthulhu' | 'wall_of_flesh' | 'sans';
+export type BossId = 'eye_of_cthulhu' | 'wall_of_flesh' | 'sans' | 'sidious' | 'thanos';
 
 export type BossDifficulty = 'normal' | 'nightmare';
 
@@ -237,6 +285,12 @@ export interface Piece {
   catMutationTurns?: number; // Mewgenics Cat Mutation event remaining turns
   catShieldActive?: boolean; // Mewgenics Cat Mutation 1-hit survival shield
   karmaDamage?: number; // Sans Nightmare Karma (KR) delayed damage at start of next squad turn
+  // Wave 2 v1.5.0 Star Wars, Black Order & Canonical Boss Allies
+  isBossAlly?: boolean; // Canonical faction lieutenant fighting on the Boss's side in Boss Raid
+  imperialDrillCd?: number; // Stormtrooper Imperial Drill 3-turn passive CD
+  soresuCd?: number; // Obi-Wan Soresu Master 3-turn passive CD
+  damageShieldTurns?: number; // Obi-Wan Jedi Guard -70% boss hit shield
+  glaiveReviveUsed?: boolean; // Corvus Glaive 1-time Immortal Glaive survival
 }
 
 export interface Obstacle {
@@ -244,7 +298,7 @@ export interface Obstacle {
   pos: Pos;
   owner: Team | 'neutral';
   turnsRemaining: number;
-  kind?: 'obsidian' | 'turret';
+  kind?: 'obsidian' | 'turret' | 'reality_debris';
   sourcePieceId?: string;
 }
 
@@ -261,7 +315,8 @@ export type BoardZoneKind =
   | 'gift'
   | 'turret_crate'
   | 'sniper_sight'
-  | 'scorched_lava';
+  | 'scorched_lava'
+  | 'electrified_tile';
 
 export interface BoardZone {
   id: string;
@@ -320,7 +375,11 @@ export type TelegraphKind =
   | 'eye_dash'
   | 'wall_laser'
   | 'wall_advance'
-  | 'gaster_beam';
+  | 'gaster_beam'
+  | 'sidious_lightning'
+  | 'thanos_power'
+  | 'thanos_space'
+  | 'thanos_reality';
 
 export interface TelegraphZone {
   id: string;
@@ -351,6 +410,14 @@ export interface BossState {
   telegraphs: TelegraphZone[];
   turnCounter: number;
   bossDamagedThisRound?: boolean;
+  // Wave 2 Boss fields (Thanos Snap / Stun / Stone Cycle & Sidious reinforcements)
+  snapState?: 'idle' | 'charging' | 'interrupted' | 'fired';
+  snapTurnsLeft?: number;
+  snapDamageRequired?: number;
+  snapDamageTaken?: number;
+  stunnedTurns?: number;
+  stoneCycleIndex?: number;
+  phase2ReinforcementSpawned?: boolean;
 }
 
 export type LogTone =
@@ -425,7 +492,13 @@ export type VfxBeamKind =
   | 'web_strand'
   | 'flood_wave'
   | 'corpse_lunge'
-  | 'ora_rush';
+  | 'ora_rush'
+  | 'blaster_bolt'
+  | 'force_push'
+  | 'force_lightning'
+  | 'glaive_slash'
+  | 'energy_spear'
+  | 'chain_pull';
 
 export type VfxBurstKind =
   | 'obsidian'
@@ -455,7 +528,10 @@ export type VfxBurstKind =
   | 'portal_warp'
   | 'time_stop'
   | 'menacing'
-  | 'cat_mutation';
+  | 'cat_mutation'
+  | 'infinity_snap'
+  | 'reality_warp'
+  | 'jedi_guard';
 
 export type FloatingColor = 'cyan' | 'red' | 'amber' | 'violet' | 'lime' | 'white';
 

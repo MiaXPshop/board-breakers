@@ -5,10 +5,13 @@ import {
   cloneState,
   formatCoord,
   getBoardSize,
+  getBossAllyAt,
   getMinionAt,
   getNeutralAt,
   getObstacleAt,
   getPieceAt,
+  getRaidHeroes,
+  inBounds,
   isBossAt,
   isCellFree,
   normalizeFacing,
@@ -23,14 +26,17 @@ import {
 import { getActiveAbilities, getPieceDef } from './characters';
 import {
   damageBoss,
+  damageBossAlly,
   damageHeroInRaid,
   damageMinion,
   eliminateChessPiece,
   isImmuneToSlowAndTraps,
+  tryBlockControlWithKrypton,
 } from './combat';
 import {
   createStandardFactionPieces,
   createUnitPiece,
+  isKingUnit,
   resolvePieceUnitId,
 } from './factions';
 import {
@@ -428,6 +434,27 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         piece.sniperAnchored = false;
       } else if (unitId === 'mc_hank' && piece.adrenalineActive) {
         raidDmg = piece.attack + 6;
+      } else if (unitId === 'sw_chewbacca' && piece.hp <= Math.floor(piece.maxHp * 0.5)) {
+        raidDmg += 5;
+      } else if (unitId === 'sw_maul') {
+        // Maul Double Blade passive: +6 bonus damage if boss is multi-tile or a minion/ally is adjacent
+        const hasSecondTarget =
+          (state.boss && state.boss.width * state.boss.height > 1) ||
+          state.minions.some((m) => chebyshevDist(m.pos, piece.pos) <= 1) ||
+          state.pieces.some((p) => p.isBossAlly && chebyshevDist(p.pos, piece.pos) <= 1);
+        if (hasSecondTarget) raidDmg += 6;
+      } else if (
+        unitId === 'bo_proxima' &&
+        state.boss &&
+        (state.boss.phase === 2 || state.boss.snapState === 'charging')
+      ) {
+        raidDmg += 6;
+      } else if (
+        unitId === 'bo_outrider' &&
+        state.boss &&
+        (state.boss.phase === 2 || state.boss.snapState === 'charging')
+      ) {
+        raidDmg += 4;
       }
       if (unitId === 'tf2_sniper') {
         events.push(
@@ -470,6 +497,56 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
       }
       if (unitId === 'tf2_demoman') piece.stickyJumpReady = false;
       if (unitId === 'tf2_heavy') piece.heavySpunUp = false;
+    } else if (state.mode === 'boss_raid' && getBossAllyAt(state, action.to)) {
+      const bossAlly = getBossAllyAt(state, action.to)!;
+      const def = getPieceDef(piece);
+      piece.hasMoved = true;
+      const isRangedAllyHit = unitId === 'tf2_sniper' || unitId === 'mc_sanford';
+      let raidDmg = piece.attack;
+      if (unitId === 'tf2_sniper' && piece.sniperAnchored) {
+        raidDmg = 30;
+        piece.sniperAnchored = false;
+      } else if (unitId === 'mc_hank' && piece.adrenalineActive) {
+        raidDmg = piece.attack + 6;
+      } else if (unitId === 'sw_chewbacca' && piece.hp <= Math.floor(piece.maxHp * 0.5)) {
+        raidDmg += 5;
+      }
+      if (unitId === 'tf2_sniper') {
+        events.push(
+          { type: 'vfx_beam', kind: 'sniper_shot', from, to: { ...action.to } },
+          { type: 'sound', sfx: 'sniperShot' }
+        );
+      } else if (unitId === 'mc_sanford') {
+        events.push(
+          { type: 'vfx_beam', kind: 'harpoon', from, to: { ...action.to } },
+          { type: 'sound', sfx: 'harpoon' }
+        );
+      }
+      const killed = damageBossAlly(state, bossAlly, raidDmg, def.name, events);
+      if (killed && !isRangedAllyHit && isCellFree(state, action.to)) {
+        piece.pos = { ...action.to };
+        state.lastMove = { from, to: { ...action.to }, kind: 'capture', pieceId: piece.id };
+        events.push({
+          type: 'move',
+          pieceId: piece.id,
+          from,
+          to: { ...action.to },
+          sandevistan: isSandevistanMove,
+        });
+      } else if (!isRangedAllyHit) {
+        events.push({
+          type: 'bounce_attack',
+          pieceId: piece.id,
+          from,
+          target: { ...action.to },
+          sandevistan: isSandevistanMove,
+        });
+      }
+      if (unitId === 'mc_hank' && !state.winner) {
+        piece.adrenalineActive = true;
+      }
+      if (unitId === 'tf2_demoman') piece.stickyJumpReady = false;
+      if (unitId === 'tf2_heavy') piece.heavySpunUp = false;
     } else if (state.mode === 'boss_raid' && getMinionAt(state, action.to)) {
       const minion = getMinionAt(state, action.to)!;
       const def = getPieceDef(piece);
@@ -481,6 +558,27 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         piece.sniperAnchored = false;
       } else if (unitId === 'mc_hank' && piece.adrenalineActive) {
         raidDmg = piece.attack + 6;
+      } else if (unitId === 'sw_chewbacca' && piece.hp <= Math.floor(piece.maxHp * 0.5)) {
+        raidDmg += 5;
+      } else if (unitId === 'sw_maul') {
+        // Maul Double Blade passive: +6 bonus damage if boss is multi-tile or a minion/ally is adjacent
+        const hasSecondTarget =
+          (state.boss && state.boss.width * state.boss.height > 1) ||
+          state.minions.some((m) => chebyshevDist(m.pos, piece.pos) <= 1) ||
+          state.pieces.some((p) => p.isBossAlly && chebyshevDist(p.pos, piece.pos) <= 1);
+        if (hasSecondTarget) raidDmg += 6;
+      } else if (
+        unitId === 'bo_proxima' &&
+        state.boss &&
+        (state.boss.phase === 2 || state.boss.snapState === 'charging')
+      ) {
+        raidDmg += 6;
+      } else if (
+        unitId === 'bo_outrider' &&
+        state.boss &&
+        (state.boss.phase === 2 || state.boss.snapState === 'charging')
+      ) {
+        raidDmg += 4;
       }
       if (unitId === 'tf2_sniper') {
         events.push(
@@ -777,9 +875,50 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           }
         }
 
-        // Zone step-on triggers (Web, Bloodstain, Portals, Mines, Gifts, Turret Crates)
+        // Star Wars Darth Maul Double Blade passive: capturing in Chess also slashes enemy on opposite adjacent cell!
+        if (unitId === 'sw_maul' && capturedEnemy && !bouncedBack && state.mode !== 'boss_raid') {
+          const oppDr = Math.sign(from.row - action.to.row);
+          const oppDc = Math.sign(from.col - action.to.col);
+          const backPos = { row: piece.pos.row + oppDr, col: piece.pos.col + oppDc };
+          if (inBounds(backPos, boardSize)) {
+            const secondEnemy = getPieceAt(state, backPos);
+            if (secondEnemy && secondEnemy.team !== piece.team) {
+              if (isKingUnit(secondEnemy)) {
+                if (!tryBlockControlWithKrypton(state, secondEnemy, events)) {
+                  secondEnemy.stunnedTurns = Math.max(secondEnemy.stunnedTurns ?? 0, 1);
+                  events.push({
+                    type: 'floating_text',
+                    pos: backPos,
+                    text: 'ДВОЙНОЙ КЛИНОК!',
+                    color: 'red',
+                  });
+                }
+              } else {
+                eliminateChessPiece(state, secondEnemy, piece, events, 'Двойной клинок Мола', {
+                  isIndirect: true,
+                });
+              }
+            }
+          }
+        }
+
+        // Zone step-on triggers (Web, Bloodstain, Portals, Mines, Gifts, Turret Crates, Sidious Electrified Tile)
         const alivePiece = state.pieces.find((p) => p.id === piece.id);
         if (alivePiece && !bouncedBack) {
+          if (state.mode === 'boss_raid' && !alivePiece.isBossAlly) {
+            const shockZone = (state.zones ?? []).find(
+              (z) => z.kind === 'electrified_tile' && samePos(z.pos, alivePiece.pos)
+            );
+            if (shockZone) {
+              state.zones = state.zones.filter((z) => z.id !== shockZone.id);
+              events.push(
+                { type: 'vfx_burst', kind: 'hit', pos: { ...alivePiece.pos } },
+                { type: 'floating_text', pos: { ...alivePiece.pos }, text: '⚡ ТОК -10 HP', color: 'cyan' },
+                { type: 'sound', sfx: 'lightning' }
+              );
+              damageHeroInRaid(state, alivePiece, 10, 'Наэлектризованная клетка Сидиуса', events);
+            }
+          }
           const steppedWeb = (state.zones ?? []).some(
             (z) => z.kind === 'web' && samePos(z.pos, alivePiece.pos) && z.owner !== alivePiece.team
           );
@@ -883,6 +1022,32 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
             addLog(
               state,
               `Грайндхед превратился в ${targetPromo === 'mc_tricky' ? 'Трики' : 'Грайндхеда с битой'}!`,
+              'ability'
+            );
+          } else if (pUnit === 'sw_stormtrooper') {
+            promoPiece.type = 'queen';
+            promoPiece.unitId = 'sw_obiwan';
+            promoPiece.cooldowns = {};
+            events.push(
+              { type: 'floating_text', pos: { ...promoPiece.pos }, text: 'ОБИ-ВАН!', color: 'cyan' },
+              { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...promoPiece.pos } }
+            );
+            addLog(
+              state,
+              `Штурмовик достиг края доски и стал Оби-Ваном Кеноби (${formatCoord(promoPiece.pos, boardSize)})!`,
+              'ability'
+            );
+          } else if (pUnit === 'bo_outrider') {
+            promoPiece.type = 'queen';
+            promoPiece.unitId = 'bo_corvus';
+            promoPiece.cooldowns = {};
+            events.push(
+              { type: 'floating_text', pos: { ...promoPiece.pos }, text: 'КОРВУС ГЛЕЙВ!', color: 'amber' },
+              { type: 'vfx_burst', kind: 'revive', pos: { ...promoPiece.pos } }
+            );
+            addLog(
+              state,
+              `Аутрайдер достиг края доски и стал Корвусом Глейвом (${formatCoord(promoPiece.pos, boardSize)})!`,
               'ability'
             );
           }
@@ -1045,6 +1210,15 @@ function tickPieceCooldowns(piece: Piece): void {
   if (piece.menacingShieldCd && piece.menacingShieldCd > 0) {
     piece.menacingShieldCd -= 1;
   }
+  if (piece.imperialDrillCd && piece.imperialDrillCd > 0) {
+    piece.imperialDrillCd -= 1;
+  }
+  if (piece.soresuCd && piece.soresuCd > 0) {
+    piece.soresuCd -= 1;
+  }
+  if (piece.damageShieldTurns && piece.damageShieldTurns > 0) {
+    piece.damageShieldTurns -= 1;
+  }
 }
 
 function finishChessTurn(state: GameState, events: GameEvent[]): void {
@@ -1142,7 +1316,7 @@ function finishChessTurn(state: GameState, events: GameEvent[]): void {
 
 function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
   // Capture pre-existing Sans Nightmare Karma (KR) so newly applied KR stays visible for 1 full squad turn
-  const pendingKarma = state.pieces
+  const pendingKarma = getRaidHeroes(state)
     .filter((p) => (p.karmaDamage ?? 0) > 0)
     .map((p) => {
       const dmg = p.karmaDamage!;

@@ -1,4 +1,5 @@
 import { StorageLike } from '../audio/audioSettings';
+import { BOSS_ORDER } from '../engine/characters';
 import { isKingUnit } from '../engine/factions';
 import { GameState, Team } from '../engine/types';
 import { AVATAR_FRAME_MAP, AvatarFrameId } from '../profile/avatarFrames';
@@ -54,7 +55,11 @@ export type AchievementId =
   | 'corpse_king_try'
   | 'self_friend'
   | 'silent_maniac'
-  | 'night_watch';
+  | 'night_watch'
+  // Wave 2 v1.5.0 Space (3) -> Total 44 / 50
+  | 'faction_star_wars'
+  | 'faction_black_order'
+  | 'cosmic_conqueror';
 
 export type AchievementCategory = 'progress' | 'mastery' | 'hardcore' | 'special';
 
@@ -151,6 +156,15 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     icon: '👑',
     rewardFrameId: 'raid_gold',
     targetValue: 3,
+  },
+  {
+    id: 'cosmic_conqueror',
+    title: 'Повелитель космоса',
+    description: 'Победите космических боссов: Дарта Сидиуса и Таноса.',
+    category: 'progress',
+    icon: '🌌',
+    rewardFrameId: 'infinity_stones',
+    targetValue: 2,
   },
   {
     id: 'ability_master_50',
@@ -255,6 +269,20 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     rewardFrameId: 'blood_madness',
   },
   {
+    id: 'faction_star_wars',
+    title: 'Да пребудет с тобой Сила',
+    description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Звёздные войны».',
+    category: 'mastery',
+    icon: '⚔️',
+  },
+  {
+    id: 'faction_black_order',
+    title: 'Дети Таноса',
+    description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Чёрный Орден».',
+    category: 'mastery',
+    icon: '☄️',
+  },
+  {
     id: 'corpse_finisher',
     title: 'Дирижёр трупов',
     description: 'Уничтожьте вражескую фигуру натравленным Нейтральным Трупом.',
@@ -264,7 +292,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
   {
     id: 'king_clutch_win',
     title: 'Второе дыхание',
-    description: 'Выживите благодаря пассивке Короля (Майерс / Джебус) и выиграйте этот же матч.',
+    description: 'Выживите благодаря пассивке Короля (Майерс / Джебус / Йода / Эбони Мо) и выиграйте этот же матч.',
     category: 'mastery',
     icon: '🛡️',
   },
@@ -511,12 +539,17 @@ export function evaluateMatchEndAchievements(ctx: MatchEndAchievementContext): A
       push('boss_tf2');
     } else if (state.factions.white === 'madness') {
       push('boss_madness');
+    } else if (state.factions.white === 'star_wars') {
+      push('faction_star_wars');
+    } else if (state.factions.white === 'black_order') {
+      push('faction_black_order');
     }
 
     const isNightmare = (state.bossDifficulty ?? state.boss?.difficulty) === 'nightmare';
     if (isNightmare) {
       push('nightmare_first');
-      if (state.fallenPieces.length === 0 && state.pieces.length >= 7) {
+      const survivingHeroes = state.pieces.filter((p) => !p.isBossAlly).length;
+      if (state.fallenPieces.length === 0 && survivingHeroes >= 7) {
         push('perfect_raid');
       }
     }
@@ -535,6 +568,12 @@ export function evaluateMatchEndAchievements(ctx: MatchEndAchievementContext): A
   // Chess modes
   const winningTeam: Team = state.winner === 'black' ? 'black' : 'white';
   const myTeamStats = state.matchStats?.byTeam?.[isCompetitiveChess ? myTeam : winningTeam];
+  const winnerFaction = state.factions[isCompetitiveChess ? myTeam : winningTeam];
+  if (winnerFaction === 'star_wars') {
+    push('faction_star_wars');
+  } else if (winnerFaction === 'black_order') {
+    push('faction_black_order');
+  }
 
   if (ctx.isCustomSetup && ctx.initialAllyDistinctFactions >= 4) {
     push('mewgenics_breeder');
@@ -694,11 +733,17 @@ export function getAchievementProgress(
         (stats.bosses.sans.wins > 0 ? 1 : 0);
       return { current: beaten, target: 3 };
     }
+    case 'cosmic_conqueror': {
+      const beaten =
+        (stats.bosses.sidious.wins > 0 ? 1 : 0) +
+        (stats.bosses.thanos.wins > 0 ? 1 : 0);
+      return { current: beaten, target: 2 };
+    }
     case 'nightmare_first': {
-      const nmWins =
-        (stats.bosses.eye_of_cthulhu.nightmareWins ?? 0) +
-        (stats.bosses.wall_of_flesh.nightmareWins ?? 0) +
-        (stats.bosses.sans.nightmareWins ?? 0);
+      const nmWins = BOSS_ORDER.reduce(
+        (acc, bossId) => acc + (stats.bosses[bossId]?.nightmareWins ?? 0),
+        0
+      );
       return { current: Math.min(1, nmWins), target: 1 };
     }
     case 'ability_master_50':
@@ -846,6 +891,7 @@ export class AchievementsManager {
       'win_streak_3',
       'win_streak_5',
       'boss_slayer_all',
+      'cosmic_conqueror',
       'nightmare_first',
       'ability_master_50',
       'piece_collector_50',

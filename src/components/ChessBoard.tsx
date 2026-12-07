@@ -36,7 +36,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { BossSprite, GasterBlasterIcon } from './svg/BossIcons';
+import { BossSprite, GasterBlasterIcon, RealityDebrisIcon } from './svg/BossIcons';
 import {
   BloodDropIcon,
   CharacterIcon,
@@ -319,6 +319,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   else if (obstacle) onHoverEntity({ kind: 'obstacle', obstacle });
                   else if (bossHere && state.boss) onHoverEntity({ kind: 'boss', boss: state.boss });
                   else if (lavaZone) onHoverEntity({ kind: 'lava', turnsRemaining: lavaZone.turnsRemaining });
+                  else if (electrifiedZone)
+                    onHoverEntity({ kind: 'electrified', turnsRemaining: electrifiedZone.turnsRemaining });
                   else onHoverEntity(null);
                 };
 
@@ -326,6 +328,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const hasSniperSight = zones.some((z) => z.kind === 'sniper_sight');
                 const lavaZone = zones.find((z) => z.kind === 'scorched_lava');
                 const hasScorchedLava = Boolean(lavaZone);
+                const electrifiedZone = zones.find((z) => z.kind === 'electrified_tile');
+                const hasElectrified = Boolean(electrifiedZone);
                 const bloodZones = zones.filter((z) => z.kind === 'blood');
                 const bloodZone =
                   bloodZones.length > 0
@@ -473,6 +477,20 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         </span>
                       </div>
                     )}
+                    {hasElectrified && electrifiedZone && (
+                      <div
+                        data-testid={`electrified-cell-${row}-${col}`}
+                        title={`Наэлектризованная клетка Сидиуса (${electrifiedZone.turnsRemaining}х): -10 HP при заходе`}
+                        className="pointer-events-none absolute inset-0.5 z-[6] flex flex-col items-center justify-center rounded-md border border-cyan-400/80 bg-gradient-to-br from-sky-600/55 via-violet-700/60 to-indigo-950/75 shadow-[inset_0_0_12px_rgba(56,189,248,0.8)]"
+                      >
+                        <span className="text-[11px] leading-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                          ⚡
+                        </span>
+                        <span className="mt-0.5 rounded bg-slate-950/85 px-1 text-[7.5px] font-black text-cyan-200">
+                          ТОК
+                        </span>
+                      </div>
+                    )}
 
                     {/* Fog of War dark shroud (transforms into Winter Blizzard when Winter Mode is active) */}
                     {state.fogTurns > 0 && !isCellVisibleInFog(pos) && (
@@ -525,6 +543,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           >
                             <span className="text-xs font-black">Т</span>
                           </div>
+                        ) : obstacle.kind === 'reality_debris' ? (
+                          <RealityDebrisIcon />
                         ) : (
                           <ObsidianBlockIcon />
                         )}
@@ -566,6 +586,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               {state.boss.id === 'eye_of_cthulhu' && state.boss.phase === 2 && (
                 <div className="absolute -top-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-white shadow-[0_0_12px_#ef4444]">
                   ФАЗА 2
+                </div>
+              )}
+              {state.boss.id === 'thanos' && state.boss.snapState === 'charging' && (
+                <div
+                  data-testid="board-thanos-snap-badge"
+                  className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950 shadow-[0_0_12px_#facc15] ring-1 ring-white/80"
+                >
+                  🫰 ЩЕЛЧОК {state.boss.snapDamageTaken ?? 0}/{state.boss.snapDamageRequired ?? 45} ({state.boss.snapTurnsLeft}х)
+                </div>
+              )}
+              {state.boss.stunnedTurns && state.boss.stunnedTurns > 0 && (
+                <div className="absolute -top-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950 shadow">
+                  💫 ОГЛУШЁН
                 </div>
               )}
             </div>
@@ -719,7 +752,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                             ? 'scale-105'
                             : ''
                     } ${
-                      isBossMode && piece.hasActedThisTurn && !piece.sandevistanActive
+                      isBossMode && !piece.isBossAlly && piece.hasActedThisTurn && !piece.sandevistanActive
                         ? 'opacity-65 saturate-50'
                         : ''
                     } ${piece.disguisedTurns && piece.disguisedTurns > 0 ? 'opacity-75 ring-2 ring-indigo-400' : ''}`}
@@ -729,7 +762,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       unitId={piece.unitId}
                       team={piece.team}
                       trickyPhase={piece.trickyPhase}
-                      showRaidCrown={isBossMode && piece.type === 'king'}
+                      showRaidCrown={isBossMode && isKingUnit(piece)}
                       className="h-full w-full drop-shadow-[0_3px_6px_rgba(0,0,0,0.6)]"
                     />
 
@@ -743,14 +776,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       winterMode && <PieceSnowCapOverlay />
                     )}
 
-                    {/* Golden Crown Marker on King in Boss Raid */}
-                    {isBossMode && piece.type === 'king' && (
+                    {/* Golden Crown Marker on Player King in Boss Raid (never on Boss Allies!) */}
+                    {isBossMode && isKingUnit(piece) && (
                       <div
                         className={`absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-amber-400 text-slate-950 shadow-[0_0_10px_#fbbf24] ${
                           isDense ? 'px-0.5 py-0' : 'px-1 py-0.5'
                         }`}
                       >
                         <Crown className={`${isDense ? 'h-2.5 w-2.5' : 'h-3 w-3'} fill-slate-950`} />
+                      </div>
+                    )}
+
+                    {/* Canonical Boss Ally marker in Boss Raid */}
+                    {isBossMode && piece.isBossAlly && (
+                      <div
+                        data-testid={`boss-ally-badge-${piece.id}`}
+                        className="absolute -top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-rose-700/95 px-1 py-0 text-[7px] font-black uppercase tracking-wider text-white ring-1 ring-rose-300/70"
+                      >
+                        БОСС
                       </div>
                     )}
 
@@ -765,8 +808,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </div>
                     )}
 
-                    {/* King Passive Shield (Myers Undying / Jebus Salvation) */}
-                    {piece.type === 'king' && !piece.passiveUsed && !isDense && (
+                    {/* King Passive Shield (Myers / Jebus / Yoda / Ebony Maw — never on Boss Allies!) */}
+                    {isKingUnit(piece) && !piece.passiveUsed && !isDense && (
                       <div className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-slate-950 shadow">
                         <ShieldAlert className="h-2.5 w-2.5" />
                       </div>
@@ -884,16 +927,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </div>
                     )}
 
-                    {/* HP Bar in Boss Raid */}
+                    {/* HP Bar in Boss Raid (crimson for Boss Allies, emerald->rose for Player Squad) */}
                     {isBossMode && (
                       <div className="absolute -bottom-0.5 left-0.5 right-0.5 h-1.5 overflow-hidden rounded-full bg-slate-950/95 ring-1 ring-white/25">
                         <div
                           className={`h-full transition-all duration-300 ${
-                            piece.hp / piece.maxHp > 0.5
-                              ? 'bg-emerald-400'
-                              : piece.hp / piece.maxHp > 0.25
-                                ? 'bg-amber-400'
-                                : 'bg-rose-500'
+                            piece.isBossAlly
+                              ? 'bg-gradient-to-r from-rose-600 to-fuchsia-500'
+                              : piece.hp / piece.maxHp > 0.5
+                                ? 'bg-emerald-400'
+                                : piece.hp / piece.maxHp > 0.25
+                                  ? 'bg-amber-400'
+                                  : 'bg-rose-500'
                           }`}
                           style={{ width: `${Math.max(0, (piece.hp / piece.maxHp) * 100)}%` }}
                         />

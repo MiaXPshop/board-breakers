@@ -166,7 +166,14 @@ function generateCandidateActions(state: GameState, team: Team): GameAction[] {
         for (const { t } of scored) {
           actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t });
         }
-      } else if (abDef.id === 'shadow_step' || abDef.id === 'fire_teleport') {
+      } else if (
+        abDef.id === 'shadow_step' ||
+        abDef.id === 'fire_teleport' ||
+        abDef.id === 'sw_ataru_leap' ||
+        abDef.id === 'sw_saber_spin' ||
+        abDef.id === 'sw_wookiee_roar' ||
+        abDef.id === 'bo_reckless_charge'
+      ) {
         const nearestEnemyDist = (pos: { row: number; col: number }) =>
           enemies.length === 0
             ? boardSize
@@ -174,17 +181,23 @@ function generateCandidateActions(state: GameState, team: Team): GameAction[] {
 
         const ownBackRow = team === 'black' ? 0 : boardSize - 1;
         const enemiesNear = enemies.some((e) => chebyshevDist(e.pos, piece.pos) <= 3);
+        const isKingEscape = abDef.id === 'shadow_step' || abDef.id === 'sw_ataru_leap';
 
-        if (abDef.id === 'shadow_step' && !kingInDanger && !enemiesNear && state.turnNumber < 5) {
+        if (isKingEscape && !kingInDanger && !enemiesNear && state.turnNumber < 5) {
           continue;
         }
 
         const scored = ab.targets
           .map((t) => {
-            let prio =
-              abDef.id === 'shadow_step' ? nearestEnemyDist(t) * 8 : (boardSize - nearestEnemyDist(t)) * 6;
-            if (abDef.id === 'shadow_step' && kingInDanger) {
+            let prio = isKingEscape
+              ? nearestEnemyDist(t) * 8
+              : (boardSize - nearestEnemyDist(t)) * 6;
+            if (isKingEscape && kingInDanger) {
               prio += Math.max(0, 4 - Math.abs(t.row - ownBackRow)) * 5;
+            }
+            if (abDef.id === 'sw_saber_spin' || abDef.id === 'sw_wookiee_roar') {
+              const adjEnemies = enemies.filter((e) => chebyshevDist(e.pos, t) === 1).length;
+              prio += adjEnemies * 35;
             }
             if (chebyshevDist(piece.pos, t) >= 2) prio += 6;
             return { t, prio };
@@ -267,7 +280,7 @@ function evaluateAbilityActionBonus(
   const piece = prevState.pieces.find((p) => p.id === action.pieceId);
   if (!piece) return 0;
 
-  if (action.abilityId === 'shadow_step') {
+  if (action.abilityId === 'shadow_step' || action.abilityId === 'sw_ataru_leap') {
     const wasThreatened = isKingThreatened(prevState, aiTeam);
     const stillThreatened = isKingThreatened(nextState, aiTeam);
     if (wasThreatened && !stillThreatened) return 135;
@@ -282,6 +295,38 @@ function evaluateAbilityActionBonus(
 
   if (action.abilityId === 'silent_slash') return 28;
   if (action.abilityId === 'ora_rush') return 38;
+  if (
+    action.abilityId === 'sw_bowcaster' ||
+    action.abilityId === 'sw_blaster_shot' ||
+    action.abilityId === 'sw_dark_rage' ||
+    action.abilityId === 'bo_energy_spear' ||
+    action.abilityId === 'bo_shadow_strike' ||
+    action.abilityId === 'bo_shard_barrage' ||
+    action.abilityId === 'bo_pounce_bite' ||
+    action.abilityId === 'bo_cleaving_dash'
+  ) {
+    return 36;
+  }
+  if (
+    action.abilityId === 'sw_saber_spin' ||
+    action.abilityId === 'sw_wookiee_roar' ||
+    action.abilityId === 'bo_hammer_slam'
+  ) {
+    return 34;
+  }
+  if (
+    action.abilityId === 'sw_force_push' ||
+    action.abilityId === 'bo_chain_pull' ||
+    action.abilityId === 'bo_tk_throw' ||
+    action.abilityId === 'sw_suppressing_fire' ||
+    action.abilityId === 'bo_telepathic_stun' ||
+    action.abilityId === 'bo_mind_siphon'
+  ) {
+    return 26;
+  }
+  if (action.abilityId === 'sw_jedi_guard' || action.abilityId === 'sw_force_meditation') {
+    return 22;
+  }
   if (action.abilityId === 'star_platinum_the_world' && action.target) {
     const victim = getPieceAt(prevState, action.target);
     return victim ? 30 + Math.min(80, getPieceDef(victim).aiValue * 0.1) : 18;

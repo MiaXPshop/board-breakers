@@ -6,6 +6,7 @@ import {
   getPieceDef,
 } from '../engine/characters';
 import { hasAnyLegalAction } from '../engine/gameReducer';
+import { isKingUnit } from '../engine/factions';
 import {
   MODIFIER_TOOLTIPS,
   formatActiveCooldownBadge,
@@ -50,7 +51,7 @@ import { HowToPlayGuide } from './HowToPlayGuide';
 import { InfoTooltip } from './InfoTooltip';
 import { PlayerAvatar } from './PlayerAvatar';
 import { OnlineHudInfo } from './Sidebar';
-import { BossSprite } from './svg/BossIcons';
+import { BossSprite, RealityDebrisIcon } from './svg/BossIcons';
 import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from './svg/CharacterIcons';
 
 const LOG_TONE_CLASSES: Record<GameState['log'][number]['tone'], string> = {
@@ -74,7 +75,7 @@ interface MobileBossStripProps {
 export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
   if (state.mode !== 'boss_raid' || !state.boss) return null;
   const boss = state.boss;
-  const king = state.pieces.find((p) => p.type === 'king');
+  const king = state.pieces.find((p) => isKingUnit(p));
 
   return (
     <div
@@ -146,12 +147,10 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
                   }`}
                   style={{ width: `${(boss.hp / boss.maxHp) * 100}%` }}
                 />
-                {(boss.id === 'eye_of_cthulhu' || boss.id === 'wall_of_flesh') && (
-                  <div
-                    className="absolute top-0 bottom-0 w-0.5 bg-amber-300/90"
-                    style={{ left: state.bossDifficulty === 'nightmare' ? '60%' : '50%' }}
-                  />
-                )}
+                <div
+                  className="absolute top-0 bottom-0 w-0.5 bg-amber-300/90"
+                  style={{ left: state.bossDifficulty === 'nightmare' ? '60%' : '50%' }}
+                />
               </div>
               <span className="shrink-0 font-mono text-[10px] font-bold text-rose-200">
                 {boss.hp}/{boss.maxHp}
@@ -177,7 +176,11 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
               ? 'Раскрутка активна (-25% урона)'
               : king.unitId === 'mc_jebus'
                 ? 'Спасение активно'
-                : 'Неубиваемый активен';
+                : king.unitId === 'sw_yoda'
+                  ? 'Мудрость Силы активна'
+                  : king.unitId === 'bo_ebony_maw'
+                    ? 'ТК-барьер активен'
+                    : 'Неубиваемый активен';
           return (
             <div
               data-testid="mobile-king-mini"
@@ -195,6 +198,26 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
           );
         })()}
       </div>
+
+      {boss.id === 'thanos' && boss.snapState === 'charging' && (
+        <div
+          data-testid="mobile-thanos-snap-bar"
+          className="mt-1.5 flex items-center gap-2 rounded-lg border border-amber-400/55 bg-amber-950/45 px-2 py-1 text-[10px] font-black text-amber-200"
+        >
+          <span>🫰 ЩЕЛЧОК ({boss.snapTurnsLeft}х):</span>
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-950">
+            <div
+              className="h-full bg-gradient-to-r from-amber-400 to-fuchsia-400"
+              style={{
+                width: `${Math.min(100, ((boss.snapDamageTaken ?? 0) / Math.max(1, boss.snapDamageRequired ?? 45)) * 100)}%`,
+              }}
+            />
+          </div>
+          <span className="font-mono text-white">
+            {boss.snapDamageTaken ?? 0}/{boss.snapDamageRequired ?? 45}
+          </span>
+        </div>
+      )}
     </div>
   );
 };
@@ -267,7 +290,7 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                         unitId={piece.unitId}
                         trickyPhase={piece.trickyPhase}
                         team={piece.team}
-                        showRaidCrown={isBossMode && piece.type === 'king'}
+                        showRaidCrown={isBossMode && isKingUnit(piece)}
                       />
                     </div>
                     <div className="min-w-0">
@@ -278,12 +301,18 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                         </span>
                         <span
                           className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
-                            piece.team === 'white'
-                              ? 'bg-cyan-500/20 text-cyan-200'
-                              : 'bg-rose-500/20 text-rose-200'
+                            piece.isBossAlly
+                              ? 'bg-red-700/80 text-white'
+                              : piece.team === 'white'
+                                ? 'bg-cyan-500/20 text-cyan-200'
+                                : 'bg-rose-500/20 text-rose-200'
                           }`}
                         >
-                          {piece.team === 'white' ? 'Белые' : 'Чёрные'}
+                          {piece.isBossAlly
+                            ? 'Союзник босса'
+                            : piece.team === 'white'
+                              ? 'Белые'
+                              : 'Чёрные'}
                         </span>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
@@ -437,27 +466,70 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
               </div>
             )}
 
-            {inspectedEntity.kind === 'obstacle' && (
+            {inspectedEntity.kind === 'electrified' && (
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <div className="h-9 w-9 shrink-0">
-                    <ObsidianBlockIcon />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-400/70 bg-sky-950/80 text-lg">
+                    ⚡
                   </div>
                   <div>
-                    <div className="text-sm font-black text-purple-300">
-                      Блок обсидиана (Стив)
+                    <div className="text-sm font-black text-sky-300">
+                      Электризованная клетка (Сидиус)
                     </div>
-                    <div className="text-[11px] font-semibold text-purple-200">
-                      Осталось ходов: {inspectedEntity.obstacle.turnsRemaining}
+                    <div className="text-[11px] font-semibold text-sky-200">
+                      Осталось ходов: {inspectedEntity.turnsRemaining}
                     </div>
                   </div>
                 </div>
                 <p className="text-[11px] text-slate-300">
-                  Непроходимая преграда: блокирует движение, лучи, миньонов и останавливает рывок
-                  Глаза Ктулху.
+                  Проходимая опасная клетка (Кошмар): герой, наступивший на неё, получает -10 HP, после чего заряд разряжается.
                 </p>
               </div>
             )}
+
+            {inspectedEntity.kind === 'obstacle' && (() => {
+              const obs = inspectedEntity.obstacle;
+              const isDebris = obs.kind === 'reality_debris';
+              const isTurret = obs.kind === 'turret';
+              return (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <div className="h-9 w-9 shrink-0">
+                      {isDebris ? <RealityDebrisIcon /> : <ObsidianBlockIcon />}
+                    </div>
+                    <div>
+                      <div
+                        className={`text-sm font-black ${
+                          isDebris
+                            ? 'text-rose-300'
+                            : isTurret
+                              ? 'text-amber-300'
+                              : 'text-purple-300'
+                        }`}
+                      >
+                        {isDebris
+                          ? 'Обломки Реальности (Танос)'
+                          : isTurret
+                            ? 'Турель Инженера'
+                            : 'Блок обсидиана (Стив)'}
+                      </div>
+                      <div className="text-[11px] font-semibold text-purple-200">
+                        {isTurret
+                          ? 'Авто-турель Инженера'
+                          : `Осталось ходов: ${obs.turnsRemaining}`}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-300">
+                    {isDebris
+                      ? 'Временный барьер Камня Реальности: блокирует проход и линии огня.'
+                      : isTurret
+                        ? 'Автоматически обстреливает ближайшего врага в конце хода.'
+                        : 'Непроходимая преграда: блокирует движение, лучи, миньонов и останавливает рывок Глаза Ктулху.'}
+                  </p>
+                </div>
+              );
+            })()}
           </div>
 
           <button

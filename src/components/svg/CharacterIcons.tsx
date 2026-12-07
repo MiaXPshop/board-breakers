@@ -1,6 +1,8 @@
 import React, { useId } from 'react';
 import { PieceType, Team, UnitId } from '../../engine/types';
+import { BlackOrderIcon } from './BlackOrderIcons';
 import { MadnessIcon } from './MadnessIcons';
+import { StarWarsIcon } from './StarWarsIcons';
 import { Tf2Icon } from './Tf2Icons';
 
 interface CharacterIconProps {
@@ -31,6 +33,12 @@ export const CharacterIcon: React.FC<CharacterIconProps> = ({
   }
   if (unitId && unitId.startsWith('mc_')) {
     return <MadnessIcon unitId={unitId} team={team} trickyPhase={trickyPhase} className={className} />;
+  }
+  if (unitId && unitId.startsWith('sw_')) {
+    return <StarWarsIcon unitId={unitId} team={team} className={className} />;
+  }
+  if (unitId && unitId.startsWith('bo_')) {
+    return <BlackOrderIcon unitId={unitId} team={team} className={className} />;
   }
 
   const ringPrimary = team === 'white' ? '#22d3ee' : '#f43f5e';

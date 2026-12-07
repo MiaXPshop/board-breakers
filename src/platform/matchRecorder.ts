@@ -1,7 +1,7 @@
 import { registerPlugin } from '@capacitor/core';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BossSprite } from '../components/svg/BossIcons';
+import { BossSprite, RealityDebrisIcon } from '../components/svg/BossIcons';
 import {
   BloodDropIcon,
   CharacterIcon,
@@ -10,7 +10,7 @@ import {
 } from '../components/svg/CharacterIcons';
 import { getBoardSize, getFileLabels, getRankLabels, samePos } from '../engine/board';
 import { getPieceDef } from '../engine/characters';
-import { resolvePieceUnitId } from '../engine/factions';
+import { isKingUnit, resolvePieceUnitId } from '../engine/factions';
 import { BossId, GameState, Piece, PieceType } from '../engine/types';
 import { APP_VERSION } from '../stats/playerStats';
 import { ThemeId, getActiveTheme } from '../theme/themeSettings';
@@ -170,7 +170,7 @@ function getOrLoadSvgSprite(
 
 function getPieceSprite(piece: Piece, isBossMode: boolean): HTMLImageElement | null {
   const unitId = resolvePieceUnitId(piece);
-  const showCrown = isBossMode && piece.type === 'king';
+  const showCrown = isBossMode && isKingUnit(piece);
   const key = `piece:${unitId}:${piece.type}:${piece.team}:${piece.trickyPhase ?? ''}:${showCrown ? 'k' : ''}`;
   return getOrLoadSvgSprite(
     key,
@@ -200,6 +200,10 @@ function getBossSpriteImg(bossId: BossId, phase: 1 | 2): HTMLImageElement | null
 
 function getObsidianSpriteImg(): HTMLImageElement | null {
   return getOrLoadSvgSprite('obsidian', () => React.createElement(ObsidianBlockIcon, {}), 96, 96);
+}
+
+function getRealityDebrisSpriteImg(): HTMLImageElement | null {
+  return getOrLoadSvgSprite('reality_debris', () => React.createElement(RealityDebrisIcon, {}), 96, 96);
 }
 
 function getServantSpriteImg(): HTMLImageElement | null {
@@ -852,6 +856,8 @@ export class MatchCanvasRecorder {
       black_hole: { bg: 'rgba(88, 28, 135, 0.55)', icon: '🕳' },
       turret_crate: { bg: 'rgba(217, 119, 6, 0.38)', icon: '📦' },
       sniper_sight: { bg: 'rgba(239, 68, 68, 0.30)', icon: '🎯' },
+      scorched_lava: { bg: 'rgba(234, 88, 12, 0.55)', icon: '🌋' },
+      electrified_tile: { bg: 'rgba(14, 165, 233, 0.42)', icon: '⚡' },
     };
     const bloodImg = getBloodDropSpriteImg();
     const isCellOccupied = (row: number, col: number): boolean =>
@@ -908,17 +914,25 @@ export class MatchCanvasRecorder {
       ctx.fillText(zv.icon, x + cell / 2, y + cell / 2);
     }
 
-    // 4. Obstacles (Real Obsidian SVG / Styled Turret)
+    // 4. Obstacles (Real Obsidian SVG / Reality Debris / Styled Turret)
     const obsidianImg = getObsidianSpriteImg();
+    const realityDebrisImg = getRealityDebrisSpriteImg();
     for (const obs of state.obstacles) {
       const { vRow, vCol } = toVisual(obs.pos.row, obs.pos.col);
       const x = boardPadLeft + vCol * cell + cell * 0.08;
       const y = boardTop + vRow * cell + cell * 0.08;
       const sz = cell * 0.84;
-      if (obs.kind !== 'turret' && obsidianImg) {
+      if (obs.kind === 'reality_debris' && realityDebrisImg) {
+        ctx.drawImage(realityDebrisImg, x, y, sz, sz);
+      } else if (obs.kind !== 'turret' && obs.kind !== 'reality_debris' && obsidianImg) {
         ctx.drawImage(obsidianImg, x, y, sz, sz);
       } else {
-        ctx.fillStyle = obs.kind === 'turret' ? '#1e293b' : '#3b0764';
+        ctx.fillStyle =
+          obs.kind === 'turret'
+            ? '#1e293b'
+            : obs.kind === 'reality_debris'
+              ? '#4c0519'
+              : '#3b0764';
         drawRoundedRect(ctx, x, y, sz, sz, 8);
         ctx.fill();
         ctx.strokeStyle =
@@ -926,14 +940,16 @@ export class MatchCanvasRecorder {
             ? obs.owner === 'white'
               ? '#60a5fa'
               : '#fb7185'
-            : '#a855f7';
+            : obs.kind === 'reality_debris'
+              ? '#f43f5e'
+              : '#a855f7';
         ctx.lineWidth = 2.5;
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.font = `bold ${Math.max(11, Math.round(cell * 0.32))}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(obs.kind === 'turret' ? 'Т' : '⬛', x + sz / 2, y + sz / 2);
+        ctx.fillText(obs.kind === 'turret' ? 'Т' : obs.kind === 'reality_debris' ? '◈' : '⬛', x + sz / 2, y + sz / 2);
       }
     }
 

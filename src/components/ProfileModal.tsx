@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BOSS_CATALOG } from '../engine/characters';
+import { BOSS_CATALOG, BOSS_ORDER } from '../engine/characters';
 import { FACTION_CATALOG, FACTION_ORDER, UNIT_CATALOG } from '../engine/factions';
-import { BossId, FactionId, UnitId } from '../engine/types';
+import { FactionId, UnitId } from '../engine/types';
 import { hapticFeedback, shareOrCopy, useBackHandler } from '../platform/device';
 import {
   AVATAR_FRAMES,
@@ -35,7 +35,7 @@ interface ProfileModalProps {
   onClose: () => void;
 }
 
-const BOSS_IDS: readonly BossId[] = ['eye_of_cthulhu', 'wall_of_flesh', 'sans'];
+const BOSS_IDS = BOSS_ORDER;
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => {
   const [profile, setProfile] = useState<PlayerProfile>(() => playerProfile.getProfile());
@@ -395,7 +395,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
                       : 'border border-bb-border bg-bb-inset text-bb-muted hover:text-bb-text'
                   }`}
                 >
-                  Боссы (3)
+                  Боссы ({BOSS_IDS.length})
                 </button>
               </div>
 

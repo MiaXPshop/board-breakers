@@ -119,7 +119,7 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
     setNeutrals((prev) => prev.filter((n) => n.pos.row < nextSize && n.pos.col < nextSize));
   };
 
-  const applyPreset = (key: 'classic' | 'tf2_vs_madness' | 'total_chaos') => {
+  const applyPreset = (key: 'classic' | 'tf2_vs_madness' | 'cosmic_clash' | 'total_chaos') => {
     soundEngine.play('uiClick');
     hapticFeedback('tap');
     const p = presets[key].setup;
@@ -251,7 +251,7 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
               testId="help-constructor-presets"
               title="Готовые пресеты"
               ariaLabel="Подробнее о пресетах"
-              content="«Классика» — 8×8 Кроссовер vs Кроссовер. «TF2 vs Madness» — 8×8 столкновение новых фракций. «Полный хаос» — 10×10 со всеми 9 спецбойцами Madness и Нейтральным Трупом в центре."
+              content="«Классика» — 8×8 Кроссовер vs Кроссовер. «TF2 vs Madness» — 8×8 столкновение наёмников и Невады. «Космос» — 8×8 Звёздные войны vs Чёрный Орден. «Полный хаос» — 10×10 со всеми спецбойцами и Нейтральным Трупом в центре."
             />
             <button
               type="button"
@@ -268,6 +268,14 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
               className="min-h-[34px] rounded-lg border border-bb-border bg-bb-inset px-2.5 py-1 text-[11px] font-bold text-bb-text transition hover:border-bb-accent cursor-pointer"
             >
               TF2 vs Madness
+            </button>
+            <button
+              type="button"
+              data-testid="preset-cosmic"
+              onClick={() => applyPreset('cosmic_clash')}
+              className="min-h-[34px] rounded-lg border border-bb-border bg-bb-inset px-2.5 py-1 text-[11px] font-bold text-bb-text transition hover:border-bb-accent cursor-pointer"
+            >
+              Космос
             </button>
             <button
               type="button"

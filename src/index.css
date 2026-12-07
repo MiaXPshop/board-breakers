@@ -622,6 +622,7 @@
   .bb-frame-prism-pulse,
   .bb-frame-menacing-pulse,
   .bb-frame-nightmare-pulse,
+  .bb-frame-infinity-glow,
   .bb-rain-drop {
     animation: none !important;
   }
@@ -670,6 +671,10 @@
 
 .bb-frame-nightmare-pulse {
   animation: bb-frame-glow-pulse 1.9s ease-in-out infinite;
+}
+
+.bb-frame-infinity-glow {
+  animation: bb-frame-glow-pulse 2.4s ease-in-out infinite;
 }
 
 /* Changelog atmospheric rain backdrop (pure GPU transform) */
