@@ -264,6 +264,16 @@ Sources:
 - corpseBite_3.mp3   — Grunt 01 (80 CC0 Creature SFX, CC0)           |  15.6 KB | 131.8 kbps | 44.1 kHz Stereo | 0.97s
 
 -----------------------------------------------------------------
+2C. v1.5.0 CHANGELOG EXCLUSIVE AUDIO & RAIN AMBIENT (2 files)
+-----------------------------------------------------------------
+- public/audio/ambient/changelog_rain.mp3 — "Rain (loopable) #1" by Ylmir
+  License: CC0 1.0 Public Domain
+  Specs: 634.3 KB | 192.0 kbps | 44.1 kHz Stereo | 27.0s (seamless loop)
+  Source: https://opengameart.org/content/rain-loopable (Rain MP3.zip -> 1.mp3)
+- public/audio/changelog_150.mp3 — Exclusive v1.5.0 Changelog Soundtrack (project asset)
+  Specs: 361.0 KB | Played once with 3.0s fade-in and 3.5s fade-out inside ChangelogModal only.
+
+-----------------------------------------------------------------
 3. WEB AUDIO MASTERING BUS & CLASSIC PROFILE
 -----------------------------------------------------------------
 - 'classic' profile: Original synthesized retro SFX preserved intact (+12 new v1.2.1–v1.2.5 synths) in src/audio/classicSynth.ts.

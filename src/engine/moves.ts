@@ -8,6 +8,7 @@ import {
   getMinionAt,
   getObstacleAt,
   getPieceAt,
+  hasZoneKindAt,
   inBounds,
   isBossAt,
   samePos,
@@ -51,17 +52,51 @@ export function getLegalMoves(state: GameState, piece: Piece): MoveOption[] {
  */
 export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
   const isBossMode = state.mode === 'boss_raid';
+  const boardSize = getBoardSize(state);
+
+  const appendCatMutationPounce = (baseMoves: MoveOption[]): MoveOption[] => {
+    if (isBossMode || (piece.catMutationTurns ?? 0) <= 0) return baseMoves;
+    const result = [...baseMoves];
+    for (const d of ALL_EIGHT_DIRS) {
+      const target = { row: piece.pos.row + d.row, col: piece.pos.col + d.col };
+      if (!inBounds(target, boardSize)) continue;
+      if (result.some((m) => samePos(m.to, target))) continue;
+      const enemyHellfire = (state.zones ?? []).some(
+        (z) => z.kind === 'hellfire' && z.owner !== piece.team && samePos(z.pos, target)
+      );
+      if (enemyHellfire) continue;
+      const obs = getObstacleAt(state, target);
+      if (obs) {
+        if (obs.kind === 'turret' && obs.owner !== piece.team) {
+          result.push({ to: target, isAttack: true, targetKind: 'obstacle' });
+        }
+        continue;
+      }
+      if ((state.neutrals ?? []).some((n) => samePos(n.pos, target))) {
+        result.push({ to: target, isAttack: true, targetKind: 'neutral' });
+        continue;
+      }
+      const occ = getPieceAt(state, target);
+      if (occ) {
+        if (occ.team !== piece.team) {
+          result.push({ to: target, isAttack: true, targetKind: 'piece' });
+        }
+        continue;
+      }
+      result.push({ to: target, isAttack: false });
+    }
+    return result;
+  };
 
   if (!isBossMode) {
     const tf2Moves = computeTf2RawMoves(state, piece);
-    if (tf2Moves !== null) return tf2Moves;
+    if (tf2Moves !== null) return appendCatMutationPounce(tf2Moves);
 
     const madnessMoves = computeMadnessRawMoves(state, piece);
-    if (madnessMoves !== null) return madnessMoves;
+    if (madnessMoves !== null) return appendCatMutationPounce(madnessMoves);
   }
 
   const moves: MoveOption[] = [];
-  const boardSize = getBoardSize(state);
 
   const tryAddTarget = (
     target: Pos,
@@ -70,7 +105,10 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
   ): 'continue' | 'stop' => {
     if (!inBounds(target, boardSize)) return 'stop';
 
-    // Obsidian / Turret blocks stop movement completely (enemy turrets are destructible!)
+    // Obsidian / Turret blocks & Wall of Flesh Scorched Lava stop movement completely
+    if (hasZoneKindAt(state, target, 'scorched_lava')) {
+      return 'stop';
+    }
     const obs = getObstacleAt(state, target);
     if (obs) {
       if (!isBossMode && allowAttack && obs.kind === 'turret' && obs.owner !== piece.team) {
@@ -410,7 +448,7 @@ export function computeRawMoves(state: GameState, piece: Piece): MoveOption[] {
     }
   }
 
-  return moves;
+  return appendCatMutationPounce(moves);
 }
 
 /**

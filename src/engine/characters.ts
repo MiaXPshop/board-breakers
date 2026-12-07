@@ -8,7 +8,7 @@ import {
   getUnitDef,
   getUnitPassiveAbilities,
 } from './factions';
-import { AbilityId, BossId, Piece, PieceType, UnitId } from './types';
+import { AbilityId, BossDifficulty, BossId, Piece, PieceType, UnitId } from './types';
 
 export { ALL_ABILITY_IDS };
 export type { AbilityDefinition };
@@ -80,6 +80,7 @@ export interface BossPreviewInfo {
   universe: string;
   sizeLabel: string;
   hpLabel: string;
+  phaseRuleBadge?: string;
   difficulty: string;
   accentHex: string;
   summary: string;
@@ -93,6 +94,7 @@ export const BOSS_CATALOG: Record<BossId, BossPreviewInfo> = {
     universe: 'Terraria',
     sizeLabel: '2×2 клетки',
     hpLabel: '160 HP',
+    phaseRuleBadge: 'Фаза 2 с ≤50% HP',
     difficulty: 'Средний',
     accentHex: '#ef4444',
     summary: 'Гигантское всевидящее око с двумя боевыми фазами и роем Слуг.',
@@ -108,6 +110,7 @@ export const BOSS_CATALOG: Record<BossId, BossPreviewInfo> = {
     universe: 'Terraria',
     sizeLabel: '8×1 (весь ряд)',
     hpLabel: '190 HP',
+    phaseRuleBadge: 'Сдвиг каждые 2 хода',
     difficulty: 'Сложный',
     accentHex: '#f97316',
     summary: 'Неумолимая стена во всю ширину поля, сдвигающаяся вниз каждые 2 хода.',
@@ -123,13 +126,77 @@ export const BOSS_CATALOG: Record<BossId, BossPreviewInfo> = {
     universe: 'Undertale',
     sizeLabel: '1×1 клетка',
     hpLabel: '1 HP • 5 Уворотов',
+    phaseRuleBadge: '3 луча с ≤2 уворотов',
     difficulty: 'Эксперт',
     accentHex: '#22d3ee',
     summary: 'Легчайший враг с 1 HP — но сначала нужно сбить все 5 зарядов Уворота.',
     mechanics: [
       'Первые 5 попаданий сбивают Увороты, 6-й удар приносит победу',
       'Телеграфирует перекрёстные лучи Гастер-бластеров по рядам и столбцам',
+      'При ≤2 уворотах включает усиленный залп из 3 Гастер-бластеров',
       'Сандевистан Дэвида позволяет сбить 2 уворота за один раунд!',
     ],
   },
 };
+
+/**
+ * Dynamically generates contradiction-free Boss briefing text, badges, and mechanics
+ * for the selected Boss Raid difficulty (`normal` or `nightmare`).
+ */
+export function getBossPreviewInfo(
+  bossId: BossId,
+  difficulty: BossDifficulty = 'normal'
+): BossPreviewInfo {
+  const base = BOSS_CATALOG[bossId];
+  if (difficulty !== 'nightmare') {
+    return base;
+  }
+
+  switch (bossId) {
+    case 'eye_of_cthulhu':
+      return {
+        ...base,
+        hpLabel: '185 HP',
+        phaseRuleBadge: 'Фаза 2 с ≤60% • +15% урон',
+        difficulty: 'Кошмар',
+        summary:
+          'Агрессивное око с 185 HP, бешеным роем, перекрёстными рывками и вампиризмом при простое отряда.',
+        mechanics: [
+          'Бешеный рой: призывает сразу 2 Слуги Ктулху с разных флангов (макс. 4 на поле)',
+          'Фаза 2 (≤60% HP): Перекрёстный рывок — линия рывка + смежная зона (+15% урон)',
+          'Вампиризм ярости: без урона по Глазу за раунд босс лечится на +12 HP',
+          'Обсидиан Стива и турель Инженера всё ещё останавливают рывок',
+        ],
+      };
+    case 'wall_of_flesh':
+      return {
+        ...base,
+        hpLabel: '210 HP',
+        phaseRuleBadge: 'Фаза 2 с ≤60% • +15% урон',
+        difficulty: 'Кошмар',
+        summary:
+          'Ускоренная стена с 210 HP, выжигающая поле непроходимой лавой и давящая каждый ход во 2-й фазе.',
+        mechanics: [
+          'Неумолимый пресс: с ≤60% HP (Фаза 2) сдвигается вниз КАЖДЫЙ раунд (1 ход)',
+          'Выжженная лава: пустые клетки после лазеров становятся непроходимой лавой на 1 ход',
+          'Усиленные лазеры и отталкивание (+15% урона; 8-й ряд = поражение)',
+          'Алмазная броня Стива поглощает урон от столкновения со Стеной',
+        ],
+      };
+    case 'sans':
+      return {
+        ...base,
+        hpLabel: '1 HP • 6 Уворотов',
+        phaseRuleBadge: '3 луча с ≤3 уворотов • +15% урон',
+        difficulty: 'Кошмар',
+        summary:
+          'Беспощадный хранитель с 1 HP и 6 уворотами: охотится на Короля и накладывает ядовитую Карму (KR).',
+        mechanics: [
+          'Первые 6 попаданий сбивают Увороты, 7-й удар приносит победу',
+          'Охота на Короля: минимум 1 Гастер-бластер каждый ход бьёт в ряд или колонку Короля',
+          'Карма (KR): попадание луча накладывает -6 HP урона в начале следующего хода отряда',
+          'Усиленный залп из 3 Гастер-бластеров включается уже с ≤3 уворотов (+15% урон)',
+        ],
+      };
+  }
+}

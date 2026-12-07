@@ -79,9 +79,9 @@ function createHarness(initialTimeMs = Date.UTC(2026, 5, 1, 12, 0, 0), storage?:
 }
 
 describe('playerStats (v1.2.5)', () => {
-  it('exposes APP_VERSION synced with package.json (1.2.5)', () => {
+  it('exposes APP_VERSION synced with package.json (1.5.0)', () => {
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe('1.2.5');
+    expect(APP_VERSION).toBe('1.5.0');
   });
 
   it('migrates and preserves v1.1.0 localStorage stats cleanly in v1.2.0', () => {
@@ -311,9 +311,33 @@ describe('playerStats (v1.2.5)', () => {
     expect(s.modes.onlineP2p).toEqual({ games: 2, wins: 1, losses: 1 });
     expect(s.modes.bossRaid).toEqual({ games: 4, wins: 3, losses: 1 });
 
-    expect(s.bosses.sans).toEqual({ wins: 3, losses: 0, attempts: 3, bestTurns: 6 });
-    expect(s.bosses.eye_of_cthulhu).toEqual({ wins: 0, losses: 1, attempts: 1, bestTurns: null });
-    expect(s.bosses.wall_of_flesh).toEqual({ wins: 0, losses: 0, attempts: 0, bestTurns: null });
+    expect(s.bosses.sans).toEqual({
+      wins: 3,
+      losses: 0,
+      attempts: 3,
+      bestTurns: 6,
+      nightmareWins: 0,
+      nightmareLosses: 0,
+      nightmareBestTurns: null,
+    });
+    expect(s.bosses.eye_of_cthulhu).toEqual({
+      wins: 0,
+      losses: 1,
+      attempts: 1,
+      bestTurns: null,
+      nightmareWins: 0,
+      nightmareLosses: 0,
+      nightmareBestTurns: null,
+    });
+    expect(s.bosses.wall_of_flesh).toEqual({
+      wins: 0,
+      losses: 0,
+      attempts: 0,
+      bestTurns: null,
+      nightmareWins: 0,
+      nightmareLosses: 0,
+      nightmareBestTurns: null,
+    });
 
     h.manager.dispose();
   });

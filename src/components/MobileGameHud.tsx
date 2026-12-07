@@ -90,6 +90,14 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
           <div className="flex items-center justify-between gap-1.5">
             <span className="truncate text-xs font-black text-white">{boss.name}</span>
             <div className="flex shrink-0 items-center gap-1">
+              {state.bossDifficulty === 'nightmare' && (
+                <span
+                  data-testid="mobile-nightmare-badge"
+                  className="rounded-full bg-red-700 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white shadow-[0_0_8px_rgba(220,38,38,0.6)] ring-1 ring-rose-300/60"
+                >
+                  КОШМАР
+                </span>
+              )}
               {boss.id === 'wall_of_flesh' && (
                 <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-[9.5px] font-black text-orange-300 ring-1 ring-orange-400/40">
                   Ряд {boss.pos.row + 1}/8 •{' '}
@@ -138,8 +146,11 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
                   }`}
                   style={{ width: `${(boss.hp / boss.maxHp) * 100}%` }}
                 />
-                {boss.id === 'eye_of_cthulhu' && (
-                  <div className="absolute top-0 bottom-0 left-1/2 w-0.5 bg-amber-300/90" />
+                {(boss.id === 'eye_of_cthulhu' || boss.id === 'wall_of_flesh') && (
+                  <div
+                    className="absolute top-0 bottom-0 w-0.5 bg-amber-300/90"
+                    style={{ left: state.bossDifficulty === 'nightmare' ? '60%' : '50%' }}
+                  />
                 )}
               </div>
               <span className="shrink-0 font-mono text-[10px] font-bold text-rose-200">
@@ -401,6 +412,27 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-300">
                   Двигается на 1 клетку к ближайшему герою и атакует вплотную.
+                </p>
+              </div>
+            )}
+
+            {inspectedEntity.kind === 'lava' && (
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-orange-400/70 bg-orange-950/80 text-lg">
+                    🌋
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-orange-300">
+                      Выжженная лава (Стена Плоти)
+                    </div>
+                    <div className="text-[11px] font-semibold text-orange-200">
+                      Осталось ходов: {inspectedEntity.turnsRemaining}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  Непроходимая клетка после лазерного залпа Стены Плоти в режиме «Кошмар».
                 </p>
               </div>
             )}
@@ -737,11 +769,13 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
               const readyGradient =
                 ab.id === 'sandevistan'
                   ? 'bg-gradient-to-r from-lime-400 via-cyan-400 to-amber-300 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)]'
-                  : ab.id === 'shadow_step'
-                    ? 'bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.35)]'
-                    : ab.id === 'silent_slash'
-                      ? 'bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-[0_0_16px_rgba(239,68,68,0.35)]'
-                      : 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white shadow-[0_0_16px_rgba(217,70,239,0.35)]';
+                  : ab.id === 'ora_rush' || ab.id === 'star_platinum_the_world'
+                    ? 'bg-gradient-to-r from-violet-600 via-fuchsia-600 to-amber-400 text-white shadow-[0_0_16px_rgba(168,85,247,0.45)]'
+                    : ab.id === 'shadow_step'
+                      ? 'bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.35)]'
+                      : ab.id === 'silent_slash'
+                        ? 'bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-[0_0_16px_rgba(239,68,68,0.35)]'
+                        : 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white shadow-[0_0_16px_rgba(217,70,239,0.35)]';
 
               return (
                 <button

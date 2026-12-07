@@ -246,24 +246,24 @@ describe('P2P Network Protocol — Serialization & Strict Validation', () => {
     expect(formatPeerErrorMessage('unknown-err', 'Custom fallback')).toBe('Custom fallback');
   });
 
-  it('enforces P2P Protocol v4 version compatibility handshake and deterministic seed generation', () => {
-    expect(PROTOCOL_VERSION).toBe(4);
+  it('enforces P2P Protocol v5 version compatibility handshake and deterministic seed generation', () => {
+    expect(PROTOCOL_VERSION).toBe(5);
 
-    // Matching v4 protocol -> compatible
-    expect(checkProtocolCompatibility(4, '1.2.5', 4, '1.2.5')).toEqual({ compatible: true });
+    // Matching v5 protocol -> compatible
+    expect(checkProtocolCompatibility(5, '1.5.0', 5, '1.5.0')).toEqual({ compatible: true });
 
-    // v3 peer -> rejected with BOTH versions clearly stated!
-    const oldPeer = checkProtocolCompatibility(4, '1.2.5', 3, '1.2.1');
+    // v4 peer -> rejected with BOTH versions clearly stated!
+    const oldPeer = checkProtocolCompatibility(5, '1.5.0', 4, '1.2.5');
     expect(oldPeer.compatible).toBe(false);
+    expect(oldPeer.reason).toContain('v1.5.0');
+    expect(oldPeer.reason).toContain('протокол v5');
     expect(oldPeer.reason).toContain('v1.2.5');
     expect(oldPeer.reason).toContain('протокол v4');
-    expect(oldPeer.reason).toContain('v1.2.1');
-    expect(oldPeer.reason).toContain('протокол v3');
 
     // Missing version field (legacy/malformed hello) -> parsed with version: null and rejected!
     const parsedLegacyHello = parseP2PMessage({ type: 'hello' });
     expect(parsedLegacyHello).toEqual({ type: 'hello', version: null, appVersion: undefined });
-    const missingVer = checkProtocolCompatibility(4, '1.2.5', null);
+    const missingVer = checkProtocolCompatibility(5, '1.5.0', null);
     expect(missingVer.compatible).toBe(false);
     expect(missingVer.reason).toContain('без версии протокола');
 

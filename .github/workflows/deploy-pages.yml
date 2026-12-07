@@ -63,6 +63,10 @@ jobs:
           VITE_TG_BOT_TOKEN: ${{ secrets.VITE_TG_BOT_TOKEN }}
           VITE_TG_CHAT_ID: ${{ secrets.VITE_TG_CHAT_ID }}
           VITE_WEB3FORMS_KEY: ${{ secrets.VITE_WEB3FORMS_KEY }}
+          VITE_TURN_API_URL: ${{ secrets.VITE_TURN_API_URL }}
+          VITE_TURN_URLS: ${{ secrets.VITE_TURN_URLS }}
+          VITE_TURN_USERNAME: ${{ secrets.VITE_TURN_USERNAME }}
+          VITE_TURN_CREDENTIAL: ${{ secrets.VITE_TURN_CREDENTIAL }}
         run: npm run build
 
       - name: Setup Pages

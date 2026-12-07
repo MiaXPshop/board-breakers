@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { hapticFeedback, shareOrCopy, useBackHandler } from '../platform/device';
 import { playerProfile } from '../profile/playerProfile';
+import { achievementsManager } from '../stats/achievements';
 import { formatStatDate } from '../stats/playerStats';
 import { FriendEntry, FriendsPersistedState, friendsManager } from '../network/friends';
 import { FriendPresenceManager, PresenceChannelState } from '../network/presence';
@@ -101,6 +102,9 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     hapticFeedback('tap');
     const res = friendsManager.addFriend(inputId, { selfProfileId: myProfile.profileId });
     if (!res.ok) {
+      if (res.selfAttempt) {
+        achievementsManager.unlock('self_friend');
+      }
       setAddError(res.error ?? 'Не удалось добавить друга.');
       return;
     }

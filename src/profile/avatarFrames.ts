@@ -7,7 +7,9 @@ export type AvatarFrameId =
   | 'blood_madness'
   | 'frost_crystal'
   | 'dj_vinyl'
-  | 'grand_tactician';
+  | 'grand_tactician'
+  | 'menacing_jojo'
+  | 'nightmare_aura';
 
 export type FrameUnlockAchievementId =
   | 'ability_master_50'
@@ -15,7 +17,9 @@ export type FrameUnlockAchievementId =
   | 'boss_madness'
   | 'winter_match'
   | 'custom_dj'
-  | 'constructor_12x12_win';
+  | 'constructor_12x12_win'
+  | 'yare_yare'
+  | 'nightmare_first';
 
 export interface AvatarFrameDef {
   id: AvatarFrameId;
@@ -105,6 +109,24 @@ export const AVATAR_FRAMES: readonly AvatarFrameDef[] = [
     rarity: 'legendary',
     unlockAchievementId: 'constructor_12x12_win',
     unlockHint: 'Достижение «Властелин 12×12» (победить на доске 12×12)',
+    animated: true,
+  },
+  {
+    id: 'menacing_jojo',
+    name: 'Угрожающе (ゴゴゴ)',
+    description: 'Фиолетово-золотая аура Star Platinum с парящими глифами ゴゴゴ.',
+    rarity: 'epic',
+    unlockAchievementId: 'yare_yare',
+    unlockHint: 'Достижение «Yare Yare Daze» (победить с Остановкой времени Джотаро)',
+    animated: true,
+  },
+  {
+    id: 'nightmare_aura',
+    name: 'Аура Кошмара',
+    description: 'Пылающий багрово-обсидиановый венец покорителя сложности «Кошмар».',
+    rarity: 'legendary',
+    unlockAchievementId: 'nightmare_first',
+    unlockHint: 'Достижение «Первый Кошмар» (победить любого босса на «Кошмаре»)',
     animated: true,
   },
 ];

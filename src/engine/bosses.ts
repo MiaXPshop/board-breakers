@@ -20,8 +20,75 @@ import {
 } from './board';
 import { CHARACTER_CATALOG } from './characters';
 import { damageHeroInRaid, findSansTeleportCell, isImmuneToKnockback } from './combat';
-import { FACTION_CATALOG, UNIT_CATALOG } from './factions';
-import { BossId, BossState, FactionId, GameEvent, GameState, Piece, PieceType, Pos, TelegraphZone } from './types';
+import { FACTION_CATALOG, UNIT_CATALOG, isKingUnit } from './factions';
+import { BossDifficulty, BossId, BossState, FactionId, GameEvent, GameState, Piece, PieceType, Pos, TelegraphZone } from './types';
+
+export interface BossDifficultyTuning {
+  difficulty: BossDifficulty;
+  eyeMaxHp: number;
+  wallMaxHp: number;
+  hpMultiplier: number;
+  phase2ThresholdRatio: number;
+  damageMultiplier: number;
+  sansDodges: number;
+  sansTripleBeamThreshold: number;
+  extraTelegraphCount: number;
+  eyeVampirismHeal: number;
+  eyeMaxMinions: number;
+  eyeServantsPerTurn: number;
+  sansKarmaDamage: number;
+}
+
+export function getBossDifficultyTuning(
+  difficulty: BossDifficulty = 'normal'
+): BossDifficultyTuning {
+  if (difficulty === 'nightmare') {
+    return {
+      difficulty: 'nightmare',
+      eyeMaxHp: 185,
+      wallMaxHp: 210,
+      hpMultiplier: 1.15,
+      phase2ThresholdRatio: 0.6,
+      damageMultiplier: 1.15,
+      sansDodges: 6,
+      sansTripleBeamThreshold: 3,
+      extraTelegraphCount: 1,
+      eyeVampirismHeal: 12,
+      eyeMaxMinions: 4,
+      eyeServantsPerTurn: 2,
+      sansKarmaDamage: 6,
+    };
+  }
+  return {
+    difficulty: 'normal',
+    eyeMaxHp: 160,
+    wallMaxHp: 190,
+    hpMultiplier: 1,
+    phase2ThresholdRatio: 0.5,
+    damageMultiplier: 1,
+    sansDodges: 5,
+    sansTripleBeamThreshold: 2,
+    extraTelegraphCount: 0,
+    eyeVampirismHeal: 0,
+    eyeMaxMinions: 2,
+    eyeServantsPerTurn: 1,
+    sansKarmaDamage: 0,
+  };
+}
+
+export const getBossDifficultyScaling = getBossDifficultyTuning;
+
+function isNightmareState(state: GameState): boolean {
+  return (state.bossDifficulty ?? state.boss?.difficulty ?? 'normal') === 'nightmare';
+}
+
+function scaleBossDamage(base: number, stateOrDiff: GameState | BossDifficulty): number {
+  const diff: BossDifficulty =
+    typeof stateOrDiff === 'string'
+      ? stateOrDiff
+      : (stateOrDiff.bossDifficulty ?? stateOrDiff.boss?.difficulty ?? 'normal');
+  return Math.round(base * getBossDifficultyTuning(diff).damageMultiplier);
+}
 
 /**
  * Creates the 7-hero player squad positioned on rows 6 and 7 for the chosen faction.
@@ -68,61 +135,84 @@ export function createBossRaidSquad(faction: FactionId = 'crossover'): Piece[] {
   });
 }
 
-export function createInitialBoss(bossId: BossId): BossState {
+export function createInitialBoss(
+  bossId: BossId,
+  difficulty: BossDifficulty = 'normal'
+): BossState {
+  const tuning = getBossDifficultyTuning(difficulty);
   switch (bossId) {
-    case 'eye_of_cthulhu':
+    case 'eye_of_cthulhu': {
+      const hp = tuning.eyeMaxHp;
       return {
         id: 'eye_of_cthulhu',
+        difficulty,
         name: 'Глаз Ктулху',
-        subtitle: 'Terraria • 2×2',
+        subtitle: difficulty === 'nightmare' ? 'Terraria • 2×2 • КОШМАР' : 'Terraria • 2×2',
         pos: { row: 1, col: 3 },
         width: 2,
         height: 2,
-        hp: 160,
-        maxHp: 160,
+        hp,
+        maxHp: hp,
         phase: 1,
         dodgeCharges: 0,
         maxDodgeCharges: 0,
         turnsUntilAdvance: 0,
-        nextIntentText: 'Призыв Слуги Ктулху и выпад по отмеченным клеткам',
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Бешеный рой (2 Слуги) и выпад по красным клеткам'
+            : 'Призыв Слуги Ктулху и выпад по отмеченным клеткам',
         telegraphs: [],
         turnCounter: 0,
+        bossDamagedThisRound: false,
       };
-    case 'wall_of_flesh':
+    }
+    case 'wall_of_flesh': {
+      const hp = tuning.wallMaxHp;
       return {
         id: 'wall_of_flesh',
+        difficulty,
         name: 'Стена Плоти',
-        subtitle: 'Terraria • 8×1',
+        subtitle: difficulty === 'nightmare' ? 'Terraria • 8×1 • КОШМАР' : 'Terraria • 8×1',
         pos: { row: 0, col: 0 },
         width: 8,
         height: 1,
-        hp: 190,
-        maxHp: 190,
+        hp,
+        maxHp: hp,
         phase: 1,
         dodgeCharges: 0,
         maxDodgeCharges: 0,
         turnsUntilAdvance: 2,
-        nextIntentText: 'Лазерный залп по красным клеткам (сдвиг через 2 хода)',
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Лазеры с выжженной лавой (сдвиг через 2 хода; Фаза 2 — каждый ход)'
+            : 'Лазерный залп по красным клеткам (сдвиг через 2 хода)',
         telegraphs: [],
         turnCounter: 0,
+        bossDamagedThisRound: false,
       };
+    }
     case 'sans':
       return {
         id: 'sans',
+        difficulty,
         name: 'Санс',
-        subtitle: 'Undertale • 1×1',
+        subtitle: difficulty === 'nightmare' ? 'Undertale • 1×1 • КОШМАР' : 'Undertale • 1×1',
         pos: { row: 1, col: 4 },
         width: 1,
         height: 1,
         hp: 1,
         maxHp: 1,
         phase: 1,
-        dodgeCharges: 5,
-        maxDodgeCharges: 5,
+        dodgeCharges: tuning.sansDodges,
+        maxDodgeCharges: tuning.sansDodges,
         turnsUntilAdvance: 0,
-        nextIntentText: 'Перекрёстный залп Гастер-бластеров по ряду и столбцу!',
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Охота на Короля: Гастер-бластеры с Кармой (KR)!'
+            : 'Перекрёстный залп Гастер-бластеров по ряду и столбцу!',
         telegraphs: [],
         turnCounter: 0,
+        bossDamagedThisRound: false,
       };
   }
 }
@@ -147,6 +237,38 @@ export function executeBossTurn(state: GameState, events: GameEvent[]): void {
   if (!boss || state.winner) return;
 
   boss.turnCounter += 1;
+
+  // Eye of Cthulhu Nightmare passive — Vampirism of Fury:
+  // If squad dealt ZERO damage to Eye during their round, Eye heals +12 HP!
+  const nightmare = isNightmareState(state);
+  const tuning = getBossDifficultyTuning(nightmare ? 'nightmare' : 'normal');
+  if (
+    boss.id === 'eye_of_cthulhu' &&
+    nightmare &&
+    !boss.bossDamagedThisRound &&
+    boss.hp > 0 &&
+    boss.hp < boss.maxHp
+  ) {
+    const healed = Math.min(tuning.eyeVampirismHeal, boss.maxHp - boss.hp);
+    if (healed > 0) {
+      boss.hp += healed;
+      events.push(
+        {
+          type: 'floating_text',
+          pos: { ...boss.pos },
+          text: `+${healed} HP ВАМПИРИЗМ!`,
+          color: 'red',
+        },
+        { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } }
+      );
+      addLog(
+        state,
+        `Вампиризм ярости: отряд не ранил Глаз Ктулху за раунд — босс восстановил +${healed} HP (${boss.hp}/${boss.maxHp})!`,
+        'boss'
+      );
+    }
+  }
+  boss.bossDamagedThisRound = false;
 
   // Step 1: Execute currently telegraphed boss attacks
   const currentTelegraphs = [...boss.telegraphs];
@@ -227,6 +349,9 @@ function resolveTelegraphZone(
 
     case 'wall_laser': {
       events.push({ type: 'sound', sfx: 'bossLaser' });
+      const nightmare = isNightmareState(state);
+      let lavaSpawnedCount = 0;
+
       for (const cell of zone.cells) {
         const beamOrigin: Pos = { row: boss.pos.row, col: cell.col };
         events.push({
@@ -248,6 +373,33 @@ function resolveTelegraphZone(
           damageHeroInRaid(state, hero, zone.damage, 'Лазер Стены Плоти', events);
           if (state.winner) return;
         }
+
+        // Nightmare Scorched Lava: empty laser cells become impassable lava for 1 full player turn!
+        if (
+          nightmare &&
+          !getPieceAt(state, cell) &&
+          !getObstacleAt(state, cell) &&
+          !getMinionAt(state, cell) &&
+          !isBossAt(boss, cell) &&
+          !(state.zones ?? []).some((z) => z.kind === 'scorched_lava' && samePos(z.pos, cell))
+        ) {
+          state.zones.push({
+            id: nextUid(state, 'lava'),
+            kind: 'scorched_lava',
+            pos: { ...cell },
+            owner: 'neutral',
+            turnsRemaining: 2, // ticks to 1 at end of finishBossRaidRound -> lasts full squad turn
+          });
+          lavaSpawnedCount += 1;
+        }
+      }
+
+      if (lavaSpawnedCount > 0) {
+        addLog(
+          state,
+          `Выжженная лава: ${lavaSpawnedCount} кл. после лазеров стали непроходимой лавой на 1 ход!`,
+          'warning'
+        );
       }
       break;
     }
@@ -288,8 +440,29 @@ function resolveTelegraphZone(
         }
         const hero = getPieceAt(state, cell);
         if (hero) {
+          const heroId = hero.id;
           damageHeroInRaid(state, hero, zone.damage, 'Гастер-бластер Санса', events);
           if (state.winner) return;
+
+          // Nightmare Sans Karma (KR): surviving hit target takes -6 HP at start of next squad turn!
+          if (isNightmareState(state)) {
+            const survivor = state.pieces.find((p) => p.id === heroId);
+            if (survivor && survivor.hp > 0) {
+              const krDmg = getBossDifficultyTuning('nightmare').sansKarmaDamage;
+              survivor.karmaDamage = Math.max(survivor.karmaDamage ?? 0, krDmg);
+              events.push({
+                type: 'floating_text',
+                pos: { ...survivor.pos },
+                text: 'КАРМА (KR)',
+                color: 'violet',
+              });
+              addLog(
+                state,
+                `Карма (KR): ${UNIT_CATALOG[survivor.unitId ?? 'david']?.name ?? CHARACTER_CATALOG[survivor.type].name} получит -${krDmg} HP в начале следующего хода!`,
+                'warning'
+              );
+            }
+          }
         }
       }
       break;
@@ -432,7 +605,7 @@ export function advanceWallOfFlesh(state: GameState, events: GameEvent[]): void 
 
   const newRow = boss.pos.row + 1;
   boss.pos = { row: newRow, col: 0 };
-  boss.turnsUntilAdvance = 2;
+  boss.turnsUntilAdvance = isNightmareState(state) && boss.phase === 2 ? 1 : 2;
 
   events.push({ type: 'sound', sfx: 'bossRoar' });
   addLog(state, `Стена Плоти надвинулась на ${8 - newRow}-ю линию (ряд ${newRow + 1})!`, 'warning');
@@ -459,7 +632,8 @@ export function advanceWallOfFlesh(state: GameState, events: GameEvent[]): void 
       });
       addLog(state, 'Алмазная броня Стива поглотила урон от надвижения Стены Плоти!', 'ability');
     } else {
-      const died = damageHeroInRaid(state, currentHero, 20, 'Надвижение Стены Плоти', events);
+      const crushDmg = scaleBossDamage(20, state);
+      const died = damageHeroInRaid(state, currentHero, crushDmg, 'Надвижение Стены Плоти', events);
       if (state.winner) return;
       if (died) continue;
     }
@@ -570,8 +744,11 @@ function moveEyePhase1(state: GameState, _events: GameEvent[]): void {
 function spawnServantOfCthulhu(state: GameState, events: GameEvent[]): void {
   const boss = state.boss;
   if (!boss || boss.id !== 'eye_of_cthulhu') return;
-  if (state.minions.length >= 2) return; // Cap active minions at 2 so board stays readable
+  const tuning = getBossDifficultyTuning(state.bossDifficulty ?? boss.difficulty ?? 'normal');
+  const slotsAvailable = tuning.eyeMaxMinions - state.minions.length;
+  if (slotsAvailable <= 0) return;
 
+  const spawnTargetCount = Math.min(tuning.eyeServantsPerTurn, slotsAvailable);
   const bossCells = getBossCells(boss);
   const spawnCandidates: Pos[] = [];
   const seen = new Set<string>();
@@ -589,24 +766,59 @@ function spawnServantOfCthulhu(state: GameState, events: GameEvent[]): void {
   }
 
   if (spawnCandidates.length === 0) return;
-  // Prefer cells closer to bottom (toward player)
-  spawnCandidates.sort((a, b) => b.row - a.row);
-  const topPool = spawnCandidates.slice(0, Math.min(3, spawnCandidates.length));
-  const pos = pickRandom(state, topPool);
 
-  state.minions.push({
-    id: nextUid(state, 'servant'),
-    name: 'Слуга Ктулху',
-    kind: 'servant_of_cthulhu',
-    pos,
-    hp: 15,
-    maxHp: 15,
-    attack: 12,
-    frozenTurns: 0,
-  });
+  const pickedPositions: Pos[] = [];
+  if (spawnTargetCount >= 2 && spawnCandidates.length >= 2) {
+    // Nightmare Furious Swarm: spawn 2 Servants from opposite flanks around the Eye!
+    const centerCol = boss.pos.col + 0.5;
+    const leftFlank = spawnCandidates
+      .filter((p) => p.col <= centerCol)
+      .sort((a, b) => b.row - a.row || a.col - b.col);
+    const rightFlank = spawnCandidates
+      .filter((p) => p.col > centerCol)
+      .sort((a, b) => b.row - a.row || b.col - a.col);
 
-  events.push({ type: 'floating_text', pos, text: 'ПРИЗЫВ!', color: 'red' });
-  addLog(state, `Глаз Ктулху призвал Слугу Ктулху на ${formatCoord(pos)} (15 HP)!`, 'boss');
+    if (leftFlank.length > 0 && rightFlank.length > 0) {
+      pickedPositions.push(leftFlank[0], rightFlank[0]);
+    } else {
+      const sorted = [...spawnCandidates].sort((a, b) => b.row - a.row);
+      pickedPositions.push(sorted[0], sorted[1]);
+    }
+  } else {
+    // Prefer cells closer to bottom (toward player)
+    spawnCandidates.sort((a, b) => b.row - a.row);
+    const topPool = spawnCandidates.slice(0, Math.min(3, spawnCandidates.length));
+    pickedPositions.push(pickRandom(state, topPool));
+  }
+
+  const servantAtk = scaleBossDamage(12, state);
+  for (const pos of pickedPositions) {
+    state.minions.push({
+      id: nextUid(state, 'servant'),
+      name: 'Слуга Ктулху',
+      kind: 'servant_of_cthulhu',
+      pos,
+      hp: 15,
+      maxHp: 15,
+      attack: servantAtk,
+      frozenTurns: 0,
+    });
+    events.push({ type: 'floating_text', pos, text: 'ПРИЗЫВ!', color: 'red' });
+  }
+
+  if (pickedPositions.length >= 2) {
+    addLog(
+      state,
+      `Бешеный рой! Глаз Ктулху призвал сразу 2 Слуг на ${pickedPositions.map((p) => formatCoord(p)).join(' и ')}!`,
+      'boss'
+    );
+  } else {
+    addLog(
+      state,
+      `Глаз Ктулху призвал Слугу Ктулху на ${formatCoord(pickedPositions[0])} (15 HP)!`,
+      'boss'
+    );
+  }
 }
 
 function resolveMinionsTurn(state: GameState, events: GameEvent[]): void {
@@ -664,10 +876,11 @@ export function planNextBossTelegraphs(state: GameState): void {
   if (!boss) return;
 
   boss.telegraphs = [];
+  const tuning = getBossDifficultyTuning(state.bossDifficulty ?? boss.difficulty ?? 'normal');
 
   if (boss.id === 'eye_of_cthulhu') {
     if (boss.phase === 1) {
-      // Phase 1: telegraph 3-4 cells below/around Eye (prioritizing heroes nearby)
+      // Phase 1: telegraph 4 cells (5 on Nightmare) below/around Eye (prioritizing heroes nearby)
       const bossCells = getBossCells(boss);
       const ring: Pos[] = [];
       const seen = new Set<string>();
@@ -687,16 +900,16 @@ export function planNextBossTelegraphs(state: GameState): void {
         if (aHero !== bHero) return bHero - aHero;
         return b.row - a.row;
       });
-      const chosen = ring.slice(0, Math.min(4, ring.length));
+      const lungeDmg = scaleBossDamage(20, state);
+      const chosen = ring.slice(0, Math.min(4 + tuning.extraTelegraphCount, ring.length));
       boss.telegraphs.push({
         id: nextUid(state, 'tele'),
         kind: 'eye_lunge',
         cells: chosen,
-        damage: 20,
-        label: 'Удар Ока (20 урона)',
+        damage: lungeDmg,
+        label: `Удар Ока (${lungeDmg} урона)`,
       });
-      boss.nextIntentText =
-        'Фаза 1: Удар по красным клеткам (20 ур.), смещение и призыв Слуги';
+      boss.nextIntentText = `Фаза 1: Удар по красным клеткам (${lungeDmg} ур.), смещение и призыв Слуги`;
     } else {
       // Phase 2: full-line or full-column 2-wide dash!
       const useHorizontal = boss.turnCounter % 2 === 0;
@@ -749,16 +962,59 @@ export function planNextBossTelegraphs(state: GameState): void {
               ? 'вниз'
               : 'вверх';
 
+      const dashDmg = scaleBossDamage(30, state);
       boss.telegraphs.push({
         id: nextUid(state, 'tele'),
         kind: 'eye_dash',
         cells,
-        damage: 30,
-        label: `Яростный рывок ${dirRu} (30 урона)`,
+        damage: dashDmg,
+        label: `Яростный рывок ${dirRu} (${dashDmg} урона)`,
         axis: direction === 'left' || direction === 'right' ? 'row' : 'col',
         direction,
       });
-      boss.nextIntentText = `ФАЗА 2: Рывок ${dirRu} через всю доску (30 урона)!`;
+
+      // Nightmare Phase 2 Cross-Dash: add a perpendicular/flanking danger band intersecting the dash!
+      if (tuning.difficulty === 'nightmare') {
+        const dashKeys = new Set(cells.map((c) => posKey(c)));
+        const crossCells: Pos[] = [];
+        const addCrossCell = (p: Pos) => {
+          const k = posKey(p);
+          if (inBounds(p) && !isBossAt(boss, p) && !dashKeys.has(k) && !crossCells.some((c) => samePos(c, p))) {
+            crossCells.push(p);
+          }
+        };
+
+        const isHorizDash = direction === 'left' || direction === 'right';
+        if (isHorizDash) {
+          // Pick a hero column near the dash or midpoint column for a perpendicular vertical slash
+          const heroInRange = state.pieces.find((p) => isKingUnit(p)) ?? state.pieces[0];
+          const pivotCol = heroInRange ? heroInRange.pos.col : Math.min(6, Math.max(1, boss.pos.col + 1));
+          for (let r = Math.max(0, boss.pos.row - 2); r <= Math.min(BOARD_SIZE - 1, boss.pos.row + 3); r++) {
+            addCrossCell({ row: r, col: pivotCol });
+          }
+        } else {
+          // Vertical dash -> perpendicular horizontal slash across hero row or mid-board
+          const kingOrHero = state.pieces.find((p) => isKingUnit(p)) ?? state.pieces[0];
+          const pivotRow = kingOrHero ? kingOrHero.pos.row : Math.min(6, Math.max(1, boss.pos.row + 2));
+          for (let c = Math.max(0, boss.pos.col - 2); c <= Math.min(BOARD_SIZE - 1, boss.pos.col + 3); c++) {
+            addCrossCell({ row: pivotRow, col: c });
+          }
+        }
+
+        if (crossCells.length > 0) {
+          const crossDmg = scaleBossDamage(22, state);
+          boss.telegraphs.push({
+            id: nextUid(state, 'tele'),
+            kind: 'eye_lunge',
+            cells: crossCells,
+            damage: crossDmg,
+            label: `Перекрёстный удар Ока (${crossDmg} урона)`,
+          });
+        }
+        boss.nextIntentText = `ФАЗА 2: Перекрёстный рывок ${dirRu} (${dashDmg} ур.) + удар по флангу!`;
+      } else {
+        boss.nextIntentText = `ФАЗА 2: Рывок ${dirRu} через всю доску (${dashDmg} урона)!`;
+      }
     }
     return;
   }
@@ -771,17 +1027,18 @@ export function planNextBossTelegraphs(state: GameState): void {
       for (let c = 0; c < BOARD_SIZE; c++) {
         rowCells.push({ row: advRow, col: c });
       }
+      const crushDmg = scaleBossDamage(20, state);
       boss.telegraphs.push({
         id: nextUid(state, 'tele'),
         kind: 'wall_advance',
         cells: rowCells,
-        damage: 20,
-        label: 'Надвижение Стены (20 ур. + отталкивание)',
+        damage: crushDmg,
+        label: `Надвижение Стены (${crushDmg} ур. + отталкивание)`,
       });
     }
 
-    // Telegraph 3–4 laser target tiles below the Wall
-    const laserCount = nextRandom(state) < 0.5 ? 3 : 4;
+    // Telegraph 3–4 laser target tiles below the Wall (4–5 on Nightmare)
+    const laserCount = (nextRandom(state) < 0.5 ? 3 : 4) + tuning.extraTelegraphCount;
     const minLaserRow = Math.min(BOARD_SIZE - 1, boss.pos.row + 1);
     const chosen: Pos[] = [];
     const used = new Set<string>();
@@ -811,28 +1068,50 @@ export function planNextBossTelegraphs(state: GameState): void {
       chosen.push(picked);
     }
 
+    const laserDmg = scaleBossDamage(22, state);
     boss.telegraphs.push({
       id: nextUid(state, 'tele'),
       kind: 'wall_laser',
       cells: chosen,
-      damage: 22,
-      label: `Лазеры из глаз (${chosen.length} клетки, 22 ур.)`,
+      damage: laserDmg,
+      label: `Лазеры из глаз (${chosen.length} клетки, ${laserDmg} ур.)`,
     });
 
     boss.nextIntentText =
       boss.turnsUntilAdvance <= 1
         ? `СДВИГ ВНИЗ НА СЛЕДУЮЩЕМ ХОДУ + ${chosen.length} лазера!`
-        : `Залп ${chosen.length} лазеров (22 ур.) • Сдвиг через ${boss.turnsUntilAdvance} хода`;
+        : `Залп ${chosen.length} лазеров (${laserDmg} ур.) • Сдвиг через ${boss.turnsUntilAdvance} хода`;
     return;
   }
 
   if (boss.id === 'sans') {
-    // Cross Gaster Blasters: 1 row + 1 col (targeting near a hero so player must weave!)
-    const targetHero =
-      state.pieces.length > 0 ? pickRandom(state, state.pieces) : { pos: { row: 6, col: 4 } };
+    const king = state.pieces.find((p) => isKingUnit(p));
+    const otherHeroes = state.pieces.filter((p) => !isKingUnit(p));
+    const secondaryHero =
+      otherHeroes.length > 0
+        ? pickRandom(state, otherHeroes)
+        : king ?? { pos: { row: 6, col: 4 } };
 
-    const rowIdx = targetHero.pos.row;
-    const colIdx = targetHero.pos.col;
+    let rowIdx: number;
+    let colIdx: number;
+
+    if (tuning.difficulty === 'nightmare' && king) {
+      // Nightmare Hunter of the King: at least 1 Gaster Blaster ALWAYS targets the King's current row or column!
+      const lockKingRow = boss.turnCounter % 2 === 0;
+      if (lockKingRow) {
+        rowIdx = king.pos.row;
+        colIdx = secondaryHero.pos.col;
+      } else {
+        rowIdx = secondaryHero.pos.row;
+        colIdx = king.pos.col;
+      }
+    } else {
+      // Normal: Cross Gaster Blasters targeting near a random hero
+      const targetHero =
+        state.pieces.length > 0 ? pickRandom(state, state.pieces) : { pos: { row: 6, col: 4 } };
+      rowIdx = targetHero.pos.row;
+      colIdx = targetHero.pos.col;
+    }
 
     const rowCells: Pos[] = [];
     for (let c = 0; c < BOARD_SIZE; c++) {
@@ -848,13 +1127,14 @@ export function planNextBossTelegraphs(state: GameState): void {
       }
     }
 
+    const gasterDmg = scaleBossDamage(25, state);
     boss.telegraphs.push(
       {
         id: nextUid(state, 'tele'),
         kind: 'gaster_beam',
         cells: rowCells,
-        damage: 25,
-        label: `Гастер-бластер: линия ${8 - rowIdx} (25 ур.)`,
+        damage: gasterDmg,
+        label: `Гастер-бластер: линия ${8 - rowIdx} (${gasterDmg} ур.)`,
         axis: 'row',
         lineIndex: rowIdx,
       },
@@ -862,15 +1142,15 @@ export function planNextBossTelegraphs(state: GameState): void {
         id: nextUid(state, 'tele'),
         kind: 'gaster_beam',
         cells: colCells,
-        damage: 25,
-        label: `Гастер-бластер: колонка ${String.fromCharCode(97 + colIdx)} (25 ур.)`,
+        damage: gasterDmg,
+        label: `Гастер-бластер: колонка ${String.fromCharCode(97 + colIdx)} (${gasterDmg} ур.)`,
         axis: 'col',
         lineIndex: colIdx,
       }
     );
 
-    // If <= 2 dodges left, Sans gets serious and adds a 3rd beam!
-    if (boss.dodgeCharges <= 2) {
+    // If <= threshold dodges left (2 on Normal, 3 on Nightmare), Sans gets serious and adds a 3rd beam!
+    if (boss.dodgeCharges <= tuning.sansTripleBeamThreshold) {
       const altCol = (colIdx + 3) % BOARD_SIZE;
       const extraCells: Pos[] = [];
       for (let r = 0; r < BOARD_SIZE; r++) {
@@ -882,14 +1162,20 @@ export function planNextBossTelegraphs(state: GameState): void {
         id: nextUid(state, 'tele'),
         kind: 'gaster_beam',
         cells: extraCells,
-        damage: 25,
+        damage: gasterDmg,
         label: `Усиленный Гастер-бластер: колонка ${String.fromCharCode(97 + altCol)}`,
         axis: 'col',
         lineIndex: altCol,
       });
-      boss.nextIntentText = 'Усиленный перекрёстный залп 3 Гастер-бластеров (25 ур.)!';
+      boss.nextIntentText =
+        tuning.difficulty === 'nightmare'
+          ? `Охота на Короля: 3 Гастер-бластера (${gasterDmg} ур.) + Карма KR!`
+          : `Усиленный перекрёстный залп 3 Гастер-бластеров (${gasterDmg} ур.)!`;
     } else {
-      boss.nextIntentText = 'Перекрёстный залп Гастер-бластеров по ряду и столбцу (25 ур.)';
+      boss.nextIntentText =
+        tuning.difficulty === 'nightmare'
+          ? `Охота на Короля: Гастер-бластеры (${gasterDmg} ур.) + Карма KR!`
+          : `Перекрёстный залп Гастер-бластеров по ряду и столбцу (${gasterDmg} ур.)`;
     }
   }
 }

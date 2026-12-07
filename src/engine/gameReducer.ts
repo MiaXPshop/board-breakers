@@ -23,6 +23,7 @@ import {
 import { getActiveAbilities, getPieceDef } from './characters';
 import {
   damageBoss,
+  damageHeroInRaid,
   damageMinion,
   eliminateChessPiece,
   isImmuneToSlowAndTraps,
@@ -42,6 +43,7 @@ import { getLegalMoves, isKingThreatened } from './moves';
 import {
   ActionResult,
   BoardSize,
+  BossDifficulty,
   BossId,
   ChessMatchOptions,
   DEFAULT_MATCH_MODIFIERS,
@@ -253,15 +255,17 @@ export function createChessGame(
 export function createBossGame(
   bossId: BossId,
   seed = Date.now() >>> 0,
-  faction: FactionId = 'crossover'
+  faction: FactionId = 'crossover',
+  difficulty: BossDifficulty = 'normal'
 ): GameState {
-  const boss = createInitialBoss(bossId);
+  const boss = createInitialBoss(bossId, difficulty);
   const safeSeed = seed >>> 0 || 4242;
   const squad = createBossRaidSquad(faction);
   const kingPiece = squad.find((p) => p.type === 'king');
   const kingName = kingPiece ? getPieceDef(kingPiece).name : 'Майкла Майерса';
   const state: GameState = {
     mode: 'boss_raid',
+    bossDifficulty: difficulty,
     boardSize: 8,
     factions: { white: faction, black: faction },
     modifiers: { ...DEFAULT_MATCH_MODIFIERS },
@@ -444,6 +448,8 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         events.push({ type: 'vfx_beam', kind: 'fire_trail', from, to: { ...action.to } });
       } else if (unitId === 'mc_hank' && piece.adrenalineActive) {
         events.push({ type: 'vfx_beam', kind: 'speed_dash', from, to: { ...action.to } });
+      } else if (unitId === 'jotaro') {
+        events.push({ type: 'vfx_burst', kind: 'menacing', pos: { ...piece.pos } });
       }
       if (!isRangedBossHit) {
         events.push({
@@ -1036,6 +1042,9 @@ function tickPieceCooldowns(piece: Piece): void {
   if (piece.sithArmorCd && piece.sithArmorCd > 0) {
     piece.sithArmorCd -= 1;
   }
+  if (piece.menacingShieldCd && piece.menacingShieldCd > 0) {
+    piece.menacingShieldCd -= 1;
+  }
 }
 
 function finishChessTurn(state: GameState, events: GameEvent[]): void {
@@ -1072,6 +1081,12 @@ function finishChessTurn(state: GameState, events: GameEvent[]): void {
       if (p.noAttackTurns && p.noAttackTurns > 0) p.noAttackTurns -= 1;
       if (p.bloodTrappedTurns && p.bloodTrappedTurns > 0) p.bloodTrappedTurns -= 1;
       if (p.invulnerableTurns && p.invulnerableTurns > 0) p.invulnerableTurns -= 1;
+      if (p.catMutationTurns && p.catMutationTurns > 0) {
+        p.catMutationTurns -= 1;
+        if (p.catMutationTurns === 0) {
+          p.catShieldActive = false;
+        }
+      }
       p.trickyToggledThisTurn = false;
       if (!usedDoubleTurn) {
         p.furyActive = false;
@@ -1126,6 +1141,15 @@ function finishChessTurn(state: GameState, events: GameEvent[]): void {
 }
 
 function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
+  // Capture pre-existing Sans Nightmare Karma (KR) so newly applied KR stays visible for 1 full squad turn
+  const pendingKarma = state.pieces
+    .filter((p) => (p.karmaDamage ?? 0) > 0)
+    .map((p) => {
+      const dmg = p.karmaDamage!;
+      p.karmaDamage = 0;
+      return { id: p.id, dmg };
+    });
+
   // Player TF2 Engineer Turrets auto-fire at Boss/Minions at end of squad round!
   tickTurretsForTeam(state, 'white', events);
   if (state.winner) return;
@@ -1156,6 +1180,20 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
   state.zones = (state.zones ?? [])
     .map((z) => ({ ...z, turnsRemaining: z.turnsRemaining - 1 }))
     .filter((z) => z.turnsRemaining > 0);
+
+  // Sans Nightmare Karma (KR): deal delayed -6 HP at the start of the squad's next turn!
+  for (const item of pendingKarma) {
+    if (state.winner) break;
+    const hero = state.pieces.find((p) => p.id === item.id);
+    if (!hero) continue;
+    events.push({
+      type: 'floating_text',
+      pos: { ...hero.pos },
+      text: `KR -${item.dmg}`,
+      color: 'violet',
+    });
+    damageHeroInRaid(state, hero, item.dmg, 'Карма Санса (KR)', events);
+  }
 }
 
 function updateCheckStatus(state: GameState): void {

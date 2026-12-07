@@ -216,7 +216,7 @@ describe('v1.2.0 Polish — extraActionSource isolation (no false Sandevistan)',
 describe('v1.2.0 Polish — Ability Ordering (Passive First) & Complete Descriptions', () => {
   it('places every passive ability strictly BEFORE any active ability across all 29 units', () => {
     const allUnits = Object.values(UNIT_CATALOG);
-    expect(allUnits.length).toBe(29);
+    expect(allUnits.length).toBe(30);
 
     for (const unit of allUnits) {
       expect(unit.abilities.length).toBeGreaterThan(0);

@@ -113,6 +113,7 @@ export const MAX_ACTIVE_CORPSES = 2;
 export interface EliminateOptions {
   isExplosion?: boolean;
   isIndirect?: boolean;
+  pierceArmor?: boolean;
   attackerOrigin?: Pos;
   allowTwoLivesBounce?: boolean;
   attackerOccupiesDeathPos?: boolean;
@@ -181,10 +182,11 @@ export function eliminateChessPiece(
     return false;
   }
 
-  // 4. GOL3M armor immunity: vulnerable ONLY to Tank (mc_tank), Hank (mc_hank), or explosions
+  // 4. GOL3M armor immunity: vulnerable ONLY to Tank (mc_tank), Hank (mc_hank), explosions, or armor-piercing Ora-Ora
   if (
     victimUnit === 'mc_gol3m' &&
     !options.isExplosion &&
+    !options.pierceArmor &&
     attackerUnit !== 'mc_tank' &&
     attackerUnit !== 'mc_hank'
   ) {
@@ -230,9 +232,21 @@ export function eliminateChessPiece(
     return false;
   }
 
-  // 6. "2 Lives" Modifier: first hit strips 1 life (Darth Vader Sith Armor can absorb this non-lethal hit!)
+  // 5.5. Mewgenics Cat Mutation survival shield (blocks 1 lethal hit while mutated!)
+  if (victim.catShieldActive && (victim.catMutationTurns ?? 0) > 0 && !options.pierceArmor) {
+    victim.catShieldActive = false;
+    events.push(
+      { type: 'vfx_burst', kind: 'cat_mutation', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'КОШАЧИЙ ЩИТ!', color: 'lime' },
+      { type: 'sound', sfx: 'obsidian' }
+    );
+    addLog(state, `Кошачья мутация спасла ${vDef.name} от удара!`, 'ability');
+    return false;
+  }
+
+  // 6. "2 Lives" Modifier: first hit strips 1 life (Darth Vader Sith Armor / Jotaro Menacing Aura can absorb!)
   if (victim.lives && victim.lives > 1) {
-    if (victimUnit === 'vader' && (victim.sithArmorCd ?? 0) === 0) {
+    if (victimUnit === 'vader' && (victim.sithArmorCd ?? 0) === 0 && !options.pierceArmor) {
       victim.sithArmorCd =
         state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
       events.push(
@@ -241,6 +255,17 @@ export function eliminateChessPiece(
         { type: 'sound', sfx: 'obsidian' }
       );
       addLog(state, 'Броня ситха Дарта Вейдера поглотила первый удар (КД: 3 хода)!', 'ability');
+      return false;
+    }
+    if (victimUnit === 'jotaro' && (victim.menacingShieldCd ?? 0) === 0 && !options.pierceArmor) {
+      victim.menacingShieldCd =
+        state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'menacing', pos: { ...victim.pos } },
+        { type: 'floating_text', pos: { ...victim.pos }, text: 'ゴゴゴ ЩИТ!', color: 'violet' },
+        { type: 'sound', sfx: 'obsidian' }
+      );
+      addLog(state, 'Star Platinum (Угрожающе ゴゴゴ) отразил первый удар по Джотаро (КД: 3 хода)!', 'ability');
       return false;
     }
 
@@ -261,7 +286,7 @@ export function eliminateChessPiece(
     return false;
   }
 
-  // 7. Darth Vader Sith Armor blocks indirect non-lethal hits (e.g. splash/zones)
+  // 7. Darth Vader Sith Armor / Jotaro Menacing Aura blocks indirect non-lethal hits (e.g. splash/zones)
   if (options.isIndirect && victimUnit === 'vader' && (victim.sithArmorCd ?? 0) === 0) {
     victim.sithArmorCd = 3;
     events.push(
@@ -270,6 +295,16 @@ export function eliminateChessPiece(
       { type: 'sound', sfx: 'obsidian' }
     );
     addLog(state, 'Броня ситха поглотила непрямой удар (КД: 3 хода)!', 'ability');
+    return false;
+  }
+  if (options.isIndirect && victimUnit === 'jotaro' && (victim.menacingShieldCd ?? 0) === 0) {
+    victim.menacingShieldCd = 3;
+    events.push(
+      { type: 'vfx_burst', kind: 'menacing', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'ゴゴゴ!', color: 'violet' },
+      { type: 'sound', sfx: 'obsidian' }
+    );
+    addLog(state, 'Star Platinum отразил непрямой удар по Джотаро (КД: 3 хода)!', 'ability');
     return false;
   }
 
@@ -321,6 +356,26 @@ export function eliminateChessPiece(
     addLog(state, `${aDef.name} захватил фигуру: ${vDef.name}!`, 'damage');
   } else {
     addLog(state, `${sourceLabel ?? 'Эффект доски'} уничтожил: ${vDef.name}!`, 'damage');
+  }
+
+  // Jotaro Menacing (ゴゴゴ) passive: capturing an enemy reduces his active cooldowns by 1 & spawns ゴゴゴ VFX!
+  if (attacker && attackerUnit === 'jotaro' && attacker.team !== victim.team) {
+    let reduced = false;
+    for (const key of Object.keys(attacker.cooldowns) as Array<keyof Piece['cooldowns']>) {
+      const val = attacker.cooldowns[key];
+      if (typeof val === 'number' && val > 0) {
+        if (val <= 1) {
+          delete attacker.cooldowns[key];
+        } else {
+          attacker.cooldowns[key] = val - 1;
+        }
+        reduced = true;
+      }
+    }
+    events.push(
+      { type: 'vfx_burst', kind: 'menacing', pos: { ...attacker.pos } },
+      { type: 'floating_text', pos: { ...attacker.pos }, text: reduced ? 'ゴゴゴ (-1 КД)' : 'ゴゴゴ', color: 'violet' }
+    );
   }
 
   // Scorpion Hellfire Trail passive: tile Scorpion attacked FROM burns for 1 turn
@@ -619,6 +674,24 @@ export function damageHeroInRaid(
         `Броня ситха снизила урон по Дарту Вейдеру (${amount} → ${effectiveAmount})!`,
         'ability'
       );
+    } else if (heroUnit === 'jotaro' && (hero.menacingShieldCd ?? 0) === 0) {
+      // Jotaro Menacing (ゴゴゴ) passive: Star Platinum reduces Boss/Minion hit by 45% once per 3 turns
+      effectiveAmount = Math.max(1, Math.round(amount * 0.55));
+      hero.menacingShieldCd = 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'menacing', pos: { ...hero.pos } },
+        {
+          type: 'floating_text',
+          pos: { ...hero.pos },
+          text: 'ゴゴゴ -45%',
+          color: 'violet',
+        }
+      );
+      addLog(
+        state,
+        `Star Platinum (Угрожающе ゴゴゴ) снизил урон по Джотаро (${amount} → ${effectiveAmount})!`,
+        'ability'
+      );
     } else if (heroUnit === 'tf2_heavy' && hero.heavySpunUp) {
       // TF2 Heavy Spun-Up armor: reduces incoming boss damage by 25%
       effectiveAmount = Math.max(1, Math.round(amount * 0.75));
@@ -770,7 +843,7 @@ export function damageBoss(
     if (state.matchStats && state.matchStats.endedAt === null) {
       state.matchStats.endedAt = Date.now();
     }
-    state.winReason = 'Решающий 6-й удар пробил защиту Санса! Победа!';
+    state.winReason = `Решающий ${boss.maxDodgeCharges + 1}-й удар пробил защиту Санса! Победа!`;
 
     events.push(
       { type: 'damage', pos: hitPos, amount: 1, targetKind: 'boss', label: '9999999' },
@@ -784,6 +857,9 @@ export function damageBoss(
   }
 
   boss.hp = Math.max(0, boss.hp - amount);
+  if (amount > 0) {
+    boss.bossDamagedThisRound = true;
+  }
   state.stats.damageDealt += amount;
 
   events.push(
@@ -799,14 +875,18 @@ export function damageBoss(
     'damage'
   );
 
+  const isNightmare = (state.bossDifficulty ?? boss.difficulty) === 'nightmare';
+  const phase2Ratio = isNightmare ? 0.6 : 0.5;
   if (
     boss.id === 'eye_of_cthulhu' &&
     boss.phase === 1 &&
     boss.hp > 0 &&
-    boss.hp <= Math.floor(boss.maxHp / 2)
+    boss.hp <= Math.floor(boss.maxHp * phase2Ratio)
   ) {
     boss.phase = 2;
-    boss.nextIntentText = 'ФАЗА 2: Готовит смертельный рывок через всю доску!';
+    boss.nextIntentText = isNightmare
+      ? 'ФАЗА 2: Готовит перекрёстный рывок через всю доску!'
+      : 'ФАЗА 2: Готовит смертельный рывок через всю доску!';
     const centerPos = { row: boss.pos.row, col: boss.pos.col };
     events.push(
       { type: 'boss_phase', bossId: boss.id, phase: 2, pos: centerPos },
@@ -816,7 +896,34 @@ export function damageBoss(
     );
     addLog(
       state,
-      'Глаз Ктулху впадает в ярость! ФАЗА 2: облик изменён, активированы рывки через всю линию!',
+      isNightmare
+        ? 'Глаз Ктулху впадает в ярость! ФАЗА 2 (Кошмар): перекрёстные рывки по полю!'
+        : 'Глаз Ктулху впадает в ярость! ФАЗА 2: облик изменён, активированы рывки через всю линию!',
+      'warning'
+    );
+  } else if (
+    boss.id === 'wall_of_flesh' &&
+    boss.phase === 1 &&
+    boss.hp > 0 &&
+    boss.hp <= Math.floor(boss.maxHp * phase2Ratio)
+  ) {
+    boss.phase = 2;
+    if (isNightmare) {
+      boss.turnsUntilAdvance = 1;
+      boss.nextIntentText = 'ФАЗА 2: Неумолимый пресс — сдвиг вниз КАЖДЫЙ раунд + лава!';
+    }
+    const centerPos = { row: boss.pos.row, col: 3 };
+    events.push(
+      { type: 'boss_phase', bossId: boss.id, phase: 2, pos: centerPos },
+      { type: 'vfx_burst', kind: 'phase2', pos: centerPos },
+      { type: 'floating_text', pos: centerPos, text: 'ФАЗА 2!', color: 'red' },
+      { type: 'sound', sfx: 'bossRoar' }
+    );
+    addLog(
+      state,
+      isNightmare
+        ? 'Стена Плоти входит в ФАЗУ 2! Неумолимый пресс: сдвиг вниз каждый раунд!'
+        : 'Стена Плоти впадает в ярость (ФАЗА 2)!',
       'warning'
     );
   }

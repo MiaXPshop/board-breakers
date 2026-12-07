@@ -2,6 +2,12 @@ import Peer, { DataConnection } from 'peerjs';
 import { PeerProfileSummary } from '../profile/playerProfile';
 import { APP_VERSION } from '../stats/playerStats';
 import {
+  FALLBACK_STUN_SERVERS,
+  ResolvedIceConfig,
+  getCachedRtcConfiguration,
+  resolveRtcConfiguration,
+} from './iceConfig';
+import {
   P2PMessage,
   PeerRole,
   PROTOCOL_VERSION,
@@ -13,10 +19,7 @@ import {
   toPeerId,
 } from './protocol';
 
-export const PUBLIC_ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-];
+export const PUBLIC_ICE_SERVERS: RTCIceServer[] = [...FALLBACK_STUN_SERVERS];
 
 const HOST_OPEN_TIMEOUT_MS = 10_000;
 const GUEST_CONNECT_TIMEOUT_MS = 12_000;
@@ -36,6 +39,7 @@ export type P2PConnectionStatus =
 export interface P2PSessionCallbacks {
   localProfile?: PeerProfileSummary;
   onRoomReady?: (roomCode: string) => void;
+  onIceConfigResolved?: (ice: ResolvedIceConfig) => void;
   onPeerProfile?: (profile: PeerProfileSummary) => void;
   onStatusChange: (status: P2PConnectionStatus) => void;
   onConnected: () => void;
@@ -51,12 +55,10 @@ export interface P2PSession {
   destroy: (sendLeave?: boolean) => void;
 }
 
-function createPeerOptions() {
+function createPeerOptions(rtcConfig: RTCConfiguration = getCachedRtcConfiguration().config) {
   return {
     debug: 0,
-    config: {
-      iceServers: PUBLIC_ICE_SERVERS,
-    },
+    config: rtcConfig,
   };
 }
 
@@ -316,13 +318,14 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
     window.addEventListener('pagehide', onBeforeUnload);
   }
 
-  const startHostPeer = () => {
+  const startHostPeer = (rtcConfig: RTCConfiguration) => {
+    if (destroyed) return;
     attempt += 1;
     roomCode = generateRoomCode(5);
     callbacks.onStatusChange('creating');
 
     const peerId = toPeerId(roomCode);
-    const nextPeer = new Peer(peerId, createPeerOptions());
+    const nextPeer = new Peer(peerId, createPeerOptions(rtcConfig));
     peer = nextPeer;
 
     openTimer = window.setTimeout(() => {
@@ -364,7 +367,7 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
       if (errType === 'unavailable-id' && !connectedOnce && attempt < MAX_HOST_ID_RETRIES) {
         clearTimers();
         nextPeer.destroy();
-        startHostPeer();
+        startHostPeer(rtcConfig);
         return;
       }
 
@@ -389,7 +392,12 @@ export function createHostSession(callbacks: P2PSessionCallbacks): P2PSession {
     });
   };
 
-  startHostPeer();
+  callbacks.onStatusChange('creating');
+  void resolveRtcConfiguration().then((resolved) => {
+    if (destroyed) return;
+    callbacks.onIceConfigResolved?.(resolved);
+    startHostPeer(resolved.config);
+  });
 
   return {
     role: 'host',
@@ -523,181 +531,194 @@ export function joinGuestSession(
   }
 
   callbacks.onStatusChange('connecting');
-  const guestPeer = new Peer(createPeerOptions());
-  peer = guestPeer;
 
-  connectTimer = window.setTimeout(() => {
-    if (destroyed || connectedOnce || versionRejected) return;
-    destroyed = true;
-    clearTimers();
-    try {
-      conn?.close();
-      guestPeer.destroy();
-    } catch {
-      // ignore
-    }
-    callbacks.onStatusChange('error');
-    callbacks.onError(formatPeerErrorMessage('timeout'), 'timeout');
-  }, GUEST_CONNECT_TIMEOUT_MS);
+  const startGuestPeer = (rtcConfig: RTCConfiguration) => {
+    if (destroyed) return;
+    const guestPeer = new Peer(createPeerOptions(rtcConfig));
+    peer = guestPeer;
 
-  guestPeer.on('open', () => {
-    if (destroyed || peer !== guestPeer) return;
-    const hostPeerId = toPeerId(normalized);
-    const dataConn = guestPeer.connect(hostPeerId, {
-      reliable: true,
-      serialization: 'json',
-    });
-    conn = dataConn;
-
-    dataConn.on('open', () => {
-      if (destroyed) return;
-      if (connectTimer !== null) {
-        window.clearTimeout(connectTimer);
-        connectTimer = null;
+    connectTimer = window.setTimeout(() => {
+      if (destroyed || connectedOnce || versionRejected) return;
+      destroyed = true;
+      clearTimers();
+      try {
+        conn?.close();
+        guestPeer.destroy();
+      } catch {
+        // ignore
       }
-      sendRaw({
-        type: 'hello',
-        version: PROTOCOL_VERSION,
-        appVersion: APP_VERSION,
-        ...(callbacks.localProfile ? { profile: callbacks.localProfile } : {}),
+      callbacks.onStatusChange('error');
+      callbacks.onError(formatPeerErrorMessage('timeout'), 'timeout');
+    }, GUEST_CONNECT_TIMEOUT_MS);
+
+    guestPeer.on('open', () => {
+      if (destroyed || peer !== guestPeer) return;
+      const hostPeerId = toPeerId(normalized);
+      const dataConn = guestPeer.connect(hostPeerId, {
+        reliable: true,
+        serialization: 'json',
+      });
+      conn = dataConn;
+
+      dataConn.on('open', () => {
+        if (destroyed) return;
+        if (connectTimer !== null) {
+          window.clearTimeout(connectTimer);
+          connectTimer = null;
+        }
+        sendRaw({
+          type: 'hello',
+          version: PROTOCOL_VERSION,
+          appVersion: APP_VERSION,
+          ...(callbacks.localProfile ? { profile: callbacks.localProfile } : {}),
+        });
+
+        handshakeTimer = window.setTimeout(() => {
+          if (destroyed || handshakeComplete || versionRejected) return;
+          const compat = checkProtocolCompatibility(PROTOCOL_VERSION, APP_VERSION, null);
+          abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+        }, HANDSHAKE_TIMEOUT_MS);
       });
 
-      handshakeTimer = window.setTimeout(() => {
-        if (destroyed || handshakeComplete || versionRejected) return;
-        const compat = checkProtocolCompatibility(PROTOCOL_VERSION, APP_VERSION, null);
-        abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
-      }, HANDSHAKE_TIMEOUT_MS);
-    });
+      dataConn.on('data', (raw) => {
+        if (destroyed || versionRejected) return;
+        const msg = parseP2PMessage(raw);
+        if (!msg) return;
 
-    dataConn.on('data', (raw) => {
-      if (destroyed || versionRejected) return;
-      const msg = parseP2PMessage(raw);
-      if (!msg) return;
-
-      if (msg.type === 'version_mismatch') {
-        abortVersionMismatch(msg.reason);
-        return;
-      }
-
-      if (msg.type === 'hello') {
-        const compat = checkProtocolCompatibility(
-          PROTOCOL_VERSION,
-          APP_VERSION,
-          msg.version,
-          msg.appVersion
-        );
-        if (!compat.compatible) {
-          abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+        if (msg.type === 'version_mismatch') {
+          abortVersionMismatch(msg.reason);
           return;
         }
-        if (msg.profile) {
-          callbacks.onPeerProfile?.(msg.profile);
-        }
-        if (!handshakeComplete) {
-          handshakeComplete = true;
-          connectedOnce = true;
-          if (handshakeTimer !== null) {
-            window.clearTimeout(handshakeTimer);
-            handshakeTimer = null;
-          }
-          callbacks.onStatusChange('connected');
-          startHeartbeat();
-          callbacks.onConnected();
-        }
-        return;
-      }
 
-      if (msg.type === 'sync_state') {
-        if (msg.protocolVersion !== PROTOCOL_VERSION) {
+        if (msg.type === 'hello') {
           const compat = checkProtocolCompatibility(
             PROTOCOL_VERSION,
             APP_VERSION,
-            msg.protocolVersion ?? 1
+            msg.version,
+            msg.appVersion
           );
-          abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+          if (!compat.compatible) {
+            abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+            return;
+          }
+          if (msg.profile) {
+            callbacks.onPeerProfile?.(msg.profile);
+          }
+          if (!handshakeComplete) {
+            handshakeComplete = true;
+            connectedOnce = true;
+            if (handshakeTimer !== null) {
+              window.clearTimeout(handshakeTimer);
+              handshakeTimer = null;
+            }
+            callbacks.onStatusChange('connected');
+            startHeartbeat();
+            callbacks.onConnected();
+          }
           return;
         }
-        if (!handshakeComplete) {
-          handshakeComplete = true;
-          connectedOnce = true;
-          if (handshakeTimer !== null) {
-            window.clearTimeout(handshakeTimer);
-            handshakeTimer = null;
+
+        if (msg.type === 'sync_state') {
+          if (msg.protocolVersion !== PROTOCOL_VERSION) {
+            const compat = checkProtocolCompatibility(
+              PROTOCOL_VERSION,
+              APP_VERSION,
+              msg.protocolVersion ?? 1
+            );
+            abortVersionMismatch(compat.reason ?? formatPeerErrorMessage('version-mismatch'));
+            return;
           }
-          callbacks.onStatusChange('connected');
-          startHeartbeat();
-          callbacks.onConnected();
+          if (!handshakeComplete) {
+            handshakeComplete = true;
+            connectedOnce = true;
+            if (handshakeTimer !== null) {
+              window.clearTimeout(handshakeTimer);
+              handshakeTimer = null;
+            }
+            callbacks.onStatusChange('connected');
+            startHeartbeat();
+            callbacks.onConnected();
+          }
         }
-      }
 
-      if (msg.type === 'ping') {
+        if (msg.type === 'ping') {
+          lastPongAt = Date.now();
+          sendRaw({ type: 'pong', ts: msg.ts });
+          return;
+        }
+        if (msg.type === 'pong') {
+          lastPongAt = Date.now();
+          return;
+        }
+        if (msg.type === 'leave') {
+          handlePeerLost('Хост закрыл комнату и покинул игру.');
+          return;
+        }
+
         lastPongAt = Date.now();
-        sendRaw({ type: 'pong', ts: msg.ts });
-        return;
-      }
-      if (msg.type === 'pong') {
-        lastPongAt = Date.now();
-        return;
-      }
-      if (msg.type === 'leave') {
-        handlePeerLost('Хост закрыл комнату и покинул игру.');
-        return;
-      }
+        callbacks.onMessage(msg);
+      });
 
-      lastPongAt = Date.now();
-      callbacks.onMessage(msg);
-    });
-
-    dataConn.on('close', () => {
-      if (destroyed || versionRejected) return;
-      if (connectedOnce) {
-        handlePeerLost('Хост отключился или закрыл вкладку.');
-      } else {
-        clearTimers();
-        callbacks.onStatusChange('error');
-        callbacks.onError(formatPeerErrorMessage('peer-unavailable'), 'peer-unavailable');
-      }
-    });
-
-    dataConn.on('error', () => {
-      if (destroyed || versionRejected) return;
-      if (connectedOnce) {
-        handlePeerLost('Ошибка P2P-канала — соединение прервано.');
-      } else {
-        clearTimers();
-        callbacks.onStatusChange('error');
-        callbacks.onError(formatPeerErrorMessage('webrtc'), 'webrtc');
-      }
-    });
-
-    const pc = (dataConn as DataConnection & { peerConnection?: RTCPeerConnection }).peerConnection;
-    if (pc) {
-      const onIceChange = () => {
-        if (destroyed || !connectedOnce) return;
-        if (
-          pc.iceConnectionState === 'failed' ||
-          pc.iceConnectionState === 'closed' ||
-          pc.connectionState === 'failed' ||
-          pc.connectionState === 'closed'
-        ) {
+      dataConn.on('close', () => {
+        if (destroyed || versionRejected) return;
+        if (connectedOnce) {
           handlePeerLost('Хост отключился или закрыл вкладку.');
+        } else {
+          clearTimers();
+          callbacks.onStatusChange('error');
+          callbacks.onError(formatPeerErrorMessage('peer-unavailable'), 'peer-unavailable');
         }
-      };
-      pc.addEventListener('iceconnectionstatechange', onIceChange);
-      pc.addEventListener('connectionstatechange', onIceChange);
-    }
-  });
+      });
 
-  guestPeer.on('error', (err) => {
-    if (destroyed || peer !== guestPeer || versionRejected) return;
-    const errType = (err as { type?: string })?.type;
-    clearTimers();
-    if (connectedOnce) {
-      handlePeerLost(formatPeerErrorMessage(errType, err.message));
-    } else {
-      callbacks.onStatusChange('error');
-      callbacks.onError(formatPeerErrorMessage(errType, err.message), errType);
-    }
+      dataConn.on('error', () => {
+        if (destroyed || versionRejected) return;
+        if (connectedOnce) {
+          handlePeerLost('Ошибка P2P-канала — соединение прервано.');
+        } else {
+          clearTimers();
+          callbacks.onStatusChange('error');
+          callbacks.onError(formatPeerErrorMessage('webrtc'), 'webrtc');
+        }
+      });
+
+      const pc = (dataConn as DataConnection & { peerConnection?: RTCPeerConnection }).peerConnection;
+      if (pc) {
+        const onIceChange = () => {
+          if (destroyed || versionRejected) return;
+          const iceFailed = pc.iceConnectionState === 'failed' || pc.connectionState === 'failed';
+          const iceClosed = pc.iceConnectionState === 'closed' || pc.connectionState === 'closed';
+          if (!connectedOnce && iceFailed) {
+            clearTimers();
+            callbacks.onStatusChange('error');
+            callbacks.onError(formatPeerErrorMessage('webrtc'), 'webrtc');
+            return;
+          }
+          if (connectedOnce && (iceFailed || iceClosed)) {
+            handlePeerLost('Хост отключился или закрыл вкладку.');
+          }
+        };
+        pc.addEventListener('iceconnectionstatechange', onIceChange);
+        pc.addEventListener('connectionstatechange', onIceChange);
+      }
+    });
+
+    guestPeer.on('error', (err) => {
+      if (destroyed || peer !== guestPeer || versionRejected) return;
+      const errType = (err as { type?: string })?.type;
+      clearTimers();
+      if (connectedOnce) {
+        handlePeerLost(formatPeerErrorMessage(errType, err.message));
+      } else {
+        callbacks.onStatusChange('error');
+        callbacks.onError(formatPeerErrorMessage(errType, err.message), errType);
+      }
+    });
+  };
+
+  void resolveRtcConfiguration().then((resolved) => {
+    if (destroyed) return;
+    callbacks.onIceConfigResolved?.(resolved);
+    startGuestPeer(resolved.config);
   });
 
   return {

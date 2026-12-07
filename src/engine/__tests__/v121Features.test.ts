@@ -298,7 +298,7 @@ describe('Board Breakers v1.2.1 — VFX/SFX Audit, Menu Tracks 4-5, P2P v3 & SVG
   });
 
   it('has all 89 studio MP3 SFX files and updated menu_4 (Trace Agent) / menu_5 (Subspace) tracks physically on disk', () => {
-    expect(PROTOCOL_VERSION).toBe(4);
+    expect(PROTOCOL_VERSION).toBe(5);
     expect(MUSIC_TRACK_CATALOG.menu[3].title).toBe('Trace Agent');
     expect(MUSIC_TRACK_CATALOG.menu[3].artist).toBe('Vitalezzz');
     expect(MUSIC_TRACK_CATALOG.menu[4].title).toBe('Subspace');

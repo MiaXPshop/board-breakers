@@ -155,6 +155,7 @@ describe('Board Breakers — Crossover Chess Engine', () => {
   it('Darth Vader (Bishop) Force Choke freezes target for 1 enemy turn and then unfreezes', () => {
     const state = createChessGame('chess_pvp', 106);
     const vader = findPiece(state.pieces, (p) => p.team === 'white' && p.type === 'bishop' && p.pos.col === 2);
+    vader.unitId = 'vader';
     const blackKnight = findPiece(state.pieces, (p) => p.team === 'black' && p.type === 'knight');
     vader.pos = { row: 4, col: 3 };
     blackKnight.pos = { row: 2, col: 4 }; // Chebyshev distance 2 <= 3

@@ -36,8 +36,23 @@ export const CharacterIcon: React.FC<CharacterIconProps> = ({
   const ringPrimary = team === 'white' ? '#22d3ee' : '#f43f5e';
   const ringSecondary = team === 'white' ? '#38bdf8' : '#c026d3';
   const bgFill = team === 'white' ? '#0d1b33' : '#250c1e';
-  const ringId = `ring-${type}-${team}-${reactId}`;
-  const bgId = `bg-${type}-${team}-${reactId}`;
+  const ringId = `ring-${unitId ?? type}-${team}-${reactId}`;
+  const bgId = `bg-${unitId ?? type}-${team}-${reactId}`;
+  const spAuraId = `sp-aura-${reactId}`;
+
+  const resolvedUnit = unitId ?? (
+    type === 'queen'
+      ? 'superman'
+      : type === 'king'
+        ? 'myers'
+        : type === 'knight'
+          ? 'scorpion'
+          : type === 'rook'
+            ? 'steve'
+            : type === 'bishop'
+              ? 'jotaro'
+              : 'david'
+  );
 
   return (
     <svg
@@ -56,6 +71,13 @@ export const CharacterIcon: React.FC<CharacterIconProps> = ({
           <stop offset="0%" stopColor={team === 'white' ? '#172d52' : '#3d1330'} />
           <stop offset="100%" stopColor={bgFill} />
         </radialGradient>
+        {resolvedUnit === 'jotaro' && (
+          <radialGradient id={spAuraId} cx="50%" cy="45%" r="52%">
+            <stop offset="0%" stopColor="#c084fc" stopOpacity="0.58" />
+            <stop offset="60%" stopColor="#7e22ce" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#581c87" stopOpacity="0" />
+          </radialGradient>
+        )}
       </defs>
 
       {/* Outer token medallion */}
@@ -76,12 +98,13 @@ export const CharacterIcon: React.FC<CharacterIconProps> = ({
         strokeWidth="1"
       />
 
-      {type === 'queen' && <SupermanArt />}
-      {type === 'king' && <MichaelMyersArt showCrown={showRaidCrown} />}
-      {type === 'knight' && <ScorpionArt />}
-      {type === 'rook' && <SteveArt />}
-      {type === 'bishop' && <DarthVaderArt />}
-      {type === 'pawn' && <DavidMartinezArt />}
+      {resolvedUnit === 'superman' && <SupermanArt />}
+      {resolvedUnit === 'myers' && <MichaelMyersArt showCrown={showRaidCrown} />}
+      {resolvedUnit === 'scorpion' && <ScorpionArt />}
+      {resolvedUnit === 'steve' && <SteveArt />}
+      {resolvedUnit === 'jotaro' && <JotaroArt auraGradId={spAuraId} />}
+      {resolvedUnit === 'vader' && <DarthVaderArt />}
+      {resolvedUnit === 'david' && <DavidMartinezArt />}
     </svg>
   );
 };
@@ -193,6 +216,86 @@ const SteveArt: React.FC = () => (
     <rect x="30" y="28.5" width="4" height="2.8" fill="#b07650" />
     <path d="M26 32 H38 V38 H35 V35 H29 V38 H26 Z" fill="#451a03" />
     <rect x="29" y="34" width="6" height="2.5" fill="#9a5d42" />
+  </g>
+);
+
+/** Джотаро Кудзё (Слон — JoJo's Bizarre Adventure) — фуражка с золотым значком, цепь на воротнике и фиолетовая аура Star Platinum */
+const JotaroArt: React.FC<{ auraGradId: string }> = ({ auraGradId }) => (
+  <g>
+    {/* Star Platinum spectral purple aura behind Jotaro */}
+    <circle cx="32" cy="30" r="24" fill={`url(#${auraGradId})`} />
+    {/* Star Platinum ghostly shoulder/fist silhouette on right */}
+    <path
+      d="M44 22 C50 18 55 24 53 33 L49 43 L42 38 Z"
+      fill="#9333ea"
+      fillOpacity="0.48"
+      stroke="#d8b4fe"
+      strokeWidth="1.2"
+    />
+    <path d="M47 26 L51 25 M46 29.5 L51 29 M46 33 L50 32.5" stroke="#e9d5ff" strokeWidth="1.2" strokeLinecap="round" />
+
+    {/* Iconic purple menacing katakana accent on top-left */}
+    <path d="M12 18 H18 V23 M12 23 H18" stroke="#c084fc" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    <line x1="19.5" y1="16" x2="20.5" y2="18.5" stroke="#e879f9" strokeWidth="1.2" strokeLinecap="round" />
+    <line x1="21.5" y1="15.5" x2="22.5" y2="18" stroke="#e879f9" strokeWidth="1.2" strokeLinecap="round" />
+
+    {/* High-collar dark gakuran coat */}
+    <path
+      d="M14 52 L18 36 L24 33 L27 42 L37 42 L40 33 L46 36 L50 52 Q32 57 14 52 Z"
+      fill="#111827"
+      stroke="#4c1d95"
+      strokeWidth="1.4"
+    />
+    {/* Inner shirt & high standing collar */}
+    <path d="M26 40 L32 51 L38 40 Z" fill="#312e81" />
+    <path d="M21 37 L24 30 L27.5 39 M43 37 L40 30 L36.5 39" fill="#0f172a" stroke="#6366f1" strokeWidth="0.9" />
+    {/* Signature golden collar chain */}
+    <path
+      d="M22 39 Q27 44 33 41"
+      stroke="#facc15"
+      strokeWidth="2.4"
+      strokeDasharray="2.2 1.6"
+      strokeLinecap="round"
+    />
+    <circle cx="22.5" cy="39" r="1.4" fill="#fef08a" />
+    <circle cx="33" cy="41" r="1.4" fill="#fef08a" />
+    {/* Gold coat buttons */}
+    <circle cx="39.5" cy="45" r="1.3" fill="#facc15" />
+    <circle cx="39.5" cy="49" r="1.3" fill="#facc15" />
+
+    {/* Chiseled JoJo jawline & face */}
+    <path
+      d="M23 23 H41 L39.5 34 L32 39 L24.5 34 Z"
+      fill="#f3c8a4"
+      stroke="#1e1b4b"
+      strokeWidth="0.9"
+    />
+    {/* Deep shadow cast by cap brim */}
+    <path d="M23 23 H41 V27.5 Q32 29 23 27.5 Z" fill="#1e1b4b" fillOpacity="0.45" />
+    {/* Sharp intense eyes & brows */}
+    <path d="M24.5 27.5 L30 28.8" stroke="#0f172a" strokeWidth="1.7" strokeLinecap="round" />
+    <path d="M39.5 27.5 L34 28.8" stroke="#0f172a" strokeWidth="1.7" strokeLinecap="round" />
+    <rect x="25.5" y="29" width="3.8" height="2" rx="0.6" fill="#0f172a" />
+    <rect x="34.7" y="29" width="3.8" height="2" rx="0.6" fill="#0f172a" />
+    <circle cx="27.4" cy="30" r="0.9" fill="#38bdf8" />
+    <circle cx="36.6" cy="30" r="0.9" fill="#38bdf8" />
+    {/* Stoic nose & mouth line */}
+    <path d="M32 29.5 L31.2 33.2 H32.8" stroke="#9a6b4c" strokeWidth="1.1" strokeLinecap="round" />
+    <path d="M28.5 35.5 H35.5" stroke="#5b3420" strokeWidth="1.4" strokeLinecap="round" />
+
+    {/* Iconic torn student cap merging into dark hair at the back */}
+    <path
+      d="M20 22 L22 12 H40 L44 16 L47 21 L42 23 L43 27 L40 23 H22 Z"
+      fill="#0f172a"
+      stroke="#6d28d9"
+      strokeWidth="1.1"
+      strokeLinejoin="round"
+    />
+    {/* Cap visor brim */}
+    <path d="M18 22.5 L42 21.5 L39 25 L20 25 Z" fill="#1e293b" stroke="#94a3b8" strokeWidth="0.7" />
+    {/* Golden hand/crest pin & gold plate on cap */}
+    <rect x="29" y="15.5" width="7" height="4.2" rx="1" fill="#facc15" stroke="#854d0e" strokeWidth="0.7" />
+    <circle cx="25.5" cy="17.8" r="1.7" fill="#fbbf24" />
   </g>
 );
 

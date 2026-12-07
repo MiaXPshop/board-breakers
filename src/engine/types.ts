@@ -7,11 +7,12 @@ export type BoardSize = 6 | 8 | 10 | 12;
 export type FactionId = 'crossover' | 'tf2' | 'madness';
 
 export type UnitId =
-  // Crossover (6)
+  // Crossover (6 base + 1 reserve Vader moving to Star Wars in Wave 2)
   | 'superman'
   | 'myers'
   | 'scorpion'
   | 'steve'
+  | 'jotaro'
   | 'vader'
   | 'david'
   // TF2 Mercenaries (7)
@@ -62,6 +63,10 @@ export type AbilityId =
   | 'saber_throw'
   | 'cyber_implants'
   | 'arm_cannon'
+  // Jotaro Kujo (Star Platinum) — Wave 1 v1.5.0
+  | 'menacing_aura'
+  | 'ora_rush'
+  | 'star_platinum_the_world'
   // TF2 Mercenaries
   | 'tf2_double_dash'
   | 'tf2_disguise'
@@ -119,7 +124,8 @@ export type RandomEventId =
   | 'black_hole'
   | 'turret_crate'
   | 'holiday'
-  | 'flood';
+  | 'flood'
+  | 'cat_mutation';
 
 export interface MatchModifiers {
   randomEvents: RandomEventFrequency;
@@ -161,6 +167,8 @@ export interface ChessMatchOptions {
 export type GameMode = 'chess_ai' | 'chess_pvp' | 'chess_online' | 'boss_raid';
 
 export type BossId = 'eye_of_cthulhu' | 'wall_of_flesh' | 'sans';
+
+export type BossDifficulty = 'normal' | 'nightmare';
 
 export interface Pos {
   row: number;
@@ -225,6 +233,10 @@ export interface Piece {
   extraMoveSource?: 'event_holiday' | 'madness_rage' | null;
   kryptonPassiveCd?: number; // Superman Kryptonian Resilience 4-turn passive CD
   sithArmorCd?: number; // Vader Sith Armor 3-turn passive CD
+  menacingShieldCd?: number; // Jotaro Menacing (ゴゴゴ) 3-turn passive CD
+  catMutationTurns?: number; // Mewgenics Cat Mutation event remaining turns
+  catShieldActive?: boolean; // Mewgenics Cat Mutation 1-hit survival shield
+  karmaDamage?: number; // Sans Nightmare Karma (KR) delayed damage at start of next squad turn
 }
 
 export interface Obstacle {
@@ -248,7 +260,8 @@ export type BoardZoneKind =
   | 'black_hole'
   | 'gift'
   | 'turret_crate'
-  | 'sniper_sight';
+  | 'sniper_sight'
+  | 'scorched_lava';
 
 export interface BoardZone {
   id: string;
@@ -322,6 +335,7 @@ export interface TelegraphZone {
 
 export interface BossState {
   id: BossId;
+  difficulty?: BossDifficulty;
   name: string;
   subtitle: string;
   pos: Pos; // top-left corner of boss hitbox
@@ -336,6 +350,7 @@ export interface BossState {
   nextIntentText: string;
   telegraphs: TelegraphZone[];
   turnCounter: number;
+  bossDamagedThisRound?: boolean;
 }
 
 export type LogTone =
@@ -409,7 +424,8 @@ export type VfxBeamKind =
   | 'hypnosis_wave'
   | 'web_strand'
   | 'flood_wave'
-  | 'corpse_lunge';
+  | 'corpse_lunge'
+  | 'ora_rush';
 
 export type VfxBurstKind =
   | 'obsidian'
@@ -436,7 +452,10 @@ export type VfxBurstKind =
   | 'black_hole'
   | 'confetti'
   | 'fog_shroud'
-  | 'portal_warp';
+  | 'portal_warp'
+  | 'time_stop'
+  | 'menacing'
+  | 'cat_mutation';
 
 export type FloatingColor = 'cyan' | 'red' | 'amber' | 'violet' | 'lime' | 'white';
 
@@ -549,6 +568,7 @@ export type ExtraActionSource =
 
 export interface GameState {
   mode: GameMode;
+  bossDifficulty?: BossDifficulty;
   boardSize: BoardSize;
   factions: { white: FactionId; black: FactionId };
   modifiers: MatchModifiers;

@@ -1,29 +1,34 @@
 import React, { useState } from 'react';
-import { BOSS_CATALOG } from '../engine/characters';
-import { FACTION_CATALOG, FACTION_ORDER, UNIT_CATALOG } from '../engine/factions';
+import { BOSS_CATALOG, getBossPreviewInfo } from '../engine/characters';
+import { FACTION_CATALOG, UNIT_CATALOG } from '../engine/factions';
 import { MODIFIER_TOOLTIPS, formatActiveCooldownBadge } from '../engine/statusMeta';
-import { BossId, FactionId, MatchModifiers, UnitId } from '../engine/types';
+import { BossDifficulty, BossId, FactionId, MatchModifiers, UnitId } from '../engine/types';
 import { hapticFeedback } from '../platform/device';
-import { APP_VERSION } from '../stats/playerStats';
+import { APP_VERSION, playerStats } from '../stats/playerStats';
+import { achievementsManager, PLATINUM_ACHIEVEMENTS_TARGET } from '../stats/achievements';
 import {
   BarChart3,
   BookOpen,
   Bot,
   Briefcase,
   Bug,
+  CloudRain,
   Cpu,
   Flame,
   Grid3X3,
+  Lock,
   Pencil,
   ShieldAlert,
   Skull,
   Sparkles,
   Swords,
+  Trophy,
   Users,
   Wifi,
 } from 'lucide-react';
 import { PeerProfileSummary } from '../profile/playerProfile';
 import { AudioControl } from './AudioControl';
+import { FactionSelector } from './FactionSelector';
 import { InfoTooltip } from './InfoTooltip';
 import { PlayerAvatar } from './PlayerAvatar';
 import { ThemeControl } from './ThemeControl';
@@ -31,24 +36,31 @@ import { WinterToggleButton } from './WinterToggleButton';
 import { HolidayGarland } from './svg/WinterOverlays';
 import { BossSprite } from './svg/BossIcons';
 import { CharacterIcon } from './svg/CharacterIcons';
+import { ClassicStauntonIcon } from './svg/ClassicStauntonIcons';
+import { IneffableLogo } from './svg/IneffableLogo';
 import { useWinterMode } from '../theme/winterSettings';
 
 interface MainMenuProps {
   whiteFaction: FactionId;
   blackFaction: FactionId;
   bossFaction: FactionId;
+  bossDifficulty: BossDifficulty;
   modifiers: MatchModifiers;
   playerProfile: PeerProfileSummary;
   friendsCount: number;
   unseenAchievementsCount: number;
+  classicChessUnlocked: boolean;
   onChangeWhiteFaction: (faction: FactionId) => void;
   onChangeBlackFaction: (faction: FactionId) => void;
   onChangeBossFaction: (faction: FactionId) => void;
+  onChangeBossDifficulty: (difficulty: BossDifficulty) => void;
   onChangeModifiers: React.Dispatch<React.SetStateAction<MatchModifiers>>;
   onStartChess: (vsAi: boolean) => void;
   onOpenOnlineLobby: () => void;
   onOpenConstructor: () => void;
   onStartBoss: (bossId: BossId) => void;
+  onOpenClassicChess: () => void;
+  onOpenChangelog: () => void;
   onOpenProfile: () => void;
   onOpenFriends: () => void;
   onOpenProductivity: () => void;
@@ -63,18 +75,23 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   whiteFaction,
   blackFaction,
   bossFaction,
+  bossDifficulty,
   modifiers,
   playerProfile,
   friendsCount,
   unseenAchievementsCount,
+  classicChessUnlocked,
   onChangeWhiteFaction,
   onChangeBlackFaction,
   onChangeBossFaction,
+  onChangeBossDifficulty,
   onChangeModifiers,
   onStartChess,
   onOpenOnlineLobby,
   onOpenConstructor,
   onStartBoss,
+  onOpenClassicChess,
+  onOpenChangelog,
   onOpenProfile,
   onOpenFriends,
   onOpenProductivity,
@@ -83,6 +100,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenBugReport,
 }) => {
   const [rosterFaction, setRosterFaction] = useState<FactionId>('crossover');
+  const [selectedBossId, setSelectedBossId] = useState<BossId>('eye_of_cthulhu');
   const { newYearDecor } = useWinterMode();
   const bossKingName = UNIT_CATALOG[FACTION_CATALOG[bossFaction].baseUnits.king].name;
   const rosterMeta = FACTION_CATALOG[rosterFaction];
@@ -90,20 +108,32 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const extraSpecialUnits: UnitId[] = rosterMeta.specialUnits.filter(
     (u) => !rosterMeta.rosterOrder.includes(u)
   );
+  const allStats = playerStats.getStats();
+  const unlockedAchCount = achievementsManager.getUnlockedIds().length;
+  const selectedBoss = getBossPreviewInfo(selectedBossId, bossDifficulty);
+  const selectedBossStats = allStats.bosses[selectedBossId];
+  const isNightmare = bossDifficulty === 'nightmare';
 
   return (
     <div className="safe-app-shell relative z-10 mx-auto flex w-full max-w-6xl flex-col sm:px-6 lg:px-8">
       {/* Top Bar */}
       <header className="relative flex items-center justify-between gap-1.5 sm:gap-2">
-        <div
+        <button
+          type="button"
           data-testid="menu-version-badge"
-          className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-bb-border bg-bb-card px-2.5 py-1 text-[11px] font-bold tracking-wider text-bb-accent sm:gap-2 sm:px-3 sm:text-xs"
+          onClick={() => {
+            hapticFeedback('tap');
+            onOpenChangelog();
+          }}
+          title="Открыть чейнджлог v1.5.0"
+          className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-bb-border bg-bb-card px-2.5 py-1 text-[11px] font-bold tracking-wider text-bb-accent transition hover:border-bb-accent hover:bg-bb-elevated sm:gap-2 sm:px-3 sm:text-xs cursor-pointer"
         >
           <Cpu className="h-3.5 w-3.5 shrink-0" />
           <span className="hidden sm:inline text-bb-muted">MULTIVERSE TACTICAL ARCADE</span>
           <span className="hidden text-bb-border sm:inline">•</span>
           <span className="font-mono text-bb-text">v{APP_VERSION}</span>
-        </div>
+          <CloudRain className="h-3 w-3 shrink-0 text-sky-400" />
+        </button>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <WinterToggleButton />
@@ -264,26 +294,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     content={MODIFIER_TOOLTIPS.factions}
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {FACTION_ORDER.map((fid) => (
-                    <button
-                      key={`w-${fid}`}
-                      type="button"
-                      data-testid={`white-faction-${fid}`}
-                      onClick={() => {
-                        hapticFeedback('tap');
-                        onChangeWhiteFaction(fid);
-                      }}
-                      className={`min-h-[32px] rounded-lg px-1.5 py-1 text-[11px] font-bold transition cursor-pointer ${
-                        whiteFaction === fid
-                          ? 'bg-bb-accent text-white'
-                          : 'bg-bb-card text-bb-muted hover:text-bb-text'
-                      }`}
-                    >
-                      {FACTION_CATALOG[fid].shortName}
-                    </button>
-                  ))}
-                </div>
+                <FactionSelector
+                  value={whiteFaction}
+                  onChange={onChangeWhiteFaction}
+                  variant="grid"
+                  tone="accent"
+                  testIdPrefix="white-faction"
+                />
               </div>
 
               <div className="rounded-xl border border-bb-border bg-bb-inset p-2">
@@ -296,26 +313,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     content={MODIFIER_TOOLTIPS.factions}
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {FACTION_ORDER.map((fid) => (
-                    <button
-                      key={`b-${fid}`}
-                      type="button"
-                      data-testid={`black-faction-${fid}`}
-                      onClick={() => {
-                        hapticFeedback('tap');
-                        onChangeBlackFaction(fid);
-                      }}
-                      className={`min-h-[32px] rounded-lg px-1.5 py-1 text-[11px] font-bold transition cursor-pointer ${
-                        blackFaction === fid
-                          ? 'bg-rose-600 text-white'
-                          : 'bg-bb-card text-bb-muted hover:text-bb-text'
-                      }`}
-                    >
-                      {FACTION_CATALOG[fid].shortName}
-                    </button>
-                  ))}
-                </div>
+                <FactionSelector
+                  value={blackFaction}
+                  onChange={onChangeBlackFaction}
+                  variant="grid"
+                  tone="rose"
+                  testIdPrefix="black-faction"
+                />
               </div>
             </div>
 
@@ -327,8 +331,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </span>
                 <InfoTooltip
                   testId="help-events"
-                  title="Случайные события (14)"
-                  ariaLabel="Подробнее о 14 случайных событиях"
+                  title="Случайные события (15)"
+                  ariaLabel="Подробнее о 15 случайных событиях"
                   content={MODIFIER_TOOLTIPS.randomEvents}
                 />
                 {(
@@ -512,7 +516,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-400">
-                  <Wifi className="h-3.5 w-3.5" /> WebRTC P2P v4
+                  <Wifi className="h-3.5 w-3.5" /> WebRTC P2P v5
                 </span>
                 <h3 className="mt-2 text-lg font-black text-bb-text group-hover:text-bb-accent">
                   Онлайн по коду
@@ -579,100 +583,322 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </span>
         </div>
 
-        {/* Compact Boss Raid Faction Selector (fits 360px with 0 overflow) */}
+        {/* Compact Boss Raid Faction + Difficulty Controls (scalable 9x9, 0 overflow on 360px) */}
         <div
           data-testid="boss-faction-selector"
-          className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-bb-border bg-bb-card p-2.5 sm:px-3.5"
+          className="mb-3.5 grid gap-2.5 rounded-2xl border border-bb-border bg-bb-card p-2.5 sm:px-3.5 lg:grid-cols-[minmax(0,1fr)_auto]"
         >
-          <div className="min-w-0">
-            <div className="text-[10.5px] font-black uppercase tracking-wider text-bb-muted">
-              Фракция отряда для Босс-рейда
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-black uppercase tracking-wider text-bb-muted">
+                Фракция отряда для Босс-рейда
+              </div>
+              <div className="text-[11px] text-bb-muted">
+                <strong className="text-bb-text">{FACTION_CATALOG[bossFaction].name}</strong> —{' '}
+                {bossFaction === 'crossover'
+                  ? 'классический баланс Кроссовера (+ Джотаро)'
+                  : bossFaction === 'tf2'
+                    ? 'турель, Убер-хил/урон, Миниган и Подрыв'
+                    : 'броня Танка, C4, Гарпун и воскрешение Джебуса'}
+              </div>
             </div>
-            <div className="text-[11px] text-bb-muted">
-              <strong className="text-bb-text">{FACTION_CATALOG[bossFaction].name}</strong> —{' '}
-              {bossFaction === 'crossover'
-                ? 'классический баланс Кроссовера'
-                : bossFaction === 'tf2'
-                  ? 'турель, Убер-хил/урон, Миниган и Подрыв'
-                  : 'броня Танка, C4, Гарпун и воскрешение Джебуса'}
+
+            <div className="w-full rounded-xl border border-bb-border bg-bb-inset p-1 sm:w-auto sm:min-w-[260px]">
+              <FactionSelector
+                value={bossFaction}
+                onChange={onChangeBossFaction}
+                variant="grid"
+                tone="rose"
+                testIdPrefix="boss-faction"
+              />
             </div>
           </div>
 
-          <div className="grid w-full grid-cols-3 gap-1 rounded-xl border border-bb-border bg-bb-inset p-1 sm:w-auto sm:min-w-[280px]">
-            {FACTION_ORDER.map((fid) => (
+          {/* Boss Difficulty Toggle: Обычный | Кошмар */}
+          <div
+            data-testid="boss-difficulty-toggle"
+            className="flex items-center justify-between gap-2 rounded-xl border border-bb-border bg-bb-inset p-1.5 lg:justify-start"
+          >
+            <span className="pl-1.5 text-[10px] font-black uppercase tracking-wider text-bb-muted">
+              Сложность:
+            </span>
+            <div className="grid grid-cols-2 gap-1">
               <button
-                key={`boss-${fid}`}
                 type="button"
-                data-testid={`boss-faction-${fid}`}
+                data-testid="boss-difficulty-normal"
                 onClick={() => {
                   hapticFeedback('tap');
-                  onChangeBossFaction(fid);
+                  onChangeBossDifficulty('normal');
                 }}
-                className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-black transition cursor-pointer ${
-                  bossFaction === fid
-                    ? 'bg-rose-600 text-white shadow-sm'
-                    : 'text-bb-muted hover:text-bb-text'
+                className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-black transition cursor-pointer ${
+                  !isNightmare
+                    ? 'bg-bb-accent text-white shadow-sm'
+                    : 'bg-bb-card text-bb-muted hover:text-bb-text'
                 }`}
               >
-                {FACTION_CATALOG[fid].shortName}
+                Обычный
               </button>
-            ))}
+              <button
+                type="button"
+                data-testid="boss-difficulty-nightmare"
+                onClick={() => {
+                  hapticFeedback('tap');
+                  onChangeBossDifficulty('nightmare');
+                }}
+                className={`inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-black transition cursor-pointer ${
+                  isNightmare
+                    ? 'bg-gradient-to-r from-rose-600 to-red-700 text-white shadow-[0_0_12px_rgba(225,29,72,0.5)] ring-1 ring-rose-400/60'
+                    : 'bg-bb-card text-rose-300/80 hover:text-rose-200'
+                }`}
+              >
+                <Flame className="h-3.5 w-3.5 shrink-0" />
+                <span>Кошмар</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
-          {BOSS_ORDER.map((bossId) => {
-            const boss = BOSS_CATALOG[bossId];
-            return (
-              <button
-                key={bossId}
-                type="button"
-                onClick={() => onStartBoss(bossId)}
-                className="bb-mode-card group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-1 cursor-pointer"
-              >
-                <div>
-                  <div className="flex items-center gap-3">
-                    <div className="h-16 w-16 shrink-0 rounded-xl border border-bb-border bg-bb-inset p-1.5 shadow-inner">
-                      <BossSprite bossId={bossId} phase={1} compact />
+        {/* Scalable Master-Detail Boss Grid (ready for 3 -> 9 bosses, 0 overflow on 360px) */}
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)]">
+          {/* Left: Compact 3-col Portrait Grid */}
+          <div
+            data-testid="boss-selector-grid"
+            className="grid grid-cols-3 gap-2 content-start"
+          >
+            {BOSS_ORDER.map((bossId) => {
+              const boss = BOSS_CATALOG[bossId];
+              const bStats = allStats.bosses[bossId];
+              const isSelected = selectedBossId === bossId;
+              const beatenNormal = (bStats?.wins ?? 0) > 0;
+              const beatenNightmare = (bStats?.nightmareWins ?? 0) > 0;
+              return (
+                <button
+                  key={bossId}
+                  type="button"
+                  data-testid={`boss-tile-${bossId}`}
+                  onClick={() => {
+                    hapticFeedback('tap');
+                    setSelectedBossId(bossId);
+                  }}
+                  className={`relative flex flex-col items-center rounded-2xl border p-2 text-center transition cursor-pointer ${
+                    isSelected
+                      ? isNightmare
+                        ? 'border-rose-500 bg-rose-950/35 ring-1 ring-rose-400/60 shadow-[0_0_18px_rgba(225,29,72,0.22)]'
+                        : 'border-bb-accent bg-bb-elevated ring-1 ring-bb-accent/50'
+                      : 'border-bb-border bg-bb-card hover:border-rose-400/50'
+                  }`}
+                >
+                  {(beatenNormal || beatenNightmare) && (
+                    <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5">
+                      {beatenNormal && (
+                        <span
+                          title="Побеждён на Обычном"
+                          className="h-2 w-2 rounded-full bg-emerald-400"
+                        />
+                      )}
+                      {beatenNightmare && (
+                        <span
+                          title="Побеждён на Кошмаре"
+                          className="h-2 w-2 rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]"
+                        />
+                      )}
                     </div>
-                    <div>
+                  )}
+                  <div className="h-14 w-14 rounded-xl border border-bb-border bg-bb-inset p-1">
+                    <BossSprite bossId={bossId} phase={1} compact />
+                  </div>
+                  <span className="mt-1.5 line-clamp-2 text-[10.5px] font-black leading-tight text-bb-text">
+                    {boss.name}
+                  </span>
+                  <span className="mt-0.5 text-[9px] font-semibold text-bb-muted truncate max-w-full">
+                    {boss.universe}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right: Selected Boss Briefing Card */}
+          <div
+            data-testid="boss-briefing-card"
+            className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
+              isNightmare
+                ? 'border-rose-500/60 bg-gradient-to-br from-rose-950/35 via-bb-card to-bb-card shadow-[0_0_24px_rgba(225,29,72,0.16)]'
+                : 'border-bb-border bg-bb-card'
+            }`}
+          >
+            <div>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-16 w-16 shrink-0 rounded-xl border border-bb-border bg-bb-inset p-1.5 shadow-inner">
+                    <BossSprite bossId={selectedBossId} phase={1} compact />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400">
-                        {boss.universe} • {boss.difficulty}
+                        {selectedBoss.universe}
                       </span>
-                      <h3 className="text-lg font-black text-bb-text group-hover:text-rose-300">
-                        {boss.name}
-                      </h3>
-                      <div className="mt-0.5 flex flex-wrap gap-1.5 text-[10px] font-bold">
-                        <span className="rounded bg-bb-inset px-1.5 py-0.5 text-bb-text">
-                          {boss.sizeLabel}
+                      {isNightmare ? (
+                        <span
+                          data-testid="boss-briefing-nightmare-badge"
+                          className="rounded-full bg-rose-600 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-white shadow-[0_0_10px_rgba(225,29,72,0.5)]"
+                        >
+                          КОШМАР
                         </span>
-                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-rose-300">
-                          {boss.hpLabel}
+                      ) : (
+                        <span className="rounded-full bg-bb-inset px-2 py-0.5 text-[9.5px] font-bold text-bb-muted ring-1 ring-bb-border">
+                          {selectedBoss.difficulty}
                         </span>
-                      </div>
+                      )}
+                    </div>
+                    <h3 className="mt-0.5 text-lg font-black text-bb-text sm:text-xl">
+                      {selectedBoss.name}
+                    </h3>
+                    <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] font-bold">
+                      <span className="rounded bg-bb-inset px-1.5 py-0.5 text-bb-text">
+                        {selectedBoss.sizeLabel}
+                      </span>
+                      <span
+                        data-testid="boss-briefing-hp-badge"
+                        className="rounded bg-rose-500/20 px-1.5 py-0.5 text-rose-300"
+                      >
+                        {selectedBoss.hpLabel}
+                      </span>
+                      {selectedBoss.phaseRuleBadge && (
+                        <span
+                          data-testid="boss-briefing-phase-badge"
+                          className={
+                            isNightmare
+                              ? 'rounded bg-red-600/25 px-1.5 py-0.5 text-red-200 ring-1 ring-red-500/40'
+                              : 'rounded bg-bb-inset px-1.5 py-0.5 text-bb-muted ring-1 ring-bb-border'
+                          }
+                        >
+                          {selectedBoss.phaseRuleBadge}
+                        </span>
+                      )}
                     </div>
                   </div>
-
-                  <p className="mt-3 text-xs leading-relaxed text-bb-muted">{boss.summary}</p>
-                  <ul className="mt-2.5 space-y-1 text-[11px] text-bb-muted">
-                    {boss.mechanics.map((m, idx) => (
-                      <li key={idx} className="flex items-start gap-1.5">
-                        <Flame className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
-                        <span>{m}</span>
-                      </li>
-                    ))}
-                  </ul>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between border-t border-bb-border pt-3 text-xs font-black text-rose-400">
-                  <span>В БОЙ ПРОТИВ БОССА</span>
-                  <span className="transition-transform group-hover:translate-x-1">Начать →</span>
+                {/* Personal Boss Record Pill */}
+                <div className="rounded-xl border border-bb-border bg-bb-inset px-2.5 py-1.5 text-right text-[10px]">
+                  <div className="font-bold text-bb-muted">Личный счёт</div>
+                  <div className="font-mono font-black text-emerald-300">
+                    Обычн: {selectedBossStats?.wins ?? 0}W
+                    {selectedBossStats?.bestTurns ? ` (${selectedBossStats.bestTurns}х)` : ''}
+                  </div>
+                  <div className="font-mono font-black text-rose-300">
+                    Кошмар: {selectedBossStats?.nightmareWins ?? 0}W
+                    {selectedBossStats?.nightmareBestTurns
+                      ? ` (${selectedBossStats.nightmareBestTurns}х)`
+                      : ''}
+                  </div>
                 </div>
+              </div>
+
+              <p className="mt-3 text-xs leading-relaxed text-bb-muted">{selectedBoss.summary}</p>
+              <ul className="mt-2.5 grid gap-1.5 text-[11px] text-bb-muted sm:grid-cols-2">
+                {selectedBoss.mechanics.map((m, idx) => (
+                  <li key={idx} className="flex items-start gap-1.5">
+                    <Flame className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                    <span>{m}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-bb-border pt-3">
+              <div className="text-[11px] text-bb-muted">
+                Отряд: <strong className="text-bb-text">{FACTION_CATALOG[bossFaction].shortName}</strong> •{' '}
+                <strong className={isNightmare ? 'text-rose-300' : 'text-bb-text'}>
+                  {isNightmare ? 'Кошмар' : 'Обычный'}
+                </strong>
+              </div>
+              <button
+                type="button"
+                data-testid="start-boss-btn"
+                onClick={() => onStartBoss(selectedBossId)}
+                className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider text-white transition active:scale-[0.98] cursor-pointer ${
+                  isNightmare
+                    ? 'bg-gradient-to-r from-rose-600 to-red-700 shadow-[0_0_18px_rgba(225,29,72,0.4)] hover:brightness-110'
+                    : 'bg-gradient-to-r from-rose-500 to-orange-500 shadow-md hover:brightness-110'
+                }`}
+              >
+                <Skull className="h-4 w-4" />
+                <span>В бой: {selectedBoss.name}</span>
               </button>
-            );
-          })}
+            </div>
+          </div>
         </div>
       </section>
+
+      {/* Secret Modes Section (Hidden until at least 1 secret mode is unlocked) */}
+      {classicChessUnlocked && (
+        <section
+          data-testid="secret-modes-section"
+          className="mt-8 rounded-2xl border border-amber-400/35 bg-gradient-to-br from-amber-950/20 via-bb-card to-bb-card p-4"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Trophy className="h-5 w-5 text-amber-300" />
+              <h2 className="text-base font-black tracking-wide text-amber-200 uppercase">
+                Секретные режимы
+              </h2>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-200">
+              Путь к Титану: {unlockedAchCount} / {PLATINUM_ACHIEVEMENTS_TARGET}
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="open-classic-chess-btn"
+              onClick={() => {
+                hapticFeedback('tap');
+                onOpenClassicChess();
+              }}
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-stone-500/45 bg-stone-900/80 p-3.5 text-left transition hover:border-amber-300/70 hover:bg-stone-900 cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-stone-600 bg-stone-800 p-1.5">
+                  <ClassicStauntonIcon kind="king" color="white" className="h-full w-full" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-black text-stone-100 group-hover:text-amber-200">
+                      Обычные шахматы
+                    </span>
+                    <span className="rounded bg-stone-700 px-1.5 py-0.5 text-[9px] font-bold uppercase text-stone-200">
+                      ФИДЕ 8×8
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-stone-400">
+                    Никаких абилок и неона. Только классические правила, ИИ / 2 игрока и деревянный стук фигур.
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 text-xs font-black text-amber-300 transition-transform group-hover:translate-x-0.5">
+                Открыть →
+              </span>
+            </button>
+
+            <div className="flex items-center gap-3 rounded-2xl border border-dashed border-bb-border bg-bb-inset/60 p-3.5 opacity-80">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-bb-border bg-bb-card text-amber-300/70">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-black text-bb-text">
+                  ??? — Секретный Титан (Волна 4)
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-bb-muted">
+                  Соберите все {PLATINUM_ACHIEVEMENTS_TARGET} достижений, чтобы пробудить Оптимуса Прайма.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Faction Roster Showcase — Spacious cards, ZERO text truncation */}
       <section data-testid="faction-roster-section" className="mt-8 pb-6">
@@ -687,26 +913,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             <p className="mt-0.5 text-[11px] text-bb-muted">{rosterMeta.description}</p>
           </div>
 
-          <div className="flex gap-1 rounded-xl border border-bb-border bg-bb-card p-1">
-            {FACTION_ORDER.map((fid) => (
-              <button
-                key={fid}
-                type="button"
-                data-testid={`roster-tab-${fid}`}
-                onClick={() => {
-                  hapticFeedback('tap');
-                  setRosterFaction(fid);
-                }}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
-                  rosterFaction === fid
-                    ? 'bg-bb-accent text-white'
-                    : 'text-bb-muted hover:text-bb-text'
-                }`}
-              >
-                {FACTION_CATALOG[fid].name}
-              </button>
-            ))}
-          </div>
+          <FactionSelector
+            value={rosterFaction}
+            onChange={setRosterFaction}
+            variant="tabs"
+            tone="accent"
+            testIdPrefix="roster-tab"
+            fullNames
+          />
         </div>
 
         {(() => {
@@ -815,6 +1029,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           );
         })()}
       </section>
+
+      {/* Studio Footer with Ineffable Interactive Logo */}
+      <footer className="mt-4 flex flex-col items-center justify-center gap-1.5 border-t border-bb-border/70 py-5 text-center">
+        <IneffableLogo variant="footer" testId="ineffable-logo-menu" />
+        <p className="text-[10.5px] text-bb-muted">
+          Board Breakers v{APP_VERSION} • Multiverse Tactical Arcade
+        </p>
+      </footer>
     </div>
   );
 };

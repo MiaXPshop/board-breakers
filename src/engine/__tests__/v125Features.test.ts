@@ -336,8 +336,8 @@ describe('Board Breakers v1.2.5 — Neutral Corpse Nerf & corpsesEnabled Modifie
     expect(killDisabled.valid).toBe(true);
     expect(killDisabled.state.neutrals).toHaveLength(0);
 
-    // P2P v4 sync_state round-trips modifiers.corpsesEnabled cleanly!
-    expect(PROTOCOL_VERSION).toBe(4);
+    // P2P v5 sync_state round-trips modifiers.corpsesEnabled cleanly!
+    expect(PROTOCOL_VERSION).toBe(5);
     const packet = {
       type: 'sync_state' as const,
       protocolVersion: PROTOCOL_VERSION,

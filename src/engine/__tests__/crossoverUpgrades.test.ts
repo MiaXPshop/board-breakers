@@ -24,6 +24,7 @@ describe('v1.2.0 Crossover Hero Upgrades (Passives + 2nd Active Abilities)', () 
   it('Superman Kryptonian Resilience blocks 1st freeze (CD 4) and Frost Breath freezes enemy in radius 2', () => {
     const state = createChessGame('chess_pvp', 302);
     const vader = findPiece(state.pieces, (p) => p.team === 'white' && p.type === 'bishop');
+    vader.unitId = 'vader';
     const blackSup = findPiece(state.pieces, (p) => p.team === 'black' && p.type === 'queen');
     const whiteSup = findPiece(state.pieces, (p) => p.team === 'white' && p.type === 'queen');
     const blackRook = findPiece(state.pieces, (p) => p.team === 'black' && p.type === 'rook');
@@ -137,6 +138,7 @@ describe('v1.2.0 Crossover Hero Upgrades (Passives + 2nd Active Abilities)', () 
   it('Darth Vader Sith Armor halves Boss damage (CD 3), Saber Throw hits range 3, David Arm Cannon hits range 2', () => {
     const raid = createBossGame('eye_of_cthulhu', 305);
     const vader = findPiece(raid.pieces, (p) => p.type === 'bishop');
+    vader.unitId = 'vader';
     const david = findPiece(raid.pieces, (p) => p.type === 'pawn');
     const ev: GameEvent[] = [];
 

@@ -42,6 +42,7 @@ export const ALL_RANDOM_EVENT_IDS: readonly RandomEventId[] = [
   'turret_crate',
   'holiday',
   'flood',
+  'cat_mutation',
 ] as const;
 
 export const RANDOM_EVENT_LABELS: Record<RandomEventId, string> = {
@@ -59,6 +60,7 @@ export const RANDOM_EVENT_LABELS: Record<RandomEventId, string> = {
   turret_crate: 'Ящик с турелью',
   holiday: 'Праздник (неуязвимость + ×2 ход)',
   flood: 'Потоп',
+  cat_mutation: 'Кошачья мутация',
 };
 
 function getAllFreeCells(state: GameState): Pos[] {
@@ -434,6 +436,27 @@ export function triggerRandomEventById(
         state,
         `Событие «Потоп»: волна сдвинула ${isRow ? `ряд ${boardSize - lineIdx}` : `линию ${formatCoord({ row: 0, col: lineIdx }, boardSize)[0]}`} на 1 клетку!`,
         'warning'
+      );
+      break;
+    }
+
+    case 'cat_mutation': {
+      // Mewgenics Easter Egg: random alive piece gets 2-turn Cat Mutation (1-hit shield + wild adjacent pounce!)
+      const allies = state.pieces.filter((p) => p.team === activeTeam);
+      if (allies.length === 0) return;
+      const nonMutated = allies.filter((p) => (p.catMutationTurns ?? 0) === 0);
+      const picked = pickRandom(state, nonMutated.length > 0 ? nonMutated : allies);
+      picked.catMutationTurns = 2;
+      picked.catShieldActive = true;
+      events.push(
+        { type: 'vfx_burst', kind: 'cat_mutation', pos: { ...picked.pos } },
+        { type: 'floating_text', pos: { ...picked.pos }, text: '🐱 МУТАЦИЯ!', color: 'lime' },
+        { type: 'sound', sfx: 'buffFestive' }
+      );
+      addLog(
+        state,
+        `Событие «Кошачья мутация»: ${getPieceDef(picked).name} мутировал на 2 хода (кошачий щит + дикий рывок на любую соседнюю клетку)!`,
+        'ability'
       );
       break;
     }

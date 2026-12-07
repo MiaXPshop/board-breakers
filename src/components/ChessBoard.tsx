@@ -318,11 +318,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   else if (minion) onHoverEntity({ kind: 'minion', minion });
                   else if (obstacle) onHoverEntity({ kind: 'obstacle', obstacle });
                   else if (bossHere && state.boss) onHoverEntity({ kind: 'boss', boss: state.boss });
+                  else if (lavaZone) onHoverEntity({ kind: 'lava', turnsRemaining: lavaZone.turnsRemaining });
                   else onHoverEntity(null);
                 };
 
                 const hasFireTelegraph = zones.some((z) => z.kind === 'fire_telegraph');
                 const hasSniperSight = zones.some((z) => z.kind === 'sniper_sight');
+                const lavaZone = zones.find((z) => z.kind === 'scorched_lava');
+                const hasScorchedLava = Boolean(lavaZone);
                 const bloodZones = zones.filter((z) => z.kind === 'blood');
                 const bloodZone =
                   bloodZones.length > 0
@@ -454,6 +457,20 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     {hasTurretCrate && (
                       <div className="pointer-events-none absolute inset-1 z-[4] flex items-center justify-center rounded bg-amber-900/50 ring-1 ring-amber-400/70 text-[9px] font-black text-amber-200">
                         ⚙
+                      </div>
+                    )}
+                    {hasScorchedLava && lavaZone && (
+                      <div
+                        data-testid={`lava-cell-${row}-${col}`}
+                        title={`Выжженная лава (${lavaZone.turnsRemaining}х): непроходимая клетка`}
+                        className="pointer-events-none absolute inset-0.5 z-[6] flex flex-col items-center justify-center rounded-md border border-orange-400/80 bg-gradient-to-br from-orange-600/75 via-red-700/80 to-amber-900/85 shadow-[inset_0_0_12px_rgba(251,146,60,0.85)]"
+                      >
+                        <span className="text-[11px] leading-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">
+                          🌋
+                        </span>
+                        <span className="mt-0.5 rounded bg-slate-950/85 px-1 text-[7.5px] font-black text-orange-200">
+                          ЛАВА
+                        </span>
                       </div>
                     )}
 
@@ -800,6 +817,27 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         }`}
                       >
                         🛡{piece.armorStacks}
+                      </span>
+                    )}
+                    {(piece.catMutationTurns ?? 0) > 0 && (
+                      <span
+                        data-testid={`cat-mutation-${piece.id}`}
+                        className={`absolute -left-0.5 -top-0.5 rounded-full bg-lime-950/95 font-black text-lime-300 ring-1 ring-lime-400 ${
+                          isDense ? 'px-0.5 text-[6.5px]' : 'px-1 text-[8px]'
+                        }`}
+                      >
+                        🐱{piece.catShieldActive ? '🛡' : ''}
+                      </span>
+                    )}
+                    {(piece.karmaDamage ?? 0) > 0 && (
+                      <span
+                        data-testid={`karma-${piece.id}`}
+                        title={`Карма (KR): -${piece.karmaDamage} HP в начале следующего хода`}
+                        className={`absolute -left-0.5 -bottom-0.5 rounded bg-fuchsia-950/95 font-mono font-black tracking-tighter text-fuchsia-200 ring-1 ring-fuchsia-400 shadow-[0_0_8px_rgba(217,70,239,0.75)] ${
+                          isDense ? 'px-0.5 text-[6.5px]' : 'px-1 text-[8px]'
+                        }`}
+                      >
+                        KR
                       </span>
                     )}
 

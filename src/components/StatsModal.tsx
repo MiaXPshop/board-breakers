@@ -35,8 +35,11 @@ import {
 import { AVATAR_FRAME_MAP } from '../profile/avatarFrames';
 import {
   ACHIEVEMENT_CATALOG,
+  AchievementFilterTab,
+  PLATINUM_ACHIEVEMENTS_TARGET,
   achievementsManager,
   getAchievementProgress,
+  matchesAchievementFilter,
 } from '../stats/achievements';
 import { BossSprite } from './svg/BossIcons';
 import { InfoTooltip } from './InfoTooltip';
@@ -72,6 +75,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
     playerStats.getLivePlayTimeSeconds()
   );
   const [confirmReset, setConfirmReset] = useState(false);
+  const [achFilter, setAchFilter] = useState<AchievementFilterTab>('all');
   const [, setAchTick] = useState(0);
 
   const abilityNames = useMemo(() => buildAbilityNameMap(), []);
@@ -115,7 +119,13 @@ export const StatsModal: React.FC<StatsModalProps> = ({
   const unlockedCount = achievementsManager.getUnlockedCount();
   const totalAchievements = ACHIEVEMENT_CATALOG.length;
   const unseenCount = achievementsManager.getUnseenCount();
-  const achPercent = Math.round((unlockedCount / Math.max(1, totalAchievements)) * 100);
+  const titanPercent = Math.min(
+    100,
+    Math.round((unlockedCount / PLATINUM_ACHIEVEMENTS_TARGET) * 100)
+  );
+  const filteredAchievements = ACHIEVEMENT_CATALOG.filter((ach) =>
+    matchesAchievementFilter(ach, achFilter)
+  );
 
   const handleSelectTab = (tab: 'stats' | 'achievements') => {
     hapticFeedback('tap');
@@ -231,26 +241,68 @@ export const StatsModal: React.FC<StatsModalProps> = ({
 
         {activeTab === 'achievements' ? (
           <section data-testid="achievements-panel" className="mt-4 space-y-3">
-            {/* Overall Progress Bar */}
-            <div className="rounded-2xl border border-amber-400/35 bg-slate-950/85 p-3">
-              <div className="flex items-center justify-between text-xs font-black">
+            {/* Road to Titan (Optimus Prime: X / 50) Progress Bar */}
+            <div
+              data-testid="achievements-titan-progress"
+              className="rounded-2xl border border-amber-400/35 bg-slate-950/85 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-black">
                 <span className="inline-flex items-center gap-1.5 text-amber-200">
-                  <Trophy className="h-4 w-4 text-amber-400" />
-                  Открыто достижений: {unlockedCount} / {totalAchievements}
+                  <Trophy className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    Путь к Титану (Оптимус Прайм): {unlockedCount} / {PLATINUM_ACHIEVEMENTS_TARGET}
+                  </span>
                 </span>
-                <span className="font-mono text-cyan-300">{achPercent}%</span>
+                <span className="font-mono text-cyan-300">{titanPercent}%</span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-400 via-cyan-400 to-emerald-400 transition-all duration-300"
-                  style={{ width: `${achPercent}%` }}
+                  style={{ width: `${titanPercent}%` }}
                 />
               </div>
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
+                <span>Доступно в Волне 1: {totalAchievements} из {PLATINUM_ACHIEVEMENTS_TARGET}</span>
+                <span>50/50 откроет Титана в Волне 4</span>
+              </div>
+            </div>
+
+            {/* Compact Filter Tabs (zero overflow on 360px) */}
+            <div
+              data-testid="achievements-filter-bar"
+              className="grid grid-cols-5 gap-1 rounded-xl border border-slate-800 bg-slate-950/90 p-1"
+            >
+              {(
+                [
+                  ['all', 'Все'],
+                  ['progress', 'Прогресс'],
+                  ['hardcore', 'Хардкор'],
+                  ['special', 'Особые'],
+                  ['secret', '???'],
+                ] as const
+              ).map(([fid, lbl]) => (
+                <button
+                  key={fid}
+                  type="button"
+                  data-testid={`ach-filter-${fid}`}
+                  onClick={() => {
+                    hapticFeedback('tap');
+                    setAchFilter(fid);
+                  }}
+                  className={`min-h-[30px] rounded-lg px-1 py-1 text-[10.5px] font-black transition cursor-pointer ${
+                    achFilter === fid
+                      ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/60'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
             </div>
 
             {/* Achievements List */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {ACHIEVEMENT_CATALOG.map((ach) => {
+              {filteredAchievements.map((ach) => {
                 const unlocked = achievementsManager.isUnlocked(ach.id);
                 const unlockedAt = achievementsManager.getUnlockedAt(ach.id);
                 const hiddenSecret = Boolean(ach.secret && !unlocked);
@@ -269,7 +321,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                     className={`flex flex-col justify-between gap-2 rounded-2xl border p-3 transition ${
                       unlocked
                         ? 'border-amber-400/50 bg-slate-950/90 shadow-[0_0_16px_rgba(251,191,36,0.08)]'
-                        : 'border-slate-800 bg-slate-950/55 opacity-80'
+                        : 'border-slate-800 bg-slate-950/55 opacity-85'
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
@@ -285,7 +337,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
                           <h4 className="truncate text-xs font-black text-white">
-                            {hiddenSecret ? 'Секретное достижение' : ach.title}
+                            {hiddenSecret ? '??? (Секретное)' : ach.title}
                           </h4>
                           {unlocked ? (
                             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -293,8 +345,10 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                             <Lock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                           )}
                         </div>
-                        <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                          {hiddenSecret ? '??? (откроется при особом действии)' : ach.description}
+                        <p className={`mt-0.5 text-[11px] leading-snug ${hiddenSecret ? 'italic text-slate-400/90' : 'text-slate-400'}`}>
+                          {hiddenSecret
+                            ? (ach.secretHint ?? '??? (откроется при особом действии)')
+                            : ach.description}
                         </p>
                       </div>
                     </div>
@@ -319,7 +373,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                       </div>
                     )}
 
-                    {/* Reward Frame Badge & Unlock Date */}
+                    {/* Reward Frame / Mode Badge & Unlock Date */}
                     <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[10px]">
                       {rewardFrame ? (
                         <button
@@ -341,9 +395,25 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                           <Sparkles className="h-3 w-3 shrink-0" />
                           <span>Рамка: {rewardFrame.name}</span>
                         </button>
+                      ) : ach.rewardModeLabel && unlocked ? (
+                        <span
+                          data-testid={`achievement-reward-mode-${ach.id}`}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200 ring-1 ring-emerald-400/40"
+                        >
+                          <Sparkles className="h-3 w-3 shrink-0" />
+                          <span>{ach.rewardModeLabel}</span>
+                        </span>
                       ) : (
                         <span className="text-slate-500">
-                          {ach.secret ? 'Секретная' : ach.category === 'mastery' ? 'Мастерство' : 'Прогресс'}
+                          {ach.secret
+                            ? 'Секретная'
+                            : ach.category === 'hardcore'
+                              ? 'Хардкор'
+                              : ach.category === 'mastery'
+                                ? 'Мастерство'
+                                : ach.category === 'special'
+                                  ? 'Особое'
+                                  : 'Прогресс'}
                         </span>
                       )}
 
@@ -536,6 +606,12 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                     <div className="mt-0.5 text-[10px] text-amber-300">
                       Рекорд: {b.bestTurns !== null ? `${b.bestTurns} ход.` : '—'}
                     </div>
+                    {(b.nightmareWins > 0 || b.nightmareLosses > 0) && (
+                      <div className="mt-0.5 text-[10px] font-bold text-rose-300">
+                        Кошмар: {b.nightmareWins}В / {b.nightmareLosses}П
+                        {b.nightmareBestTurns !== null ? ` • ${b.nightmareBestTurns}х` : ''}
+                      </div>
+                    )}
                   </div>
                 </div>
               );

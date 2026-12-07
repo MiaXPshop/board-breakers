@@ -13,7 +13,8 @@ export type HoveredEntity =
   | { kind: 'piece'; piece: Piece; isBossMode: boolean }
   | { kind: 'boss'; boss: BossState }
   | { kind: 'minion'; minion: Minion }
-  | { kind: 'obstacle'; obstacle: Obstacle };
+  | { kind: 'obstacle'; obstacle: Obstacle }
+  | { kind: 'lava'; turnsRemaining: number };
 
 interface PieceTooltipProps {
   entity: HoveredEntity | null;
@@ -201,6 +202,22 @@ export const PieceTooltip: React.FC<PieceTooltipProps> = ({ entity }) => {
           )}
         </div>
         <span className="text-slate-300">Двигается на 1 клетку к ближайшему герою и атакует вплотную.</span>
+      </div>
+    );
+  }
+
+  if (entity.kind === 'lava') {
+    return (
+      <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-500/50 bg-obsidian-900 px-3.5 py-2 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="font-bold text-orange-300">🌋 Выжженная лава (Стена Плоти)</span>
+          <span className="rounded bg-orange-950/80 px-1.5 py-0.5 text-orange-200 ring-1 ring-orange-400/40">
+            Осталось ходов: {entity.turnsRemaining}
+          </span>
+        </div>
+        <span className="text-slate-300">
+          Непроходимая клетка после лазерного залпа Стены Плоти в режиме «Кошмар».
+        </span>
       </div>
     );
   }

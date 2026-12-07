@@ -1,6 +1,6 @@
 import { StorageLike } from '../audio/audioSettings';
 import { ALL_ABILITY_IDS } from '../engine/characters';
-import { AbilityId, BossId, GameMode, Team } from '../engine/types';
+import { AbilityId, BossDifficulty, BossId, GameMode, Team } from '../engine/types';
 import { subscribeAppLifecycle } from '../platform/device';
 
 export const PLAYER_STATS_STORAGE_KEY = 'board_breakers_player_stats';
@@ -8,7 +8,7 @@ export const PLAYER_STATS_SCHEMA_VERSION = 1;
 export const PLAYTIME_AUTOSAVE_INTERVAL_MS = 15_000;
 
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.5';
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.0';
 
 export interface CompetitiveModeStats {
   games: number;
@@ -27,6 +27,9 @@ export interface BossEncounterStats {
   losses: number;
   attempts: number;
   bestTurns: number | null;
+  nightmareWins: number;
+  nightmareLosses: number;
+  nightmareBestTurns: number | null;
 }
 
 export interface PlayerStats {
@@ -58,6 +61,7 @@ export interface MatchResultInput {
   winner: 'white' | 'black' | 'boss';
   localTeam?: Team;
   bossId?: BossId;
+  bossDifficulty?: BossDifficulty;
   turns?: number;
 }
 
@@ -112,9 +116,33 @@ export function createEmptyPlayerStats(nowIso: string): PlayerStats {
       bossRaid: { games: 0, wins: 0, losses: 0 },
     },
     bosses: {
-      eye_of_cthulhu: { wins: 0, losses: 0, attempts: 0, bestTurns: null },
-      wall_of_flesh: { wins: 0, losses: 0, attempts: 0, bestTurns: null },
-      sans: { wins: 0, losses: 0, attempts: 0, bestTurns: null },
+      eye_of_cthulhu: {
+        wins: 0,
+        losses: 0,
+        attempts: 0,
+        bestTurns: null,
+        nightmareWins: 0,
+        nightmareLosses: 0,
+        nightmareBestTurns: null,
+      },
+      wall_of_flesh: {
+        wins: 0,
+        losses: 0,
+        attempts: 0,
+        bestTurns: null,
+        nightmareWins: 0,
+        nightmareLosses: 0,
+        nightmareBestTurns: null,
+      },
+      sans: {
+        wins: 0,
+        losses: 0,
+        attempts: 0,
+        bestTurns: null,
+        nightmareWins: 0,
+        nightmareLosses: 0,
+        nightmareBestTurns: null,
+      },
     },
     piecesCaptured: 0,
     abilitiesUsed: 0,
@@ -166,10 +194,25 @@ function parseBossStats(raw: unknown): BossEncounterStats {
     typeof bestRaw === 'number' && Number.isFinite(bestRaw) && bestRaw >= 1
       ? Math.floor(bestRaw)
       : null;
+  const nmBestRaw = rec.nightmareBestTurns;
+  const nightmareBestTurns =
+    typeof nmBestRaw === 'number' && Number.isFinite(nmBestRaw) && nmBestRaw >= 1
+      ? Math.floor(nmBestRaw)
+      : null;
   const wins = nonNegInt(rec.wins);
   const losses = nonNegInt(rec.losses);
   const attempts = Math.max(wins + losses, nonNegInt(rec.attempts));
-  return { wins, losses, attempts, bestTurns };
+  const nightmareWins = nonNegInt(rec.nightmareWins);
+  const nightmareLosses = nonNegInt(rec.nightmareLosses);
+  return {
+    wins,
+    losses,
+    attempts,
+    bestTurns,
+    nightmareWins,
+    nightmareLosses,
+    nightmareBestTurns,
+  };
 }
 
 export function loadPlayerStats(
@@ -520,16 +563,29 @@ export class PlayerStatsManager {
 
       if (input.mode === 'boss_raid' && input.bossId) {
         const bossEntry = this.stats.bosses[input.bossId];
+        const isNightmare = input.bossDifficulty === 'nightmare';
         bossEntry.attempts += 1;
         if (didWin) {
           bossEntry.wins += 1;
+          if (isNightmare) {
+            bossEntry.nightmareWins += 1;
+          }
           if (typeof input.turns === 'number' && Number.isFinite(input.turns) && input.turns >= 1) {
             const turnsInt = Math.floor(input.turns);
             bossEntry.bestTurns =
               bossEntry.bestTurns === null ? turnsInt : Math.min(bossEntry.bestTurns, turnsInt);
+            if (isNightmare) {
+              bossEntry.nightmareBestTurns =
+                bossEntry.nightmareBestTurns === null
+                  ? turnsInt
+                  : Math.min(bossEntry.nightmareBestTurns, turnsInt);
+            }
           }
         } else {
           bossEntry.losses += 1;
+          if (isNightmare) {
+            bossEntry.nightmareLosses += 1;
+          }
         }
       }
     }

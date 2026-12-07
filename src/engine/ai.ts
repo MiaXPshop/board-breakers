@@ -281,6 +281,11 @@ function evaluateAbilityActionBonus(
   }
 
   if (action.abilityId === 'silent_slash') return 28;
+  if (action.abilityId === 'ora_rush') return 38;
+  if (action.abilityId === 'star_platinum_the_world' && action.target) {
+    const victim = getPieceAt(prevState, action.target);
+    return victim ? 30 + Math.min(80, getPieceDef(victim).aiValue * 0.1) : 18;
+  }
 
   if (action.abilityId === 'get_over_here' && action.target) {
     const victim = getPieceAt(prevState, action.target);

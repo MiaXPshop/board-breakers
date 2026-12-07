@@ -6,7 +6,7 @@ import { AbilityId, GameAction, GameEvent, GameState, Pos, Team, UnitId } from '
 import { PeerProfileSummary, sanitizePeerProfileSummary } from '../profile/playerProfile';
 
 export const ROOM_PREFIX = 'bb-';
-export const PROTOCOL_VERSION = 4 as const;
+export const PROTOCOL_VERSION = 5 as const;
 export const PUBLIC_GAME_URL = 'https://miaxpshop.github.io/board-breakers/';
 const ROOM_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -283,6 +283,33 @@ function isValidPieceExtraFields(piece: unknown): boolean {
   ) {
     return false;
   }
+  if (
+    piece.menacingShieldCd !== undefined &&
+    (typeof piece.menacingShieldCd !== 'number' ||
+      !Number.isInteger(piece.menacingShieldCd) ||
+      piece.menacingShieldCd < 0)
+  ) {
+    return false;
+  }
+  if (
+    piece.catMutationTurns !== undefined &&
+    (typeof piece.catMutationTurns !== 'number' ||
+      !Number.isInteger(piece.catMutationTurns) ||
+      piece.catMutationTurns < 0)
+  ) {
+    return false;
+  }
+  if (
+    piece.karmaDamage !== undefined &&
+    (typeof piece.karmaDamage !== 'number' ||
+      !Number.isInteger(piece.karmaDamage) ||
+      piece.karmaDamage < 0)
+  ) {
+    return false;
+  }
+  if (piece.catShieldActive !== undefined && typeof piece.catShieldActive !== 'boolean') {
+    return false;
+  }
   return true;
 }
 
@@ -360,6 +387,9 @@ function isValidGameStateShape(val: unknown): val is GameState {
       val.mode === 'chess_pvp' ||
       val.mode === 'chess_ai' ||
       val.mode === 'boss_raid') &&
+    (val.bossDifficulty === undefined ||
+      val.bossDifficulty === 'normal' ||
+      val.bossDifficulty === 'nightmare') &&
     typeof val.turnNumber === 'number' &&
     Number.isInteger(val.turnNumber) &&
     val.turnNumber >= 1 &&
@@ -590,11 +620,11 @@ export function formatPeerErrorMessage(errorType?: string, fallbackMessage?: str
     case 'browser-incompatible':
       return 'Ваш браузер не поддерживает WebRTC для P2P-игры. Используйте современный Chrome, Firefox, Edge или Safari.';
     case 'webrtc':
-      return 'Не удалось установить прямое WebRTC-соединение (возможен строгий NAT/файрвол).';
+      return 'Не удалось установить WebRTC-соединение (возможен строгий NAT, мобильная сеть или VPN). Попробуйте отключить VPN или сменить сеть.';
     case 'invalid-id':
       return 'Некорректный формат кода комнаты.';
     case 'timeout':
-      return 'Превышено время ожидания подключения к комнате (12 сек). Проверьте код и попробуйте снова.';
+      return 'Превышено время ожидания подключения к комнате (12 сек). Проверьте код, интернет или отключите VPN и попробуйте снова.';
     default:
       return fallbackMessage && fallbackMessage.trim().length > 0
         ? fallbackMessage

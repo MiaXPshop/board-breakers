@@ -156,6 +156,7 @@ export function isCellFree(state: GameState, pos: Pos, ignorePieceId?: string): 
   if (!inBounds(pos, size)) return false;
   if (isBossAt(state.boss, pos)) return false;
   if (state.obstacles.some((o) => samePos(o.pos, pos))) return false;
+  if (hasZoneKindAt(state, pos, 'scorched_lava')) return false;
   if (state.minions.some((m) => samePos(m.pos, pos))) return false;
   if ((state.neutrals ?? []).some((n) => samePos(n.pos, pos))) return false;
   if (state.pieces.some((p) => p.id !== ignorePieceId && samePos(p.pos, pos))) return false;

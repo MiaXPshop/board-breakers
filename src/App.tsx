@@ -4,7 +4,15 @@ import { AchievementToast } from './components/AchievementToast';
 import { AudioControl } from './components/AudioControl';
 import { BoardConstructorModal } from './components/BoardConstructorModal';
 import { BugReportModal } from './components/BugReportModal';
+import {
+  CURRENT_CHANGELOG_VERSION,
+  ChangelogModal,
+  ChangelogWelcomeOverlay,
+  hasSeenChangelog,
+  markChangelogSeen,
+} from './components/ChangelogModal';
 import { ActiveLungeAnim, ChessBoard } from './components/ChessBoard';
+import { ClassicChessView } from './components/ClassicChessView';
 import { FloatingPopup } from './components/FloatingNumbers';
 import { FriendsModal } from './components/FriendsModal';
 import { GameOverModal, OnlineRematchProps } from './components/GameOverModal';
@@ -19,13 +27,16 @@ import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { HoveredEntity, PieceTooltip } from './components/PieceTooltip';
 import { ProductivityModal } from './components/ProductivityModal';
 import { ProfileModal } from './components/ProfileModal';
+import { RobloxKickModal } from './components/RobloxKickModal';
 import { RoomInviteBanner } from './components/RoomInviteBanner';
 import { OnlineHudInfo, Sidebar } from './components/Sidebar';
 import { StatsModal } from './components/StatsModal';
 import { ThemeControl } from './components/ThemeControl';
 import { WinterEffectsLayer } from './components/WinterEffectsLayer';
 import { WinterToggleButton } from './components/WinterToggleButton';
+import { subscribeRobloxEasterEgg } from './components/svg/IneffableLogo';
 import { HolidayGarland } from './components/svg/WinterOverlays';
+import { subscribeTheme } from './theme/themeSettings';
 import { useWinterMode } from './theme/winterSettings';
 import {
   ActiveAfterimageVfx,
@@ -47,6 +58,7 @@ import {
 } from './engine/board';
 import './engine/events';
 import { getActiveAbilities } from './engine/characters';
+import { UNIT_CATALOG, isKingUnit } from './engine/factions';
 import { getCorpseCommandTargets } from './engine/factions/madnessLogic';
 import {
   applyGameAction,
@@ -57,6 +69,7 @@ import {
 import { getLegalMoves } from './engine/moves';
 import {
   AbilityId,
+  BossDifficulty,
   BossId,
   CustomBoardSetup,
   DEFAULT_MATCH_MODIFIERS,
@@ -70,6 +83,7 @@ import {
   UnitId,
 } from './engine/types';
 import { FriendEntry, friendsManager } from './network/friends';
+import { ResolvedIceConfig } from './network/iceConfig';
 import {
   P2PConnectionStatus,
   P2PSession,
@@ -93,7 +107,7 @@ import {
   PeerProfileSummary,
   playerProfile,
 } from './profile/playerProfile';
-import { achievementsManager } from './stats/achievements';
+import { achievementsManager, evaluateMatchEndAchievements } from './stats/achievements';
 import {
   HapticKind,
   dispatchBackNavigation,
@@ -124,7 +138,7 @@ import {
 type ActiveMatchConfig =
   | { kind: 'chess'; vsAi: boolean }
   | { kind: 'online' }
-  | { kind: 'boss'; bossId: BossId; faction: FactionId };
+  | { kind: 'boss'; bossId: BossId; faction: FactionId; difficulty: BossDifficulty };
 
 const ACTION_PENDING_TIMEOUT_MS = 4500;
 
@@ -153,6 +167,13 @@ export const App: React.FC = () => {
   const [unseenAchievementsCount, setUnseenAchievementsCount] = useState<number>(() =>
     achievementsManager.getUnseenCount()
   );
+  const [classicChessUnlocked, setClassicChessUnlocked] = useState<boolean>(() =>
+    achievementsManager.isUnlocked('old_school')
+  );
+  const [classicChessOpen, setClassicChessOpen] = useState<boolean>(false);
+  const [changelogOpen, setChangelogOpen] = useState<boolean>(false);
+  const [robloxKickOpen, setRobloxKickOpen] = useState<boolean>(false);
+  const [iceConfigInfo, setIceConfigInfo] = useState<ResolvedIceConfig | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<IncomingRoomInvite | null>(null);
   const [invitingFriendId, setInvitingFriendId] = useState<string | null>(null);
   const [inviteFeedback, setInviteFeedback] = useState<{
@@ -164,6 +185,16 @@ export const App: React.FC = () => {
   const pendingInviteFriendRef = useRef<FriendEntry | null>(null);
   const localKingSavedThisMatchRef = useRef<boolean>(false);
   const matchPlayedInWinterRef = useRef<boolean>(false);
+  const isCustomSetupThisMatchRef = useRef<boolean>(false);
+  const initialAllyCountRef = useRef<number>(0);
+  const initialEnemyCountRef = useRef<number>(0);
+  const initialAllyDistinctFactionsRef = useRef<number>(1);
+  const themeChangesThisMatchRef = useRef<number>(0);
+  const trackSwitchesThisMatchRef = useRef<number>(0);
+  const usedTheWorldThisMatchRef = useRef<boolean>(false);
+  const raidAlwaysSilentRef = useRef<boolean>(false);
+  const turnStartedAtRef = useRef<number>(Date.now());
+  const hadDeepThoughtRef = useRef<boolean>(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingElapsedMs, setRecordingElapsedMs] = useState(0);
   const [recordedClip, setRecordedClip] = useState<RecordedMatchClip | null>(null);
@@ -172,6 +203,7 @@ export const App: React.FC = () => {
   const [whiteFaction, setWhiteFaction] = useState<FactionId>('crossover');
   const [blackFaction, setBlackFaction] = useState<FactionId>('crossover');
   const [bossFaction, setBossFaction] = useState<FactionId>('crossover');
+  const [bossDifficulty, setBossDifficulty] = useState<BossDifficulty>('normal');
   const [modifiers, setModifiers] = useState<MatchModifiers>({ ...DEFAULT_MATCH_MODIFIERS });
   const corpsesManualOverrideRef = useRef(false);
 
@@ -216,6 +248,9 @@ export const App: React.FC = () => {
   const initialRoomFromUrl = useMemo(
     () => (typeof window !== 'undefined' ? extractRoomCodeFromSearch(window.location.search) : null),
     []
+  );
+  const [changelogWelcomeOpen, setChangelogWelcomeOpen] = useState<boolean>(
+    () => !initialRoomFromUrl && !hasSeenChangelog(CURRENT_CHANGELOG_VERSION)
   );
   const [lobbyOpen, setLobbyOpen] = useState<boolean>(Boolean(initialRoomFromUrl));
   const [lobbyInitialTab, setLobbyInitialTab] = useState<'create' | 'join'>(
@@ -278,6 +313,36 @@ export const App: React.FC = () => {
     });
     const unsubAch = achievementsManager.subscribe(() => {
       setUnseenAchievementsCount(achievementsManager.getUnseenCount());
+      setClassicChessUnlocked(achievementsManager.isUnlocked('old_school'));
+    });
+    const unsubRoblox = subscribeRobloxEasterEgg(() => {
+      setRobloxKickOpen(true);
+    });
+    const unsubTheme = subscribeTheme(() => {
+      if (stateRef.current && !stateRef.current.winner) {
+        themeChangesThisMatchRef.current += 1;
+        if (themeChangesThisMatchRef.current >= 5) {
+          achievementsManager.unlock('theme_indecisive');
+        }
+      }
+    });
+    const unsubTrack = soundEngine.onTrackSwitch(() => {
+      if (stateRef.current && !stateRef.current.winner) {
+        trackSwitchesThisMatchRef.current += 1;
+        if (trackSwitchesThisMatchRef.current >= 10) {
+          achievementsManager.unlock('dj_panic');
+        }
+      }
+    });
+    const unsubAudio = soundEngine.subscribe((settings) => {
+      if (
+        stateRef.current &&
+        stateRef.current.mode === 'boss_raid' &&
+        !stateRef.current.winner &&
+        (!settings.musicMuted || !settings.sfxMuted)
+      ) {
+        raidAlwaysSilentRef.current = false;
+      }
     });
 
     const presence = createDefaultFriendPresenceManager({
@@ -296,6 +361,10 @@ export const App: React.FC = () => {
       unsubProfile();
       unsubFriends();
       unsubAch();
+      unsubRoblox();
+      unsubTheme();
+      unsubTrack();
+      unsubAudio();
       presence.dispose();
       if (presenceRef.current === presence) {
         presenceRef.current = null;
@@ -307,54 +376,91 @@ export const App: React.FC = () => {
     stateRef.current = gameState;
   }, [gameState]);
 
-  const beginNewMatchTracking = useCallback(() => {
-    matchIdRef.current += 1;
-    lastGuestActionRef.current = null;
-    localKingSavedThisMatchRef.current = false;
-    matchPlayedInWinterRef.current = winterEnabledRef.current;
-  }, []);
+  const beginNewMatchTracking = useCallback(
+    (initialState?: GameState, localTeam: Team = 'white', isCustomSetup = false) => {
+      matchIdRef.current += 1;
+      lastGuestActionRef.current = null;
+      localKingSavedThisMatchRef.current = false;
+      matchPlayedInWinterRef.current = winterEnabledRef.current;
+      isCustomSetupThisMatchRef.current = isCustomSetup;
+      themeChangesThisMatchRef.current = 0;
+      trackSwitchesThisMatchRef.current = 0;
+      usedTheWorldThisMatchRef.current = false;
+      turnStartedAtRef.current = Date.now();
+      hadDeepThoughtRef.current = false;
 
-  const recordCompletedMatchOnce = useCallback((state: GameState, localTeam: Team) => {
-    if (!state.winner) return;
-    if (matchIdRef.current === 0 || recordedMatchIdRef.current === matchIdRef.current) return;
-    recordedMatchIdRef.current = matchIdRef.current;
+      const audioSettings = soundEngine.getSettings();
+      raidAlwaysSilentRef.current = audioSettings.musicMuted && audioSettings.sfxMuted;
 
-    playerStats.recordMatchResult({
-      mode: state.mode,
-      winner: state.winner,
-      localTeam,
-      bossId: state.boss?.id,
-      turns: state.stats.turns,
-    });
-
-    // Unlock situational achievements strictly for the local player's outcome/actions!
-    if (matchPlayedInWinterRef.current || winterEnabledRef.current) {
-      achievementsManager.unlock('winter_match');
-    }
-
-    const didLocalWin =
-      state.mode === 'chess_online'
-        ? state.winner === localTeam
-        : state.mode === 'chess_pvp'
-          ? state.winner === 'white' || state.winner === 'black'
-          : state.winner === 'white';
-
-    if (didLocalWin) {
-      if (state.mode === 'boss_raid') {
-        if (state.factions.white === 'tf2') {
-          achievementsManager.unlock('boss_tf2');
-        } else if (state.factions.white === 'madness') {
-          achievementsManager.unlock('boss_madness');
+      if (initialState) {
+        const myTeam: Team = initialState.mode === 'chess_online' ? localTeam : 'white';
+        const allies = initialState.pieces.filter((p) => p.team === myTeam);
+        const enemies = initialState.pieces.filter((p) => p.team !== myTeam);
+        initialAllyCountRef.current = allies.length;
+        initialEnemyCountRef.current = enemies.length;
+        const distinctFactions = new Set<string>();
+        for (const p of allies) {
+          const def = p.unitId ? UNIT_CATALOG[p.unitId] : undefined;
+          if (def?.faction) distinctFactions.add(def.faction);
         }
+        initialAllyDistinctFactionsRef.current = distinctFactions.size;
+      } else {
+        initialAllyCountRef.current = 0;
+        initialEnemyCountRef.current = 0;
+        initialAllyDistinctFactionsRef.current = 1;
       }
-      if (state.boardSize === 12) {
-        achievementsManager.unlock('constructor_12x12_win');
+    },
+    []
+  );
+
+  const recordCompletedMatchOnce = useCallback(
+    (prevState: GameState | null, state: GameState, localTeam: Team) => {
+      if (!state.winner) return;
+      if (matchIdRef.current === 0 || recordedMatchIdRef.current === matchIdRef.current) return;
+      recordedMatchIdRef.current = matchIdRef.current;
+
+      const effectiveBossDifficulty =
+        state.mode === 'boss_raid'
+          ? state.bossDifficulty ?? state.boss?.difficulty ?? 'normal'
+          : undefined;
+
+      playerStats.recordMatchResult({
+        mode: state.mode,
+        winner: state.winner,
+        localTeam,
+        bossId: state.boss?.id,
+        bossDifficulty: effectiveBossDifficulty,
+        turns: state.stats.turns,
+      });
+
+      const myTeam: Team = state.mode === 'chess_online' ? localTeam : 'white';
+      const preState = prevState ?? state;
+      const preAllies = preState.pieces.filter((p) => p.team === myTeam);
+      const preEnemies = preState.pieces.filter((p) => p.team !== myTeam);
+
+      const earned = evaluateMatchEndAchievements({
+        state,
+        localTeam,
+        isCustomSetup: isCustomSetupThisMatchRef.current,
+        initialAllyCount: initialAllyCountRef.current,
+        initialEnemyCount: initialEnemyCountRef.current,
+        initialAllyDistinctFactions: initialAllyDistinctFactionsRef.current,
+        preVictoryAllyPiecesCount: preAllies.length,
+        preVictoryAllyOnlyKing: preAllies.length === 1 && isKingUnit(preAllies[0]),
+        preVictoryEnemyPiecesCount: preEnemies.length,
+        localKingSaved: localKingSavedThisMatchRef.current,
+        playedInWinter: matchPlayedInWinterRef.current || winterEnabledRef.current,
+        usedTheWorld: usedTheWorldThisMatchRef.current,
+        raidAlwaysSilent: raidAlwaysSilentRef.current,
+        hadDeepThought: hadDeepThoughtRef.current,
+      });
+
+      for (const achId of earned) {
+        achievementsManager.unlock(achId);
       }
-      if (localKingSavedThisMatchRef.current) {
-        achievementsManager.unlock('king_clutch_win');
-      }
-    }
-  }, []);
+    },
+    []
+  );
 
   const recordActionStats = useCallback(
     (
@@ -396,12 +502,45 @@ export const App: React.FC = () => {
           (prevState.mode === 'chess_online' && prevState.activeTeam === localTeam);
 
         if (isLocalHumanAction) {
+          if (action && Date.now() - turnStartedAtRef.current >= 120_000) {
+            hadDeepThoughtRef.current = true;
+          }
+
           if (action?.type === 'USE_ABILITY') {
             playerStats.recordAbilityUse(action.abilityId);
+            if (action.abilityId === 'star_platinum_the_world') {
+              usedTheWorldThisMatchRef.current = true;
+            }
           }
 
           if (action?.type === 'LURE_CORPSE' && events.some((ev) => ev.type === 'capture')) {
             achievementsManager.unlock('corpse_finisher');
+          }
+
+          // Special capture achievements (Jotaro vs Vader, King vs King, Cat Mutation kill)
+          const captureEvents = events.filter(
+            (ev): ev is Extract<GameEvent, { type: 'capture' }> => ev.type === 'capture'
+          );
+          if (captureEvents.length > 0 && action && ('pieceId' in action)) {
+            const attacker = prevState.pieces.find((p) => p.id === action.pieceId);
+            if (attacker) {
+              if ((attacker.catMutationTurns ?? 0) > 0) {
+                achievementsManager.unlock('mewgenics_breeder');
+              }
+              for (const capEv of captureEvents) {
+                const victim = prevState.pieces.find(
+                  (p) => p.team !== attacker.team && samePos(p.pos, capEv.pos)
+                );
+                if (victim) {
+                  if (attacker.unitId === 'jotaro' && victim.unitId === 'vader') {
+                    achievementsManager.unlock('roster_swap');
+                  }
+                  if (isKingUnit(attacker) && isKingUnit(victim)) {
+                    achievementsManager.unlock('king_duel');
+                  }
+                }
+              }
+            }
           }
 
           if (prevState.mode === 'boss_raid') {
@@ -413,16 +552,28 @@ export const App: React.FC = () => {
               playerStats.recordPiecesCaptured(defeatedDelta);
             }
           } else {
-            const captureCount = events.filter((ev) => ev.type === 'capture').length;
-            if (captureCount > 0) {
-              playerStats.recordPiecesCaptured(captureCount);
+            if (captureEvents.length > 0) {
+              playerStats.recordPiecesCaptured(captureEvents.length);
             }
           }
+        }
+
+        // Reset local turn stopwatch whenever turn hands back to local player or round advances
+        const nextIsLocalTurn =
+          nextState.mode === 'boss_raid'
+            ? nextState.turnNumber !== prevState.turnNumber
+            : nextState.mode === 'chess_online'
+              ? nextState.activeTeam === localTeam && prevState.activeTeam !== localTeam
+              : nextState.mode === 'chess_ai'
+                ? nextState.activeTeam === 'white' && prevState.activeTeam !== 'white'
+                : nextState.activeTeam !== prevState.activeTeam;
+        if (nextIsLocalTurn) {
+          turnStartedAtRef.current = Date.now();
         }
       }
 
       // 3. Deduplicated match completion recording
-      recordCompletedMatchOnce(nextState, localTeam);
+      recordCompletedMatchOnce(prevState, nextState, localTeam);
     },
     [recordCompletedMatchOnce]
   );
@@ -834,8 +985,6 @@ export const App: React.FC = () => {
       clearTransientVisuals();
       setRematchStatus('idle');
       soundEngine.play('uiClick');
-      beginNewMatchTracking();
-
       const fresh = createChessGame('chess_online', {
         whiteFaction,
         blackFaction,
@@ -843,6 +992,7 @@ export const App: React.FC = () => {
         customSetup: customSetupRef.current,
         seed: generateMatchSeed(),
       });
+      beginNewMatchTracking(fresh, nextHostTeam, Boolean(customSetupRef.current));
       hostCommitAndBroadcast(fresh, [], nextHostTeam, nextGuestTeam);
     },
     [
@@ -934,7 +1084,14 @@ export const App: React.FC = () => {
           const isFreshMatch = !msg.state.winner && (wasGameOver || !prevState);
 
           if (isFreshMatch) {
-            beginNewMatchTracking();
+            const inferredCustom =
+              msg.state.boardSize !== 8 ||
+              msg.state.pieces.length !== 32 ||
+              msg.state.pieces.some((p) => {
+                const def = p.unitId ? UNIT_CATALOG[p.unitId] : undefined;
+                return Boolean(def?.isSpecial);
+              });
+            beginNewMatchTracking(msg.state, msg.guestTeam, inferredCustom);
             clearTransientVisuals();
             setRematchStatus('idle');
           }
@@ -1037,6 +1194,9 @@ export const App: React.FC = () => {
 
     const session = createHostSession({
       localProfile: playerProfile.getPeerSummary(),
+      onIceConfigResolved: (cfg) => {
+        setIceConfigInfo(cfg);
+      },
       onPeerProfile: (profile) => {
         setPeerProfile(profile);
         friendsManager.updateFriendProfile(profile, true);
@@ -1062,7 +1222,6 @@ export const App: React.FC = () => {
         setStatsOpen(false);
         setMatchConfig({ kind: 'online' });
         setRematchStatus('idle');
-        beginNewMatchTracking();
 
         const fresh = createChessGame('chess_online', {
           whiteFaction,
@@ -1071,6 +1230,7 @@ export const App: React.FC = () => {
           customSetup: customSetupRef.current,
           seed: generateMatchSeed(),
         });
+        beginNewMatchTracking(fresh, 'white', Boolean(customSetupRef.current));
         hostCommitAndBroadcast(fresh, [], 'white', 'black');
       },
       onMessage: handleHostIncomingMessage,
@@ -1125,6 +1285,9 @@ export const App: React.FC = () => {
 
       const session = joinGuestSession(code, {
         localProfile: playerProfile.getPeerSummary(),
+        onIceConfigResolved: (cfg) => {
+          setIceConfigInfo(cfg);
+        },
         onPeerProfile: (profile) => {
           setPeerProfile(profile);
           friendsManager.updateFriendProfile(profile, true);
@@ -1345,7 +1508,6 @@ export const App: React.FC = () => {
       setPendingPromotion(null);
       setSelectedCorpseId(null);
       customSetupRef.current = customSetup;
-      beginNewMatchTracking();
       const fresh = createChessGame(vsAi ? 'chess_ai' : 'chess_pvp', {
         whiteFaction,
         blackFaction,
@@ -1353,6 +1515,7 @@ export const App: React.FC = () => {
         customSetup,
         seed: generateMatchSeed(),
       });
+      beginNewMatchTracking(fresh, 'white', Boolean(customSetup));
       stateRef.current = fresh;
       setMatchConfig({ kind: 'chess', vsAi });
       setGameState(fresh);
@@ -1390,8 +1553,9 @@ export const App: React.FC = () => {
   );
 
   const startBossMatch = useCallback(
-    (bossId: BossId, factionOverride?: FactionId) => {
+    (bossId: BossId, factionOverride?: FactionId, difficultyOverride?: BossDifficulty) => {
       const faction = factionOverride ?? bossFaction;
+      const difficulty = difficultyOverride ?? bossDifficulty;
       soundEngine.play('uiClick');
       hapticFeedback('tap');
       destroyOnlineSession(true);
@@ -1399,16 +1563,23 @@ export const App: React.FC = () => {
       clearTransientVisuals();
       setStatsOpen(false);
       setSelectedCorpseId(null);
-      beginNewMatchTracking();
-      const fresh = createBossGame(bossId, undefined, faction);
+      const fresh = createBossGame(bossId, undefined, faction, difficulty);
+      beginNewMatchTracking(fresh, 'white', false);
       stateRef.current = fresh;
-      setMatchConfig({ kind: 'boss', bossId, faction });
+      setMatchConfig({ kind: 'boss', bossId, faction, difficulty });
       setGameState(fresh);
       setSelectedPieceId(null);
       setActiveAbilityId(null);
       setAiThinking(false);
     },
-    [beginNewMatchTracking, bossFaction, clearTransientVisuals, destroyOnlineSession, stripRoomQueryParam]
+    [
+      beginNewMatchTracking,
+      bossDifficulty,
+      bossFaction,
+      clearTransientVisuals,
+      destroyOnlineSession,
+      stripRoomQueryParam,
+    ]
   );
 
   const handleRematch = useCallback(() => {
@@ -1417,7 +1588,7 @@ export const App: React.FC = () => {
     if (matchConfig.kind === 'chess') {
       startChessMatch(matchConfig.vsAi, customSetupRef.current);
     } else {
-      startBossMatch(matchConfig.bossId, matchConfig.faction);
+      startBossMatch(matchConfig.bossId, matchConfig.faction, matchConfig.difficulty);
     }
   }, [matchConfig, startBossMatch, startChessMatch, stopRecordingSafely]);
 
@@ -1436,6 +1607,13 @@ export const App: React.FC = () => {
     setActiveAbilityId(null);
     setAiThinking(false);
   }, [clearTransientVisuals, destroyOnlineSession, stopRecordingSafely, stripRoomQueryParam]);
+
+  // Always reset viewport scroll to top when entering a match or Classic Chess
+  useEffect(() => {
+    if (typeof window !== 'undefined' && (gameState || classicChessOpen)) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [Boolean(gameState), classicChessOpen]);
 
   // Dynamic music mood & boss intensity sync (menu / chess / boss + Phase 2 adrenaline boost)
   useEffect(() => {
@@ -1634,6 +1812,10 @@ export const App: React.FC = () => {
             setSelectedCorpseId(null);
             return;
           }
+          const clickedEnemy = getPieceAt(gameState, pos);
+          if (clickedEnemy && clickedEnemy.team !== gameState.activeTeam && isKingUnit(clickedEnemy)) {
+            achievementsManager.unlock('corpse_king_try');
+          }
           setSelectedCorpseId(null);
         }
 
@@ -1721,6 +1903,9 @@ export const App: React.FC = () => {
       const inspectObstacle = getObstacleAt(gameState, pos);
       const inspectBoss =
         isBossMode && gameState.boss && isBossAt(gameState.boss, pos) ? gameState.boss : null;
+      const inspectLava = (gameState.zones ?? []).find(
+        (z) => z.kind === 'scorched_lava' && samePos(z.pos, pos)
+      );
 
       const entityToInspect: HoveredEntity | null = inspectPiece
         ? { kind: 'piece', piece: inspectPiece, isBossMode }
@@ -1730,7 +1915,9 @@ export const App: React.FC = () => {
             ? { kind: 'obstacle', obstacle: inspectObstacle }
             : inspectBoss
               ? { kind: 'boss', boss: inspectBoss }
-              : null;
+              : inspectLava
+                ? { kind: 'lava', turnsRemaining: inspectLava.turnsRemaining }
+                : null;
 
       if (entityToInspect) {
         soundEngine.play('uiClick');
@@ -1769,7 +1956,18 @@ export const App: React.FC = () => {
     dispatchAction({ type: 'MOVE_PIECE', pieceId, to, promotionUnitId: unitId });
   };
 
-  // Main Menu Screen (+ optional Online P2P Lobby, Profile, Friends, Productivity, Stats & Constructor Modals)
+  // Secret Mode #1: Classic FIDE Chess (completely isolated from arcade mechanics/music)
+  if (!gameState && classicChessOpen) {
+    return (
+      <>
+        <AchievementToast />
+        <ClassicChessView onBackToMenu={() => setClassicChessOpen(false)} />
+        <RobloxKickModal isOpen={robloxKickOpen} onClose={() => setRobloxKickOpen(false)} />
+      </>
+    );
+  }
+
+  // Main Menu Screen (+ optional Online P2P Lobby, Profile, Friends, Productivity, Stats, Changelog & Constructor Modals)
   if (!gameState) {
     return (
       <>
@@ -1784,18 +1982,30 @@ export const App: React.FC = () => {
           whiteFaction={whiteFaction}
           blackFaction={blackFaction}
           bossFaction={bossFaction}
+          bossDifficulty={bossDifficulty}
           modifiers={modifiers}
           playerProfile={localProfile}
           friendsCount={friendsCount}
           unseenAchievementsCount={unseenAchievementsCount}
+          classicChessUnlocked={classicChessUnlocked}
           onChangeWhiteFaction={setWhiteFaction}
           onChangeBlackFaction={setBlackFaction}
           onChangeBossFaction={setBossFaction}
+          onChangeBossDifficulty={setBossDifficulty}
           onChangeModifiers={handleChangeModifiers}
           onStartChess={(vsAi) => startChessMatch(vsAi, null)}
           onOpenOnlineLobby={() => handleOpenOnlineLobby(false)}
           onOpenConstructor={() => setConstructorOpen(true)}
           onStartBoss={startBossMatch}
+          onOpenClassicChess={() => {
+            soundEngine.play('uiClick');
+            setClassicChessOpen(true);
+          }}
+          onOpenChangelog={() => {
+            soundEngine.unlockAudio();
+            setChangelogWelcomeOpen(false);
+            setChangelogOpen(true);
+          }}
           onOpenProfile={() => {
             soundEngine.play('uiClick');
             setProfileOpen(true);
@@ -1819,9 +2029,14 @@ export const App: React.FC = () => {
             status={onlineStatus}
             roomCode={onlineRoomCode}
             errorMessage={onlineError}
+            iceConfigInfo={iceConfigInfo}
             localProfile={localProfile}
             invitingFriendId={invitingFriendId}
             inviteFeedback={inviteFeedback}
+            whiteFaction={whiteFaction}
+            blackFaction={blackFaction}
+            onChangeWhiteFaction={setWhiteFaction}
+            onChangeBlackFaction={setBlackFaction}
             modifiers={modifiers}
             onChangeModifiers={handleChangeModifiers}
             onInviteFriend={handleInviteFriend}
@@ -1860,6 +2075,17 @@ export const App: React.FC = () => {
           onClose={() => setConstructorOpen(false)}
           onLaunchMatch={handleLaunchFromConstructor}
         />
+        <ChangelogWelcomeOverlay
+          isOpen={changelogWelcomeOpen && !changelogOpen && !lobbyOpen}
+          onOpenChangelog={() => {
+            markChangelogSeen(CURRENT_CHANGELOG_VERSION);
+            setChangelogWelcomeOpen(false);
+            setChangelogOpen(true);
+          }}
+          onDismiss={() => setChangelogWelcomeOpen(false)}
+        />
+        <ChangelogModal isOpen={changelogOpen} onClose={() => setChangelogOpen(false)} />
+        <RobloxKickModal isOpen={robloxKickOpen} onClose={() => setRobloxKickOpen(false)} />
       </>
     );
   }
@@ -2240,6 +2466,7 @@ export const App: React.FC = () => {
         recordedClip={recordedClip}
         onClose={() => setBugReportOpen(false)}
       />
+      <RobloxKickModal isOpen={robloxKickOpen} onClose={() => setRobloxKickOpen(false)} />
       </div>
     </>
   );

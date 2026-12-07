@@ -619,7 +619,10 @@
   .bb-frame-blood-pulse,
   .bb-frame-frost-shimmer,
   .bb-frame-dj-glow,
-  .bb-frame-prism-pulse {
+  .bb-frame-prism-pulse,
+  .bb-frame-menacing-pulse,
+  .bb-frame-nightmare-pulse,
+  .bb-rain-drop {
     animation: none !important;
   }
 }
@@ -659,4 +662,42 @@
 
 .bb-frame-prism-pulse {
   animation: bb-frame-glow-pulse 2.9s ease-in-out infinite;
+}
+
+.bb-frame-menacing-pulse {
+  animation: bb-frame-glow-pulse 2.1s ease-in-out infinite;
+}
+
+.bb-frame-nightmare-pulse {
+  animation: bb-frame-glow-pulse 1.9s ease-in-out infinite;
+}
+
+/* Changelog atmospheric rain backdrop (pure GPU transform) */
+@keyframes bb-rain-fall {
+  0% {
+    transform: translate3d(0, -15vh, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.48;
+  }
+  85% {
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate3d(-14px, 108vh, 0);
+    opacity: 0;
+  }
+}
+
+.bb-rain-drop {
+  position: absolute;
+  top: -12vh;
+  width: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(186, 230, 253, 0) 0%, rgba(186, 230, 253, 0.72) 100%);
+  will-change: transform;
+  animation-name: bb-rain-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }

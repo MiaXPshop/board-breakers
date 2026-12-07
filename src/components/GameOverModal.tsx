@@ -186,6 +186,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         >
           {title}
         </h2>
+        {isBossMode && state.bossDifficulty === 'nightmare' && (
+          <div className="mt-1.5 flex justify-center">
+            <span
+              data-testid="gameover-nightmare-badge"
+              className="inline-flex items-center gap-1 rounded-full bg-red-700 px-2.5 py-0.5 text-[10.5px] font-black uppercase tracking-wider text-white shadow-[0_0_14px_rgba(220,38,38,0.55)] ring-1 ring-rose-300/60"
+            >
+              🔥 СЛОЖНОСТЬ: КОШМАР
+            </span>
+          </div>
+        )}
         <p className="mt-1.5 text-xs text-slate-300 sm:text-sm">{state.winReason}</p>
 
         {/* Online Players VS Strip + 1-click Add Friend */}
@@ -341,9 +351,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   {whiteFactionName} vs {blackFactionName}
                 </span>
               ) : (
-                <span className="rounded-md bg-rose-950/70 px-2 py-0.5 text-rose-200 ring-1 ring-rose-500/35">
-                  Босс: {state.boss?.name}
-                </span>
+                <>
+                  <span className="rounded-md bg-rose-950/70 px-2 py-0.5 text-rose-200 ring-1 ring-rose-500/35">
+                    Босс: {state.boss?.name}
+                  </span>
+                  {state.bossDifficulty === 'nightmare' && (
+                    <span className="rounded-md bg-red-700 px-2 py-0.5 text-white ring-1 ring-rose-300/60">
+                      КОШМАР
+                    </span>
+                  )}
+                </>
               )}
               {modifierBadges.map((b) => (
                 <span

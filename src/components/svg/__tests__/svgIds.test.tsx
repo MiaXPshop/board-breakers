@@ -8,6 +8,8 @@ import { PlayerAvatar } from '../../PlayerAvatar';
 import { VfxOverlay } from '../../VfxOverlay';
 import { BossSprite, GasterBlasterIcon } from '../BossIcons';
 import { BloodDropIcon, CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../CharacterIcons';
+import { ClassicStauntonIcon } from '../ClassicStauntonIcons';
+import { IneffableLogo } from '../IneffableLogo';
 import { HolidayGarland, PieceSnowCapOverlay, SantaHatOverlay } from '../WinterOverlays';
 
 function collectSvgIdsAndRefs(markup: string): {
@@ -91,8 +93,8 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
     );
 
     const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
-    expect(ids.length).toBe(types.length * 4 * 2);
-    expect(refs.length).toBe(types.length * 4 * 2);
+    expect(ids.length).toBeGreaterThanOrEqual(types.length * 4 * 2);
+    expect(refs.length).toBeGreaterThanOrEqual(types.length * 4 * 2);
     expect(duplicates).toEqual([]);
     expect(unresolvedRefs).toEqual([]);
   });
@@ -134,8 +136,8 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
     );
 
     const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
-    expect(ids.length).toBe(ALL_UNIT_IDS.length * 2 * 2);
-    expect(refs.length).toBe(ALL_UNIT_IDS.length * 2 * 2);
+    expect(ids.length).toBeGreaterThanOrEqual(ALL_UNIT_IDS.length * 2 * 2);
+    expect(refs.length).toBeGreaterThanOrEqual(ALL_UNIT_IDS.length * 2 * 2);
     expect(duplicates).toEqual([]);
     expect(unresolvedRefs).toEqual([]);
   });
@@ -218,6 +220,29 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
     const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
     expect(ids.length).toBeGreaterThanOrEqual(10);
     expect(refs.length).toBeGreaterThanOrEqual(10);
+    expect(duplicates).toEqual([]);
+    expect(unresolvedRefs).toEqual([]);
+  });
+
+  it('generates unique <defs> IDs across multiple IneffableLogo and ClassicStauntonIcon instances', () => {
+    const kinds = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'] as const;
+    const markup = renderToStaticMarkup(
+      <div>
+        <IneffableLogo variant="footer" />
+        <IneffableLogo variant="header" />
+        <IneffableLogo variant="compact" />
+        {kinds.map((kind) => (
+          <React.Fragment key={kind}>
+            <ClassicStauntonIcon kind={kind} color="white" />
+            <ClassicStauntonIcon kind={kind} color="black" />
+          </React.Fragment>
+        ))}
+      </div>
+    );
+
+    const { ids, duplicates, refs, unresolvedRefs } = collectSvgIdsAndRefs(markup);
+    expect(ids.length).toBeGreaterThanOrEqual(18);
+    expect(refs.length).toBeGreaterThanOrEqual(18);
     expect(duplicates).toEqual([]);
     expect(unresolvedRefs).toEqual([]);
   });

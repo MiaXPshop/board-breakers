@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { MatchModifiers } from '../engine/types';
+import { FactionId, MatchModifiers } from '../engine/types';
 import { FriendEntry, friendsManager } from '../network/friends';
+import { ResolvedIceConfig, getCachedRtcConfiguration, resolveRtcConfiguration } from '../network/iceConfig';
 import { P2PConnectionStatus } from '../network/p2p';
 import { buildRoomInviteUrl, normalizeRoomCode } from '../network/protocol';
 import { PeerProfileSummary } from '../profile/playerProfile';
@@ -23,9 +24,11 @@ import {
   PlusCircle,
   Send,
   Share2,
+  ShieldCheck,
   Users,
   Wifi,
 } from 'lucide-react';
+import { FactionSelector } from './FactionSelector';
 import { InfoTooltip } from './InfoTooltip';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -35,9 +38,14 @@ interface OnlineLobbyModalProps {
   status: P2PConnectionStatus | 'idle';
   roomCode: string;
   errorMessage: string | null;
+  iceConfigInfo?: ResolvedIceConfig | null;
   localProfile?: PeerProfileSummary;
   invitingFriendId?: string | null;
   inviteFeedback?: { friendId: string; ok: boolean; text: string } | null;
+  whiteFaction?: FactionId;
+  blackFaction?: FactionId;
+  onChangeWhiteFaction?: (faction: FactionId) => void;
+  onChangeBlackFaction?: (faction: FactionId) => void;
   modifiers?: MatchModifiers;
   onChangeModifiers?: React.Dispatch<React.SetStateAction<MatchModifiers>>;
   onInviteFriend?: (friend: FriendEntry) => void;
@@ -53,9 +61,14 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   status,
   roomCode,
   errorMessage,
+  iceConfigInfo = null,
   localProfile,
   invitingFriendId = null,
   inviteFeedback = null,
+  whiteFaction,
+  blackFaction,
+  onChangeWhiteFaction,
+  onChangeBlackFaction,
   modifiers,
   onChangeModifiers,
   onInviteFriend,
@@ -69,10 +82,27 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   const [localValidationError, setLocalValidationError] = useState<string | null>(null);
   const [copiedMode, setCopiedMode] = useState<'none' | 'code' | 'link' | 'shared'>('none');
   const [friends, setFriends] = useState<FriendEntry[]>(() => friendsManager.getFriends());
+  const [resolvedIce, setResolvedIce] = useState<ResolvedIceConfig>(
+    () => iceConfigInfo ?? getCachedRtcConfiguration()
+  );
   const isTouch = useIsTouchDevice();
   const showNativeShare = (isTouch || isNativeApp()) && canNativeShare();
 
   useBackHandler(true, onClose, 30);
+
+  useEffect(() => {
+    if (iceConfigInfo) {
+      setResolvedIce(iceConfigInfo);
+      return;
+    }
+    let active = true;
+    void resolveRtcConfiguration().then((cfg) => {
+      if (active) setResolvedIce(cfg);
+    });
+    return () => {
+      active = false;
+    };
+  }, [iceConfigInfo]);
 
   useEffect(() => {
     return friendsManager.subscribe((st) => setFriends(st.friends));
@@ -159,14 +189,27 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 </h2>
                 <InfoTooltip
                   testId="help-online-p2p"
-                  title="Онлайн P2P v4"
-                  ariaLabel="Подробнее о P2P v4"
-                  content="Прямое соединение без сервера. Протокол v4 автоматически проверяет совпадение версий игры у обоих игроков и передаёт общий rngSeed и все модификаторы (включая Трупы) — партии работают 100% синхронно."
+                  title="Онлайн P2P v5"
+                  ariaLabel="Подробнее о P2P v5"
+                  content="Прямое соединение без сервера с поддержкой TURN Relay (для VPN и разных мобильных сетей). Протокол v5 автоматически проверяет совпадение версий игры у обоих игроков и передаёт общий rngSeed и все модификаторы — партии работают 100% синхронно."
                 />
               </div>
-              <p className="text-[11px] text-slate-400">
-                Прямое WebRTC-соединение через PeerJS без сервера
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                <p className="text-[11px] text-slate-400">
+                  WebRTC P2P v5 • PeerJS
+                </p>
+                <span
+                  data-testid="lobby-ice-badge"
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    resolvedIce.hasTurn
+                      ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/35'
+                      : 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/35'
+                  }`}
+                >
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                  <span>{resolvedIce.label}</span>
+                </span>
+              </div>
             </div>
           </div>
 
@@ -234,14 +277,23 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
           </button>
         </div>
 
-        {/* Error Alert */}
+        {/* Error Alert + Friendly VPN/NAT Hint */}
         {displayedError && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-500/50 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200"
+            data-testid="lobby-error-alert"
+            className="mt-4 space-y-2 rounded-2xl border border-rose-500/50 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-            <span>{displayedError}</span>
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <span>{displayedError}</span>
+            </div>
+            <div className="rounded-xl border border-amber-400/25 bg-slate-950/60 px-2.5 py-2 text-[11px] leading-relaxed text-amber-200/90">
+              <strong>Совет при VPN / разных сетях:</strong>{' '}
+              {resolvedIce.hasTurn
+                ? 'TURN Relay включён, но строгий корпоративный фаервол или нестабильный VPN могут блокировать UDP/WebRTC. Попробуйте сменить сервер VPN или переподключиться к Wi-Fi.'
+                : 'Сейчас активен режим «Только STUN». Если вы и соперник используете VPN или мобильный 4G/5G NAT, отключите VPN на одном устройстве или подключитесь к Wi-Fi.'}
+            </div>
           </div>
         )}
 
@@ -385,13 +437,46 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
                 <p className="mt-3 text-sm font-bold text-slate-200">
                   Регистрация комнаты в PeerJS...
                 </p>
-                <p className="mt-1 text-xs text-slate-400">Подключаемся через публичные STUN-серверы</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {resolvedIce.hasTurn
+                    ? 'Используем STUN + TURN Relay для обхода NAT/VPN'
+                    : 'Подключаемся через расширенный пул STUN-серверов'}
+                </p>
               </div>
             ) : (
               <div className="rounded-2xl border border-slate-800 bg-slate-950/75 p-4 text-center sm:p-5">
                 <p className="text-xs leading-relaxed text-slate-300">
                   Вы станете <strong className="text-cyan-300">Хостом (Белые)</strong>. После создания комнаты отправьте другу 5-значный код или прямую ссылку с <code className="text-cyan-300">?room=...</code>.
                 </p>
+
+                {whiteFaction && blackFaction && onChangeWhiteFaction && onChangeBlackFaction && (
+                  <div className="mt-3.5 grid grid-cols-1 gap-2 rounded-xl border border-slate-800 bg-slate-900/75 p-2.5 text-left">
+                    <div>
+                      <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-cyan-300">
+                        Фракция Белых (Хост)
+                      </div>
+                      <FactionSelector
+                        value={whiteFaction}
+                        onChange={onChangeWhiteFaction}
+                        variant="grid"
+                        tone="accent"
+                        testIdPrefix="lobby-white-faction"
+                      />
+                    </div>
+                    <div>
+                      <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-rose-300">
+                        Фракция Чёрных (Гость)
+                      </div>
+                      <FactionSelector
+                        value={blackFaction}
+                        onChange={onChangeBlackFaction}
+                        variant="grid"
+                        tone="rose"
+                        testIdPrefix="lobby-black-faction"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {modifiers && onChangeModifiers && (
                   <div

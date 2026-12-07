@@ -8,7 +8,7 @@ import {
   toPresencePeerId,
 } from '../profile/playerProfile';
 import { FriendsManager, friendsManager } from './friends';
-import { PUBLIC_ICE_SERVERS } from './p2p';
+import { getCachedRtcConfiguration, warmUpIceConfig } from './iceConfig';
 import { PROTOCOL_VERSION, normalizeRoomCode } from './protocol';
 
 export const PRESENCE_CACHE_TTL_MS = 45_000;
@@ -239,9 +239,7 @@ function defaultCreatePeer(id?: string, options?: Record<string, unknown>): Pres
 function createPresencePeerOptions(): Record<string, unknown> {
   return {
     debug: 0,
-    config: {
-      iceServers: PUBLIC_ICE_SERVERS,
-    },
+    config: getCachedRtcConfiguration().config,
   };
 }
 
@@ -352,6 +350,7 @@ export class FriendPresenceManager {
     }
 
     if (this.startupDelayMs > 0) {
+      void warmUpIceConfig();
       this.startupTimer = globalThis.setTimeout(() => {
         this.startupTimer = null;
         this.syncPersonalChannelWithPrivacy();

@@ -207,8 +207,8 @@ describe('Board Breakers v1.2.5 Part 2 — Profile, Photo Compression & P2P v4',
     expect(badMime.ok).toBe(false);
   });
 
-  it('keeps P2P PROTOCOL_VERSION = 4 backward-compatible while validating optional hello.profile', () => {
-    expect(PROTOCOL_VERSION).toBe(4);
+  it('keeps P2P PROTOCOL_VERSION = 5 backward-compatible while validating optional hello.profile', () => {
+    expect(PROTOCOL_VERSION).toBe(5);
 
     // Part 1 client without profile field
     const legacyHello = parseP2PMessage({ type: 'hello', version: 4, appVersion: '1.2.5' });
@@ -253,8 +253,8 @@ describe('Board Breakers v1.2.5 Part 2 — Profile, Photo Compression & P2P v4',
 
 describe('Board Breakers v1.2.5 Part 2 — Achievements & Reward Frames', () => {
   it('retroactively credits cumulative achievements silently without toast spam and unlocks 6 reward frames', () => {
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(16);
-    expect(ALL_AVATAR_FRAME_IDS).toHaveLength(9);
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(41);
+    expect(ALL_AVATAR_FRAME_IDS).toHaveLength(11);
 
     const store = createMemoryStorage();
     const toasts: string[] = [];

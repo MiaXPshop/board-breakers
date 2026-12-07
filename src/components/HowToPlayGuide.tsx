@@ -15,6 +15,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { IneffableLogo } from './svg/IneffableLogo';
 
 export type GuideTabId = 'basics' | 'factions' | 'events' | 'boss' | 'constructor_p2p';
 
@@ -26,7 +27,7 @@ interface HowToPlayGuideProps {
 const GUIDE_TABS: ReadonlyArray<{ id: GuideTabId; label: string; shortLabel: string }> = [
   { id: 'basics', label: 'Основы', shortLabel: 'Основы' },
   { id: 'factions', label: 'Фракции', shortLabel: 'Фракции' },
-  { id: 'events', label: 'События (14)', shortLabel: 'События' },
+  { id: 'events', label: 'События (15)', shortLabel: 'События' },
   { id: 'boss', label: 'Босс-рейд', shortLabel: 'Боссы' },
   { id: 'constructor_p2p', label: 'Конструктор и P2P', shortLabel: 'P2P / Ред.' },
 ];
@@ -159,8 +160,10 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
                 и непрямым взрывам) + Блок обсидиана + Взрыв ТНТ.
               </li>
               <li>
-                <strong className="text-bb-text">Дарт Вейдер:</strong> Броня ситха (поглощение удара раз
-                в 3х) + Удушье Силой + Бросок меча.
+                <strong className="text-bb-text">Джотаро Кудзё (Star Platinum):</strong> Угрожающе
+                (ゴゴゴ — первый удар по нему в Босс-рейде ослаблен, а взятие в Шахматах ускоряет КД) +
+                Ора-Ора (серия ударов с пробитием брони и обсидиана) + Star Platinum: The World
+                (остановка цели на 1 ход / сбитие уворота босса). <em>Дарт Вейдер полностью сохранён в Конструкторе и «Полном хаосе» до Волны 2 (Звёздные войны).</em>
               </li>
               <li>
                 <strong className="text-bb-text">Дэвид Мартинес:</strong> Кибер-импланты (иммунитет к
@@ -343,7 +346,7 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
           <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
             <div className="mb-2 flex items-center gap-1.5 text-xs font-black text-amber-300">
               <Zap className="h-3.5 w-3.5" />
-              Все 14 случайных событий (каждые 3 или 2 раунда)
+              Все 15 случайных событий (каждые 3 или 2 раунда)
             </div>
             <div className="grid gap-1.5 sm:grid-cols-2">
               {RANDOM_EVENT_GUIDE_ITEMS.map((ev) => (
@@ -383,6 +386,12 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
                 При атаке босса герой наносит урон и <strong className="text-bb-text">отскакивает назад</strong>{' '}
                 на свою клетку. Все активки, пассивки, турели Инженера (блок рывка Глаза!) и
                 воскрешение Джебуса работают против боссов!
+              </li>
+              <li>
+                <strong className="text-rose-300">Сложность «Кошмар»:</strong> переключается в карточке
+                Босс-рейда — динамичные элитные механики вместо раздутого HP (+15% урон, Фаза 2 с 60% HP):
+                Глаз Ктулху (185 HP, 2 Слуги, перекрёстный рывок и вампиризм +12 HP), Стена Плоти (210 HP,
+                ежеходный сдвиг во 2-й фазе и выжженная лава), Санс (6 уворотов, охота на Короля и Карма KR -6 HP).
               </li>
               <li>
                 <strong className="text-amber-300">Защищай Короля!</strong> Если погибает ваш Король
@@ -446,19 +455,20 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
           </div>
 
           <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/15 p-2.5">
-            <div className="text-xs font-black text-emerald-300">Онлайн P2P v3 (без сервера)</div>
+            <div className="text-xs font-black text-emerald-300">Онлайн P2P v5 + TURN Relay</div>
             <ul className="mt-1 space-y-1">
               <li>
                 Хост создаёт комнату и отправляет другу 5-значный код или пригласительную ссылку{' '}
                 <code className="rounded bg-bb-card px-1 text-emerald-300">?room=КОД</code>.
               </li>
               <li>
-                <strong className="text-bb-text">Проверка версий:</strong> протокол v3 сверяет версии
-                обоих клиентов при подключении и защищает от рассинхрона со старыми сборками.
+                <strong className="text-bb-text">Проверка версий и TURN:</strong> протокол v5 сверяет
+                версии клиентов и поддерживает TURN Relay + расширенный пул STUN для стабильной связи
+                через VPN и мобильные сети.
               </li>
               <li>
                 <strong className="text-bb-text">Общий PRNG:</strong> Хост передаёт единый{' '}
-                <code className="rounded bg-bb-card px-1 text-bb-text">rngSeed</code> — все 14 событий,
+                <code className="rounded bg-bb-card px-1 text-bb-text">rngSeed</code> — все 15 событий,
                 действия дикого Трупа и телепорты на обоих устройствах совпадают на 100%. Поддерживаются
                 Конструктор и реванш со сменой цветов!
               </li>
@@ -512,7 +522,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
                 Как играть в Board Breakers
               </h2>
               <p className="text-[11px] text-bb-muted">
-                Полный справочник механик, фракций, 14 событий, боссов и P2P v3
+                Полный справочник механик, фракций, 15 событий, боссов и P2P v5
               </p>
             </div>
           </div>
@@ -531,6 +541,10 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
         </div>
 
         <HowToPlayGuide initialTab={initialTab} />
+
+        <div className="mt-4 flex items-center justify-center border-t border-bb-border pt-3">
+          <IneffableLogo variant="footer" testId="ineffable-logo-guide" />
+        </div>
       </div>
     </div>
   );

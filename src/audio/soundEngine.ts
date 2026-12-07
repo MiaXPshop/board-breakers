@@ -712,6 +712,7 @@ export class ArcadeSoundEngine {
 
   private settings: AudioSettings;
   private listeners = new Set<SettingsListener>();
+  private trackSwitchListeners = new Set<() => void>();
   private lastPlayedAt = new Map<SfxName, number>();
 
   // Decoded local studio SFX cache (keyed by relative path, covering all 53 files)
@@ -742,7 +743,10 @@ export class ArcadeSoundEngine {
   private unlockListenersAttached = false;
   private gestureHandler: (() => void) | null = null;
   private isBackgroundPaused = false;
-  private isPreviewPaused = false;
+  private pausedOverlays = new Set<string>();
+  private get isPreviewPaused(): boolean {
+    return this.pausedOverlays.size > 0;
+  }
   private unsubscribeLifecycle: (() => void) | null = null;
   private desiredMood: MusicMood = 'menu';
   private activeMood: MusicMood | null = null;
@@ -822,6 +826,10 @@ export class ArcadeSoundEngine {
 
   public isPausedForBackground(): boolean {
     return this.isBackgroundPaused;
+  }
+
+  public isUnlocked(): boolean {
+    return this.unlocked;
   }
 
   public isPendingMusicUnlock(): boolean {
@@ -925,20 +933,36 @@ export class ArcadeSoundEngine {
     return this.customStore.getTrackBlob(id);
   }
 
-  public pauseMusicForPreview(): void {
-    if (this.isPreviewPaused) return;
-    this.isPreviewPaused = true;
+  public onTrackSwitch(listener: () => void): () => void {
+    this.trackSwitchListeners.add(listener);
+    return () => {
+      this.trackSwitchListeners.delete(listener);
+    };
+  }
+
+  public pauseMusicForOverlay(reason: string): void {
+    const wasPaused = this.pausedOverlays.size > 0;
+    this.pausedOverlays.add(reason);
+    if (wasPaused) return;
     this.musicPlayToken += 1;
     this.sequencer.stop();
     this.pauseAllDecksForSuspension();
   }
 
-  public resumeMusicAfterPreview(): void {
-    if (!this.isPreviewPaused) return;
-    this.isPreviewPaused = false;
+  public resumeMusicAfterOverlay(reason: string): void {
+    if (!this.pausedOverlays.delete(reason)) return;
+    if (this.pausedOverlays.size > 0) return;
     if (!this.isBackgroundPaused && this.unlocked && !this.settings.musicMuted && this.settings.musicVolume > 0) {
       this.syncMusicPlayback(true);
     }
+  }
+
+  public pauseMusicForPreview(): void {
+    this.pauseMusicForOverlay('__preview__');
+  }
+
+  public resumeMusicAfterPreview(): void {
+    this.resumeMusicAfterOverlay('__preview__');
   }
 
   public async refreshCustomTracks(): Promise<CustomTrackMeta[]> {
@@ -1235,6 +1259,10 @@ export class ArcadeSoundEngine {
 
     if (mood === this.desiredMood) {
       this.syncMusicPlayback(true);
+    }
+
+    for (const listener of this.trackSwitchListeners) {
+      listener();
     }
 
     return nextMeta;

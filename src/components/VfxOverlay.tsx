@@ -449,6 +449,22 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
               </g>
             );
 
+          case 'ora_rush':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#7e22ce" strokeWidth="26" strokeOpacity="0.45" strokeLinecap="round" />
+                <line x1={a.x + nx * 16} y1={a.y + ny * 16} x2={b.x + nx * 14} y2={b.y + ny * 14} stroke="#c084fc" strokeWidth="8" strokeDasharray="16 10" strokeLinecap="round" />
+                <line x1={a.x - nx * 16} y1={a.y - ny * 16} x2={b.x - nx * 14} y2={b.y - ny * 14} stroke="#e879f9" strokeWidth="8" strokeDasharray="14 12" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#facc15" strokeWidth="6" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="32" fill="#a855f7" fillOpacity="0.45" stroke="#facc15" strokeWidth="4" />
+                <polygon
+                  points={`${b.x},${b.y - 24} ${b.x + 8},${b.y - 8} ${b.x + 24},${b.y} ${b.x + 8},${b.y + 8} ${b.x},${b.y + 24} ${b.x - 8},${b.y + 8} ${b.x - 24},${b.y} ${b.x - 8},${b.y - 8}`}
+                  fill="#fef08a"
+                  fillOpacity="0.88"
+                />
+              </g>
+            );
+
           case 'eye_dash':
           default:
             return (
@@ -790,6 +806,54 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
                 <g className="animate-whirl">
                   <circle r="42" fill="#581c87" fillOpacity="0.35" stroke="#c084fc" strokeWidth="6" strokeDasharray="16 10" />
                   <circle r="24" fill="#7e22ce" fillOpacity="0.45" stroke="#22d3ee" strokeWidth="4" strokeDasharray="10 8" />
+                </g>
+              </g>
+            );
+
+          case 'time_stop':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="66" fill="#3b0764" fillOpacity="0.34" stroke="#e879f9" strokeWidth="6" strokeDasharray="14 8" />
+                  <circle r="44" fill="#0f172a" fillOpacity="0.45" stroke="#22d3ee" strokeWidth="4" />
+                  <circle r="24" fill="none" stroke="#facc15" strokeWidth="3.5" />
+                  {/* Clock hands frozen in stopped time */}
+                  <line x1="0" y1="0" x2="0" y2="-28" stroke="#fef08a" strokeWidth="4.5" strokeLinecap="round" />
+                  <line x1="0" y1="0" x2="20" y2="10" stroke="#e0f2fe" strokeWidth="3.5" strokeLinecap="round" />
+                  <circle r="5" fill="#ffffff" />
+                </g>
+              </g>
+            );
+
+          case 'menacing':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-beam-fade">
+                  <circle r="44" fill="#7e22ce" fillOpacity="0.2" stroke="#c084fc" strokeWidth="3" strokeDasharray="8 8" />
+                  <text x="-34" y="-14" fill="#e879f9" stroke="#3b0764" strokeWidth="1.5" fontSize="22" fontWeight="900">
+                    ゴ
+                  </text>
+                  <text x="14" y="-22" fill="#c084fc" stroke="#3b0764" strokeWidth="1.5" fontSize="26" fontWeight="900">
+                    ゴ
+                  </text>
+                  <text x="16" y="28" fill="#a855f7" stroke="#3b0764" strokeWidth="1.5" fontSize="20" fontWeight="900">
+                    ゴ
+                  </text>
+                </g>
+              </g>
+            );
+
+          case 'cat_mutation':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="46" fill="#84cc16" fillOpacity="0.22" stroke="#a3e635" strokeWidth="5" strokeDasharray="10 8" />
+                  <circle r="26" fill="none" stroke="#f472b6" strokeWidth="4" />
+                  {/* Cat ear silhouette burst */}
+                  <polygon points="-18,-10 -24,-30 -6,-18" fill="#a3e635" />
+                  <polygon points="18,-10 24,-30 6,-18" fill="#a3e635" />
+                  <circle cx="-8" cy="2" r="4" fill="#f472b6" />
+                  <circle cx="8" cy="2" r="4" fill="#f472b6" />
                 </g>
               </g>
             );

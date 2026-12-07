@@ -42,6 +42,10 @@ const FRAME_RING_STYLES: Record<AvatarFrameId, string> = {
     'bb-frame-dj-glow bg-gradient-to-tr from-fuchsia-500 via-slate-900 to-cyan-400 ring-1 ring-fuchsia-400/75 shadow-[0_0_16px_rgba(217,70,239,0.48)]',
   grand_tactician:
     'bb-frame-prism-pulse bg-gradient-to-tr from-emerald-400 via-cyan-300 to-amber-400 ring-1 ring-emerald-200/85 shadow-[0_0_18px_rgba(52,211,153,0.52)]',
+  menacing_jojo:
+    'bb-frame-menacing-pulse bg-gradient-to-tr from-purple-700 via-fuchsia-500 to-amber-300 ring-1 ring-purple-300/80 shadow-[0_0_18px_rgba(168,85,247,0.58)]',
+  nightmare_aura:
+    'bb-frame-nightmare-pulse bg-gradient-to-br from-rose-600 via-red-800 to-black ring-1 ring-rose-400/85 shadow-[0_0_20px_rgba(225,29,72,0.62)]',
 };
 
 /**
@@ -202,6 +206,75 @@ const FrameOrnamentOverlay: React.FC<{ frameId: AvatarFrameId }> = ({ frameId })
           points="63,32 58,29 58,35"
           fill={`url(#${prismId})`}
         />
+      </svg>
+    );
+  }
+
+  if (frameId === 'menacing_jojo') {
+    const jojoId = `bb-frame-jojo-${uid}`;
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="pointer-events-none absolute -inset-[10%] h-[120%] w-[120%]"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={jojoId} x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#e879f9" />
+            <stop offset="55%" stopColor="#a855f7" />
+            <stop offset="100%" stopColor="#facc15" />
+          </linearGradient>
+        </defs>
+        <circle
+          cx="32"
+          cy="32"
+          r="29.5"
+          stroke={`url(#${jojoId})`}
+          strokeWidth="1.6"
+          strokeDasharray="8 4"
+        />
+        <text x="47" y="16" fill={`url(#${jojoId})`} stroke="#1e1b4b" strokeWidth="0.8" fontSize="13" fontWeight="900">
+          ゴ
+        </text>
+        <text x="5" y="56" fill={`url(#${jojoId})`} stroke="#1e1b4b" strokeWidth="0.8" fontSize="12" fontWeight="900">
+          ゴ
+        </text>
+      </svg>
+    );
+  }
+
+  if (frameId === 'nightmare_aura') {
+    const nmId = `bb-frame-nightmare-${uid}`;
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="pointer-events-none absolute -inset-[9%] h-[118%] w-[118%]"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={nmId} x1="8" y1="2" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fb7185" />
+            <stop offset="50%" stopColor="#dc2626" />
+            <stop offset="100%" stopColor="#450a0a" />
+          </linearGradient>
+        </defs>
+        <circle
+          cx="32"
+          cy="32"
+          r="29.5"
+          stroke={`url(#${nmId})`}
+          strokeWidth="1.9"
+        />
+        <polygon points="32,0 35,7 29,7" fill={`url(#${nmId})`} />
+        <polygon points="32,64 35,57 29,57" fill={`url(#${nmId})`} />
+        <polygon points="0,32 7,29 7,35" fill={`url(#${nmId})`} />
+        <polygon points="64,32 57,29 57,35" fill={`url(#${nmId})`} />
+        <polygon points="9,9 15,12 12,15" fill="#f43f5e" />
+        <polygon points="55,9 52,15 49,12" fill="#f43f5e" />
+        <polygon points="9,55 12,49 15,52" fill="#f43f5e" />
+        <polygon points="55,55 49,52 52,49" fill="#f43f5e" />
       </svg>
     );
   }

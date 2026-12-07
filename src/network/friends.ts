@@ -174,14 +174,18 @@ export class FriendsManager {
       profileHint?: Partial<PeerProfileSummary>;
       seenNow?: boolean;
     }
-  ): { ok: boolean; friend?: FriendEntry; error?: string } {
+  ): { ok: boolean; friend?: FriendEntry; error?: string; selfAttempt?: boolean } {
     const id = normalizeProfileId(rawId);
     if (!id) {
       return { ok: false, error: 'Некорректный ID. Пример формата: BB-7K4M9X.' };
     }
     const selfId = options?.selfProfileId ? normalizeProfileId(options.selfProfileId) : null;
     if (selfId && selfId === id) {
-      return { ok: false, error: 'Нельзя добавить свой собственный ID в друзья.' };
+      return {
+        ok: false,
+        selfAttempt: true,
+        error: 'Нельзя добавить свой собственный ID в друзья.',
+      };
     }
     if (this.state.friends.some((f) => f.id === id)) {
       return { ok: false, error: 'Этот игрок уже в списке друзей.' };

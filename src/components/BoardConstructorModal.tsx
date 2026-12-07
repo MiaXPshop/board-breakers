@@ -3,6 +3,7 @@ import { soundEngine } from '../audio/soundEngine';
 import { getFileLabels, getRankLabels, samePos } from '../engine/board';
 import {
   FACTION_CATALOG,
+  FACTION_ORDER,
   UNIT_CATALOG,
   createConstructorPresets,
   isKingUnit,
@@ -12,6 +13,7 @@ import { InfoTooltip } from './InfoTooltip';
 import {
   BoardSize,
   CustomBoardSetup,
+  FactionId,
   MatchModifiers,
   Pos,
   Team,
@@ -46,7 +48,7 @@ interface BoardConstructorModalProps {
 
 const BOARD_SIZES: readonly BoardSize[] = [6, 8, 10, 12];
 
-type PaletteTab = 'crossover' | 'tf2' | 'madness_base' | 'madness_special' | 'neutrals';
+type PaletteTab = FactionId | 'special' | 'neutrals';
 
 type BrushSelection =
   | { kind: 'unit'; unitId: UnitId }
@@ -86,18 +88,28 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
   );
   const isValidSetup = hasWhiteKing && hasBlackKing;
 
+  const allSpecialUnits = useMemo<UnitId[]>(() => {
+    const seen = new Set<UnitId>();
+    const out: UnitId[] = [];
+    for (const fid of FACTION_ORDER) {
+      for (const uid of FACTION_CATALOG[fid].specialUnits) {
+        if (!seen.has(uid)) {
+          seen.add(uid);
+          out.push(uid);
+        }
+      }
+    }
+    return out;
+  }, []);
+
   if (!open) return null;
 
   const paletteUnits: UnitId[] =
-    paletteTab === 'crossover'
-      ? FACTION_CATALOG.crossover.rosterOrder
-      : paletteTab === 'tf2'
-        ? FACTION_CATALOG.tf2.rosterOrder
-        : paletteTab === 'madness_base'
-          ? FACTION_CATALOG.madness.rosterOrder
-          : paletteTab === 'madness_special'
-            ? FACTION_CATALOG.madness.specialUnits
-            : [];
+    paletteTab === 'neutrals'
+      ? []
+      : paletteTab === 'special'
+        ? allSpecialUnits
+        : FACTION_CATALOG[paletteTab].rosterOrder;
 
   const handleSizeChange = (nextSize: BoardSize) => {
     soundEngine.play('uiClick');
@@ -403,30 +415,47 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
                 </button>
               </div>
 
-              {/* Palette Faction Tabs */}
+              {/* Palette Faction Tabs (dynamically scales up to 9 factions + Specials + Neutrals) */}
               <div className="mt-2.5 flex flex-wrap gap-1">
-                {(
-                  [
-                    ['crossover', 'Кроссовер'],
-                    ['tf2', 'TF2'],
-                    ['madness_base', 'Madness'],
-                    ['madness_special', 'Спецбойцы'],
-                    ['neutrals', 'Нейтралы'],
-                  ] as const
-                ).map(([tabId, label]) => (
+                {FACTION_ORDER.map((fid) => (
                   <button
-                    key={tabId}
+                    key={fid}
                     type="button"
-                    onClick={() => setPaletteTab(tabId)}
+                    data-testid={`constructor-tab-${fid}`}
+                    onClick={() => setPaletteTab(fid)}
                     className={`rounded-lg px-2 py-1 text-[10.5px] font-bold transition cursor-pointer ${
-                      paletteTab === tabId
+                      paletteTab === fid
                         ? 'bg-bb-accent text-white'
                         : 'bg-bb-card text-bb-muted hover:text-bb-text'
                     }`}
                   >
-                    {label}
+                    {FACTION_CATALOG[fid].shortName}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  data-testid="constructor-tab-special"
+                  onClick={() => setPaletteTab('special')}
+                  className={`rounded-lg px-2 py-1 text-[10.5px] font-bold transition cursor-pointer ${
+                    paletteTab === 'special'
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-bb-card text-bb-muted hover:text-bb-text'
+                  }`}
+                >
+                  Спецбойцы ({allSpecialUnits.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="constructor-tab-neutrals"
+                  onClick={() => setPaletteTab('neutrals')}
+                  className={`rounded-lg px-2 py-1 text-[10.5px] font-bold transition cursor-pointer ${
+                    paletteTab === 'neutrals'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-bb-card text-bb-muted hover:text-bb-text'
+                  }`}
+                >
+                  Нейтралы
+                </button>
               </div>
 
               {/* Unit Picker Grid */}
@@ -541,7 +570,7 @@ export const BoardConstructorModal: React.FC<BoardConstructorModalProps> = ({
               </div>
 
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-bb-text">События (14)</span>
+                <span className="font-semibold text-bb-text">События (15)</span>
                 <div className="flex gap-1">
                   {(
                     [

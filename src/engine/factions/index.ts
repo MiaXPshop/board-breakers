@@ -39,17 +39,17 @@ export const FACTION_CATALOG: Record<FactionId, FactionMeta> = {
     name: 'Кроссовер',
     shortName: 'Кроссовер',
     accentHex: '#3b82f6',
-    description: '6 легендарных героев мультивселенной — у каждого пассивка и 2 активные способности.',
+    description: '6 легендарных героев мультивселенной (включая Джотаро Кудзё) — у каждого пассивка и 2 активные способности.',
     baseUnits: {
       king: 'myers',
       queen: 'superman',
       rook: 'steve',
-      bishop: 'vader',
+      bishop: 'jotaro',
       knight: 'scorpion',
       pawn: 'david',
     },
-    rosterOrder: ['superman', 'myers', 'scorpion', 'steve', 'vader', 'david'],
-    specialUnits: [],
+    rosterOrder: ['superman', 'myers', 'scorpion', 'steve', 'jotaro', 'david'],
+    specialUnits: ['vader'],
   },
   tf2: {
     id: 'tf2',
@@ -307,10 +307,10 @@ export function createConstructorPresets(): Record<
   }));
 
   const chaosPieces: CustomBoardSetup['pieces'] = [
-    // Black (Madness Specials + Base on 10x10)
+    // Black (Madness Specials + Base + Darth Vader on 10x10)
     { team: 'black', unitId: 'mc_gol3m', pos: { row: 0, col: 0 } },
     { team: 'black', unitId: 'mc_bomber', pos: { row: 0, col: 1 } },
-    { team: 'black', unitId: 'mc_spark', pos: { row: 0, col: 2 } },
+    { team: 'black', unitId: 'vader', pos: { row: 0, col: 2 } },
     { team: 'black', unitId: 'mc_tricky', pos: { row: 0, col: 3 } },
     { team: 'black', unitId: 'mc_jebus', pos: { row: 0, col: 4 } },
     { team: 'black', unitId: 'mc_auditor', pos: { row: 0, col: 5 } },
@@ -323,10 +323,10 @@ export function createConstructorPresets(): Record<
       unitId: (c === 4 || c === 5 ? 'mc_hank' : 'mc_grunt') as UnitId,
       pos: { row: 1, col: c },
     })),
-    // White (Crossover + TF2 All-Stars on 10x10)
+    // White (Crossover w/ Jotaro + TF2 All-Stars on 10x10)
     { team: 'white', unitId: 'steve', pos: { row: 9, col: 0 } },
     { team: 'white', unitId: 'tf2_demoman', pos: { row: 9, col: 1 } },
-    { team: 'white', unitId: 'vader', pos: { row: 9, col: 2 } },
+    { team: 'white', unitId: 'jotaro', pos: { row: 9, col: 2 } },
     { team: 'white', unitId: 'superman', pos: { row: 9, col: 3 } },
     { team: 'white', unitId: 'myers', pos: { row: 9, col: 4 } },
     { team: 'white', unitId: 'tf2_medic', pos: { row: 9, col: 5 } },

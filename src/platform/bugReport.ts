@@ -129,6 +129,7 @@ export function formatBugReportMessage(input: BugReportFormatInput): string {
       mods.push('Трупы:Выкл');
     }
     if (gs.modifiers.randomEvents !== 'off') mods.push(`События:${gs.modifiers.randomEvents}`);
+    if (gs.mode === 'boss_raid' && gs.bossDifficulty === 'nightmare') mods.push('Кошмар');
     modeInfo = `${gs.mode} (${gs.boardSize}×${gs.boardSize}, ход ${gs.turnNumber}, ${gs.factions.white} vs ${gs.factions.black}${
       mods.length > 0 ? `, ${mods.join('/')}` : ''
     })`;

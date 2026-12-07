@@ -370,7 +370,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 testId="help-sidebar-modifiers"
                 title="Активные модификаторы"
                 ariaLabel="Подробнее об активных модификаторах"
-                content="♥ 2 жизни — 1-й удар отбрасывает атакующего и снимает жизнь. 🩸 Маднесс — пятна крови, Ярость (×2 ход за 3+ потери подряд) и Труп. ⚡ Событие — счётчик раундов до следующего из 14 событий. 🌫 Туман скрывает врагов дальше 2 клеток."
+                content="♥ 2 жизни — 1-й удар отбрасывает атакующего и снимает жизнь. 🩸 Маднесс — пятна крови, Ярость (×2 ход за 3+ потери подряд) и Труп. ⚡ Событие — счётчик раундов до следующего из 15 событий. 🌫 Туман скрывает врагов дальше 2 клеток."
               />
             </div>
           )}
@@ -436,17 +436,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <BossSprite bossId={state.boss.id} phase={state.boss.phase} compact />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-1.5">
                 <h2 className="truncate text-base font-black text-white">{state.boss.name}</h2>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                    state.boss.phase === 2
-                      ? 'bg-rose-600 text-white shadow-[0_0_12px_#ef4444]'
-                      : 'bg-slate-800 text-rose-300 ring-1 ring-rose-500/40'
-                  }`}
-                >
-                  Фаза {state.boss.phase}
-                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  {state.bossDifficulty === 'nightmare' && (
+                    <span
+                      data-testid="sidebar-nightmare-badge"
+                      className="rounded-full bg-red-700 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-white shadow-[0_0_12px_rgba(220,38,38,0.65)] ring-1 ring-rose-300/60"
+                    >
+                      КОШМАР
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                      state.boss.phase === 2
+                        ? 'bg-rose-600 text-white shadow-[0_0_12px_#ef4444]'
+                        : 'bg-slate-800 text-rose-300 ring-1 ring-rose-500/40'
+                    }`}
+                  >
+                    Фаза {state.boss.phase}
+                  </span>
+                </div>
               </div>
               <div className="text-[11px] text-slate-400">{state.boss.subtitle}</div>
 
@@ -489,11 +499,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }`}
                       style={{ width: `${(state.boss.hp / state.boss.maxHp) * 100}%` }}
                     />
-                    {/* 50% Phase 2 threshold tick for Eye of Cthulhu */}
-                    {state.boss.id === 'eye_of_cthulhu' && (
+                    {/* Phase 2 threshold tick (50% Normal / 60% Nightmare) */}
+                    {(state.boss.id === 'eye_of_cthulhu' || state.boss.id === 'wall_of_flesh') && (
                       <div
-                        className="absolute top-0 bottom-0 left-1/2 w-0.5 bg-amber-300/90"
-                        title="Порог 2-й фазы (50% HP)"
+                        className="absolute top-0 bottom-0 w-0.5 bg-amber-300/90"
+                        style={{
+                          left: state.bossDifficulty === 'nightmare' ? '60%' : '50%',
+                        }}
+                        title={`Порог 2-й фазы (${state.bossDifficulty === 'nightmare' ? '60%' : '50%'} HP)`}
                       />
                     )}
                   </div>
@@ -671,11 +684,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 const readyGradient =
                   ab.id === 'sandevistan'
                     ? 'bg-gradient-to-r from-lime-400 via-cyan-400 to-amber-300 text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.4)] hover:brightness-110 active:scale-[0.98]'
-                    : ab.id === 'shadow_step'
-                      ? 'bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-500 text-white shadow-[0_0_18px_rgba(139,92,246,0.4)] hover:brightness-110 active:scale-[0.98]'
-                      : ab.id === 'silent_slash'
-                        ? 'bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-[0_0_18px_rgba(239,68,68,0.4)] hover:brightness-110 active:scale-[0.98]'
-                        : 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white shadow-[0_0_18px_rgba(217,70,239,0.4)] hover:brightness-110 active:scale-[0.98]';
+                    : ab.id === 'ora_rush' || ab.id === 'star_platinum_the_world'
+                      ? 'bg-gradient-to-r from-violet-600 via-fuchsia-600 to-amber-400 text-white shadow-[0_0_18px_rgba(168,85,247,0.45)] hover:brightness-110 active:scale-[0.98]'
+                      : ab.id === 'shadow_step'
+                        ? 'bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-500 text-white shadow-[0_0_18px_rgba(139,92,246,0.4)] hover:brightness-110 active:scale-[0.98]'
+                        : ab.id === 'silent_slash'
+                          ? 'bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-[0_0_18px_rgba(239,68,68,0.4)] hover:brightness-110 active:scale-[0.98]'
+                          : 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white shadow-[0_0_18px_rgba(217,70,239,0.4)] hover:brightness-110 active:scale-[0.98]';
 
                 return (
                   <div

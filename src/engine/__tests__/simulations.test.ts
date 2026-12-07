@@ -229,7 +229,8 @@ describe('Balance & AI Stress Simulations', () => {
     expect(abilityUsage.heat_vision).toBeGreaterThan(0);
     expect(abilityUsage.get_over_here).toBeGreaterThan(0);
     expect(abilityUsage.obsidian_block).toBeGreaterThan(0);
-    expect(abilityUsage.force_choke).toBeGreaterThan(0);
+    expect(abilityUsage.ora_rush).toBeGreaterThan(0);
+    expect(abilityUsage.star_platinum_the_world).toBeGreaterThan(0);
     expect(abilityUsage.sandevistan).toBeGreaterThan(0);
   }, 60_000);
 });

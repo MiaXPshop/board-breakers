@@ -50,6 +50,12 @@ export function getPassiveBadgeStatus(
       ? { label: `ПАССИВ • КД ${cd}`, isDepleted: false, isOnCooldown: true }
       : { label: 'ПАССИВ • Готова', isDepleted: false, isOnCooldown: false };
   }
+  if (abilityDef.id === 'menacing_aura') {
+    const cd = piece.menacingShieldCd ?? 0;
+    return cd > 0
+      ? { label: `ПАССИВ • КД ${cd}`, isDepleted: false, isOnCooldown: true }
+      : { label: 'ПАССИВ • Готова', isDepleted: false, isOnCooldown: false };
+  }
   return { label: 'ПАССИВ', isDepleted: false, isOnCooldown: false };
 }
 
@@ -167,6 +173,16 @@ export function getPieceStatusChips(piece: Piece): PieceStatusChip[] {
       description: isHoliday
         ? 'Событие «Праздник»: фигура получает 2 хода подряд и неуязвимость на 1 ход.'
         : 'Ярость Маднесса (за 3+ потери подряд): Конь или Хэнк совершает 2 хода подряд.',
+    });
+  }
+
+  if ((piece.karmaDamage ?? 0) > 0) {
+    chips.push({
+      id: 'karma_kr',
+      icon: '💜',
+      label: `KR (-${piece.karmaDamage} HP)`,
+      tone: 'violet',
+      description: `Карма Санса (Кошмар): в начале следующего хода отряда герой получит -${piece.karmaDamage} HP отложенного урона.`,
     });
   }
 
@@ -351,6 +367,17 @@ export function getPieceStatusChips(piece: Piece): PieceStatusChip[] {
     });
   }
 
+  if ((piece.catMutationTurns ?? 0) > 0) {
+    chips.push({
+      id: 'cat_mutation',
+      icon: '🐱',
+      label: `Мутация (${piece.catMutationTurns}х)${piece.catShieldActive ? ' • Щит' : ''}`,
+      tone: 'emerald',
+      description:
+        'Событие «Кошачья мутация» (Mewgenics): +1 кошачий щит выживаемости и дикий рывок на любую соседнюю клетку вокруг.',
+    });
+  }
+
   return chips;
 }
 
@@ -376,13 +403,14 @@ export const RANDOM_EVENT_GUIDE_ITEMS: readonly EventGuideItem[] = [
   { id: 'turret_crate', icon: '📦', name: 'Ящик с турелью', desc: 'Наступившая фигура разворачивает союзную авто-турель на соседней клетке.' },
   { id: 'holiday', icon: '🎉', name: 'Праздник', desc: '1 случайная живая фигура активной стороны получает неуязвимость на 1 ход и двойной ход!' },
   { id: 'flood', icon: '🌊', name: 'Потоп', desc: 'Волна сдвигает все фигуры на случайной линии/ряду на 1 клетку (Стив иммунен).' },
+  { id: 'cat_mutation', icon: '🐱', name: 'Кошачья мутация', desc: 'Случайная живая фигура на 2 хода получает кошачий щит (переживает 1 удар) и дикий рывок на любую соседнюю клетку!' },
 ];
 
 export const MODIFIER_TOOLTIPS = {
   factions:
-    'Кроссовер — 6 героев (1 пассивка + 2 активки). TF2 — позиционная тактика, турели, Снайпер, Шпион с ударом в спину и Пулемётчик. Madness Combat — агрессия, выбор превращения Грайндхеда, Танк, Хэнк и 9 спецбойцов в Конструкторе.',
+    'Кроссовер — 6 героев (включая Джотаро Кудзё со Star Platinum). TF2 — позиционная тактика, турели, Снайпер, Шпион и Пулемётчик. Madness Combat — агрессия, выбор превращения Грайндхеда, Танк, Хэнк и 9 спецбойцов в Конструкторе (где также доступен Дарт Вейдер).',
   randomEvents:
-    'Каждые 3 или 2 полных раунда на доске срабатывает одно из 14 детерминированных событий: Мина, Парный Телепорт, Вихрь, Пожар, Заморозка, Подарок, Двойной ход, Туман войны, Курицы, Обмен, Чёрная дыра, Ящик с турелью, Праздник (неуязвимость + ×2 ход) и Потоп.',
+    'Каждые 3 или 2 полных раунда на доске срабатывает одно из 15 детерминированных событий: Мина, Парный Телепорт, Вихрь, Пожар, Заморозка, Подарок, Двойной ход, Туман войны, Курицы, Обмен, Чёрная дыра, Ящик с турелью, Праздник, Потоп и Кошачья мутация.',
   twoLives:
     'У каждой фигуры 2 жизни (♥♥): 1-й удар снимает 1 жизнь и отбрасывает атакующего назад, 2-й удар уничтожает фигуру. Работает со всеми фракциями и боями!',
   madnessRules:

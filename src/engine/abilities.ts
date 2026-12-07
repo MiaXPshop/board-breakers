@@ -76,9 +76,11 @@ export function getAbilityAvailability(
         ? `Перезарядка: ещё ${piece.kryptonPassiveCd} ход(а)`
         : resolvedDef.id === 'sith_armor' && (piece.sithArmorCd ?? 0) > 0
           ? `Перезарядка: ещё ${piece.sithArmorCd} ход(а)`
-          : piece.passiveUsed && (resolvedDef.id === 'undying' || resolvedDef.id === 'mc_salvation')
-            ? 'Пассивка уже использована в этом бою'
-            : 'Пассивная способность — срабатывает автоматически';
+          : resolvedDef.id === 'menacing_aura' && (piece.menacingShieldCd ?? 0) > 0
+            ? `Перезарядка щита: ещё ${piece.menacingShieldCd} ход(а)`
+            : piece.passiveUsed && (resolvedDef.id === 'undying' || resolvedDef.id === 'mc_salvation')
+              ? 'Пассивка уже использована в этом бою'
+              : 'Пассивная способность — срабатывает автоматически';
     return {
       abilityId: resolvedDef.id,
       canUse: false,
@@ -421,7 +423,8 @@ export function computeAbilityTargets(
       break;
     }
 
-    case 'force_choke': {
+    case 'force_choke':
+    case 'star_platinum_the_world': {
       for (let r = 0; r < boardSize; r++) {
         for (let c = 0; c < boardSize; c++) {
           const p = { row: r, col: c };
@@ -437,6 +440,38 @@ export function computeAbilityTargets(
             if (occ && occ.team !== piece.team) {
               targets.push(p);
             }
+          }
+        }
+      }
+      break;
+    }
+
+    case 'ora_rush': {
+      // Star Platinum Ora-Ora: 8 straight directions, range 1–2; can smash obsidian/turrets OR enemies/boss
+      for (const dir of ALL_EIGHT_DIRS) {
+        for (let step = 1; step <= abilityDef.range; step++) {
+          const p = { row: piece.pos.row + dir.row * step, col: piece.pos.col + dir.col * step };
+          if (!inBounds(p, boardSize)) break;
+
+          const obs = getObstacleAt(state, p);
+          if (obs) {
+            if (!isBossMode || obs.owner !== piece.team) {
+              targets.push(p);
+            }
+            break;
+          }
+
+          if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p))) {
+            targets.push(p);
+            break;
+          }
+
+          const occ = getPieceAt(state, p);
+          if (occ) {
+            if (occ.team !== piece.team) {
+              targets.push(p);
+            }
+            break;
           }
         }
       }
@@ -876,12 +911,120 @@ export function executeAbilityOnState(
       return { ok: true, consumedTurnAction: true };
     }
 
+    case 'ora_rush': {
+      events.push(
+        { type: 'vfx_beam', kind: 'ora_rush', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'menacing', pos: { ...piece.pos } },
+        { type: 'floating_text', pos: { ...targetPos }, text: 'ОРА-ОРА!', color: 'violet' },
+        { type: 'sound', sfx: 'bossHit' }
+      );
+
+      const obs = getObstacleAt(state, targetPos);
+      if (obs) {
+        state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+        events.push(
+          { type: 'vfx_burst', kind: 'obsidian', pos: { ...targetPos } },
+          { type: 'floating_text', pos: { ...targetPos }, text: 'РАЗБИТО!', color: 'amber' }
+        );
+        addLog(
+          state,
+          `Star Platinum Джотаро разбил препятствие на ${formatCoord(targetPos, boardSize)} серией «Ора-Ора»!`,
+          'ability'
+        );
+        return { ok: true, consumedTurnAction: true };
+      }
+
+      if (isBossMode) {
+        const minion = getMinionAt(state, targetPos);
+        if (minion) {
+          damageMinion(state, minion, abilityDef.bossDamage, 'Ора-Ора (Star Platinum)', events);
+        } else if (isBossAt(state.boss, targetPos)) {
+          damageBoss(state, abilityDef.bossDamage, targetPos, 'Ора-Ора (Star Platinum)', events);
+        }
+      } else {
+        const victim = getPieceAt(state, targetPos);
+        if (victim) {
+          eliminateChessPiece(state, victim, piece, events, 'Ора-Ора (Star Platinum)', {
+            pierceArmor: true,
+          });
+        }
+      }
+      return { ok: true, consumedTurnAction: true };
+    }
+
+    case 'star_platinum_the_world': {
+      events.push(
+        { type: 'vfx_burst', kind: 'time_stop', pos: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'menacing', pos: { ...piece.pos } },
+        { type: 'floating_text', pos: { ...targetPos }, text: 'THE WORLD!', color: 'violet' },
+        { type: 'sound', sfx: 'sandevistan' }
+      );
+
+      if (isBossMode) {
+        const minion = getMinionAt(state, targetPos);
+        if (minion) {
+          const killed = damageMinion(
+            state,
+            minion,
+            abilityDef.bossDamage,
+            'Star Platinum: The World',
+            events
+          );
+          if (!killed) {
+            minion.frozenTurns = 1;
+            events.push({
+              type: 'floating_text',
+              pos: { ...targetPos },
+              text: 'ВРЕМЯ ОСТАНОВЛЕНО!',
+              color: 'violet',
+            });
+          }
+        } else if (isBossAt(state.boss, targetPos)) {
+          damageBoss(state, abilityDef.bossDamage, targetPos, 'Star Platinum: The World', events);
+          if (state.boss && !state.winner) {
+            disruptOneTelegraphCell(state, events, 'Остановка времени Джотаро');
+          }
+        }
+        // In Boss Raid, stopping time marks Jotaro as acted without spending squad AP (+1 ally action!)
+        piece.hasActedThisTurn = true;
+        addLog(
+          state,
+          'Джотаро остановил время (Star Platinum: The World) — ОД отряда сохранены!',
+          'ability'
+        );
+        return { ok: true, consumedTurnAction: false };
+      }
+
+      const victim = getPieceAt(state, targetPos);
+      if (victim) {
+        if (!tryBlockControlWithKrypton(state, victim, events)) {
+          victim.frozenTurns = 1;
+          events.push({
+            type: 'floating_text',
+            pos: { ...targetPos },
+            text: 'ОСТАНОВКА ВРЕМЕНИ!',
+            color: 'violet',
+          });
+          addLog(
+            state,
+            `Джотаро остановил время для ${getPieceDef(victim).name} на ${formatCoord(targetPos, boardSize)} (1 ход)!`,
+            'ability'
+          );
+        }
+      }
+      return { ok: true, consumedTurnAction: true };
+    }
+
     default:
       return { ok: false, consumedTurnAction: false };
   }
 }
 
-function disruptOneTelegraphCell(state: GameState, events: GameEvent[]): void {
+function disruptOneTelegraphCell(
+  state: GameState,
+  events: GameEvent[],
+  sourceName = 'Сила Вейдера'
+): void {
   const boss = state.boss;
   if (!boss) return;
 
@@ -902,7 +1045,7 @@ function disruptOneTelegraphCell(state: GameState, events: GameEvent[]): void {
       });
       addLog(
         state,
-        `Сила Вейдера нейтрализовала опасный телеграф на клетке ${formatCoord(removed)}!`,
+        `${sourceName} нейтрализовала опасный телеграф на клетке ${formatCoord(removed)}!`,
         'ability'
       );
       boss.telegraphs = boss.telegraphs.filter((z) => z.cells.length > 0);

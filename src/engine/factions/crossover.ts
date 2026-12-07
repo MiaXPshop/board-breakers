@@ -34,7 +34,7 @@ export interface UnitDefinition {
 }
 
 export const CROSSOVER_UNITS: Record<
-  'superman' | 'myers' | 'scorpion' | 'steve' | 'vader' | 'david',
+  'superman' | 'myers' | 'scorpion' | 'steve' | 'jotaro' | 'vader' | 'david',
   UnitDefinition
 > = {
   superman: {
@@ -264,13 +264,70 @@ export const CROSSOVER_UNITS: Record<
     raidAttack: 18,
     aiValue: 510,
   },
+  jotaro: {
+    unitId: 'jotaro',
+    faction: 'crossover',
+    pieceType: 'bishop',
+    chessRoleRu: 'Слон',
+    name: 'Джотаро Кудзё',
+    universe: "JoJo's Bizarre Adventure",
+    accentHex: '#a855f7',
+    abilities: [
+      {
+        id: 'menacing_aura',
+        name: 'Угрожающе (ゴゴゴ)',
+        type: 'passive',
+        cooldown: 3,
+        range: 0,
+        accentHex: '#c084fc',
+        shortDesc: 'Аура ゴゴゴ: раз в 3 хода ослабляет первый удар (-45% в рейде / щит в шахматах), а взятия сокращают КД на 1.',
+        chessDesc:
+          'Пассивка: при атаках окружает цель аурой ゴゴゴ; раз в 3 хода поглощает первый нелетальный/непрямой удар, а каждое взятие сокращает КД способностей Джотаро на 1 ход.',
+        bossDesc:
+          'Пассивка: Star Platinum раз в 3 хода снижает первый входящий удар босса или миньона на 45% с аурой ゴゴゴ.',
+        bossDamage: 0,
+      },
+      {
+        id: 'ora_rush',
+        name: 'Ора-Ора',
+        type: 'active',
+        cooldown: 3,
+        range: 2,
+        accentHex: '#a855f7',
+        shortDesc: 'Шквал ударов Star Platinum (1–2 клетки): пробивает броню/обсидиан или наносит 24 урона боссу.',
+        chessDesc:
+          'Молниеносная серия ударов Star Platinum по прямой (8 направлений, 1–2 клетки) без перемещения: пробивает броню и разбивает блоки обсидиана и турели! КД: 3 хода.',
+        bossDesc:
+          'Обрушивает шквал ударов Star Platinum в радиусе 1–2 клеток: 24 урона боссу или миньону (сбивает уворот Сансу). КД: 3 хода.',
+        bossDamage: 24,
+      },
+      {
+        id: 'star_platinum_the_world',
+        name: 'Star Platinum: The World',
+        type: 'active',
+        cooldown: 4,
+        range: 3,
+        accentHex: '#e879f9',
+        shortDesc: 'Остановка времени (радиус 3): замораживает врага на 1 ход; в рейде не тратит ОД и срывает телеграф.',
+        chessDesc:
+          'Останавливает время для вражеской фигуры в радиусе 3 клеток — цель заморожена на 1 ход (проверяет стойкость Супермена). КД: 4 хода.',
+        bossDesc:
+          'Останавливает время в радиусе 3 клеток: 14 урона боссу/миньону (заморозка миньона, сбитие 1 уворота Санса, срыв 1 клетки телеграфа) и не тратит ОД отряда (союзник получает +1 действие)! КД: 4 хода.',
+        bossDamage: 14,
+      },
+    ],
+    raidHp: 44,
+    raidAttack: 19,
+    aiValue: 365,
+  },
   vader: {
     unitId: 'vader',
     faction: 'crossover',
     pieceType: 'bishop',
+    isSpecial: true,
     chessRoleRu: 'Слон',
     name: 'Дарт Вейдер',
-    universe: 'Star Wars',
+    universe: 'Star Wars • скоро фракция',
     accentHex: '#ec4899',
     abilities: [
       {
@@ -384,6 +441,6 @@ export const CROSSOVER_BY_PIECE_TYPE: Record<PieceType, UnitDefinition> = {
   king: CROSSOVER_UNITS.myers,
   knight: CROSSOVER_UNITS.scorpion,
   rook: CROSSOVER_UNITS.steve,
-  bishop: CROSSOVER_UNITS.vader,
+  bishop: CROSSOVER_UNITS.jotaro,
   pawn: CROSSOVER_UNITS.david,
 };
