@@ -209,6 +209,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 <PlayerAvatar
                   avatar={whiteProfile.avatar}
                   frameId={whiteProfile.frameId}
+                  showChampionCrown={Boolean(whiteProfile.showChampionCrown)}
                   nickname={whiteProfile.nickname}
                   size="sm"
                 />
@@ -234,6 +235,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 <PlayerAvatar
                   avatar={blackProfile.avatar}
                   frameId={blackProfile.frameId}
+                  showChampionCrown={Boolean(blackProfile.showChampionCrown)}
                   nickname={blackProfile.nickname}
                   size="sm"
                 />

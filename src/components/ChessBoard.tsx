@@ -334,6 +334,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const hasElectrified = Boolean(electrifiedZone);
                 const empZone = zones.find((z) => z.kind === 'emp_zone');
                 const hasEmpZone = Boolean(empZone);
+                const radZone = zones.find((z) => z.kind === 'radiation_zone');
+                const hasRadZone = Boolean(radZone);
+                const burnZone = zones.find((z) => z.kind === 'core_burn_zone');
+                const hasBurnZone = Boolean(burnZone);
                 const bloodZones = zones.filter((z) => z.kind === 'blood');
                 const bloodZone =
                   bloodZones.length > 0
@@ -509,6 +513,34 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         </span>
                       </div>
                     )}
+                    {hasRadZone && radZone && (
+                      <div
+                        data-testid={`radiation-cell-${row}-${col}`}
+                        title={`Радиоактивный след Годзиллы (${radZone.turnsRemaining}х): урон радиацией при заходе/стоянии`}
+                        className="pointer-events-none absolute inset-0.5 z-[6] flex flex-col items-center justify-center rounded-md border border-sky-300/85 bg-gradient-to-br from-cyan-500/55 via-sky-700/60 to-slate-950/75 shadow-[inset_0_0_12px_rgba(56,189,248,0.85)]"
+                      >
+                        <span className="text-[11px] leading-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                          ☢
+                        </span>
+                        <span className="mt-0.5 rounded bg-slate-950/85 px-1 text-[7.5px] font-black text-cyan-200">
+                          РАД
+                        </span>
+                      </div>
+                    )}
+                    {hasBurnZone && burnZone && (
+                      <div
+                        data-testid={`burn-cell-${row}-${col}`}
+                        title={`Выжженная линия Титана Камерамена (${burnZone.turnsRemaining}х): -8 HP и +1 КД при заходе`}
+                        className="pointer-events-none absolute inset-0.5 z-[6] flex flex-col items-center justify-center rounded-md border border-blue-400/85 bg-gradient-to-br from-blue-600/60 via-cyan-700/55 to-slate-950/75 shadow-[inset_0_0_12px_rgba(59,130,246,0.85)]"
+                      >
+                        <span className="text-[11px] leading-none drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                          ⚡
+                        </span>
+                        <span className="mt-0.5 rounded bg-slate-950/85 px-1 text-[7.5px] font-black text-sky-100">
+                          ОЖОГ
+                        </span>
+                      </div>
+                    )}
 
                     {/* Fog of War dark shroud (transforms into Winter Blizzard when Winter Mode is active) */}
                     {state.fogTurns > 0 && !isCellVisibleInFog(pos) && (
@@ -622,6 +654,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-purple-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow-[0_0_12px_#a855f7] ring-1 ring-fuchsia-300/85"
                 >
                   🛡️ КИБЕР-ЩИТ ({state.boss.cyberShieldTurns}х)
+                </div>
+              )}
+              {state.boss.id === 'godzilla' && state.boss.alphaScalesActive && (
+                <div
+                  data-testid="board-godzilla-scales-badge"
+                  className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-sky-600 px-1.5 py-0.5 text-[9px] font-black text-white shadow-[0_0_12px_#38bdf8] ring-1 ring-cyan-200/85"
+                >
+                  🛡️ ЧЕШУЯ АЛЬФЫ (-25%)
                 </div>
               )}
               {state.boss.stunnedTurns && state.boss.stunnedTurns > 0 && (

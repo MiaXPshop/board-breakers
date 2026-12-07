@@ -6,7 +6,7 @@ import { BossId, PieceType } from '../../../engine/types';
 import { ALL_AVATAR_FRAME_IDS } from '../../../profile/avatarFrames';
 import { PlayerAvatar } from '../../PlayerAvatar';
 import { VfxOverlay } from '../../VfxOverlay';
-import { BossSprite, BoulderIcon, GasterBlasterIcon, RealityDebrisIcon } from '../BossIcons';
+import { BossSprite, BoulderIcon, GasterBlasterIcon, OptimusTitanSprite, RealityDebrisIcon } from '../BossIcons';
 import { BloodDropIcon, CharacterIcon, ObsidianBlockIcon, ServantIcon } from '../CharacterIcons';
 import { ClassicStauntonIcon } from '../ClassicStauntonIcons';
 import { IneffableLogo } from '../IneffableLogo';
@@ -52,6 +52,8 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
       'thanos',
       'megatron',
       'king_kong',
+      'godzilla',
+      'titan_cameraman',
     ];
     const markup = renderToStaticMarkup(
       <div>
@@ -70,6 +72,8 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
         <RealityDebrisIcon />
         <BoulderIcon />
         <BoulderIcon />
+        <OptimusTitanSprite />
+        <OptimusTitanSprite matrixCharged />
       </div>
     );
 
@@ -185,6 +189,8 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
         <SantaHatOverlay variant="thanos" />
         <SantaHatOverlay variant="megatron" />
         <SantaHatOverlay variant="king_kong" />
+        <SantaHatOverlay variant="godzilla" />
+        <SantaHatOverlay variant="titan_cameraman" />
         <HolidayGarland testId="g1" />
         <HolidayGarland testId="g2" />
         <VfxOverlay
@@ -219,12 +225,14 @@ describe('SVG <defs> ID Uniqueness (prevents display:none url(#...) collisions)'
             <PlayerAvatar
               avatar={idx % 3 === 0 ? { kind: 'unit', unitId: 'david' } : idx % 3 === 1 ? { kind: 'boss', bossId: 'sans' } : { kind: 'photo', dataUrl: samplePhoto }}
               frameId={frameId}
+              showChampionCrown
               size="md"
               nickname="Player"
             />
             <PlayerAvatar
-              avatar={{ kind: 'unit', unitId: 'mc_tricky' }}
+              avatar={{ kind: 'unit', unitId: 'ape_caesar' }}
               frameId={frameId}
+              showChampionCrown
               size="lg"
               nickname="Player 2"
             />

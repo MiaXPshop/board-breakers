@@ -328,6 +328,9 @@ function isValidPieceExtraFields(piece: unknown): boolean {
     'mysticShieldCd',
     'vehiconShieldCd',
     'beeDodgeCd',
+    'apeStealthCd',
+    'glitchDodgeCd',
+    'caesarRallyTurns',
   ] as const) {
     const val = piece[cdField];
     if (val !== undefined && (typeof val !== 'number' || !Number.isInteger(val) || val < 0)) {

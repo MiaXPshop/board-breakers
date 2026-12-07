@@ -13,6 +13,7 @@ import {
 } from './components/ChangelogModal';
 import { ActiveLungeAnim, ChessBoard } from './components/ChessBoard';
 import { ClassicChessView } from './components/ClassicChessView';
+import { OptimusTitanView } from './components/OptimusTitanView';
 import { FloatingPopup } from './components/FloatingNumbers';
 import { FriendsModal } from './components/FriendsModal';
 import { GameOverModal, OnlineRematchProps } from './components/GameOverModal';
@@ -108,7 +109,11 @@ import {
   PeerProfileSummary,
   playerProfile,
 } from './profile/playerProfile';
-import { achievementsManager, evaluateMatchEndAchievements } from './stats/achievements';
+import {
+  achievementsManager,
+  evaluateMatchEndAchievements,
+  isOptimusTitanUnlocked,
+} from './stats/achievements';
 import {
   HapticKind,
   dispatchBackNavigation,
@@ -143,6 +148,13 @@ type ActiveMatchConfig =
 
 const ACTION_PENDING_TIMEOUT_MS = 4500;
 
+function getLocalPeerSummaryWithCrown(): PeerProfileSummary {
+  const base = playerProfile.getPeerSummary();
+  const crownActive =
+    isOptimusTitanUnlocked() && Boolean(playerStats.getStats().showChampionCrown);
+  return crownActive ? { ...base, showChampionCrown: true } : base;
+}
+
 export const App: React.FC = () => {
   const [matchConfig, setMatchConfig] = useState<ActiveMatchConfig | null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
@@ -159,7 +171,7 @@ export const App: React.FC = () => {
   const [bugReportOpen, setBugReportOpen] = useState(false);
   const [constructorOpen, setConstructorOpen] = useState(false);
   const [localProfile, setLocalProfile] = useState<PeerProfileSummary>(() =>
-    playerProfile.getPeerSummary()
+    getLocalPeerSummaryWithCrown()
   );
   const [peerProfile, setPeerProfile] = useState<PeerProfileSummary | null>(null);
   const [friendsCount, setFriendsCount] = useState<number>(
@@ -172,6 +184,10 @@ export const App: React.FC = () => {
     achievementsManager.isUnlocked('old_school')
   );
   const [classicChessOpen, setClassicChessOpen] = useState<boolean>(false);
+  const [optimusTitanUnlocked, setOptimusTitanUnlocked] = useState<boolean>(() =>
+    isOptimusTitanUnlocked()
+  );
+  const [optimusTitanOpen, setOptimusTitanOpen] = useState<boolean>(false);
   const [changelogOpen, setChangelogOpen] = useState<boolean>(false);
   const [robloxKickOpen, setRobloxKickOpen] = useState<boolean>(false);
   const [iceConfigInfo, setIceConfigInfo] = useState<ResolvedIceConfig | null>(null);
@@ -308,7 +324,10 @@ export const App: React.FC = () => {
   // Subscribe to profile, friends, and achievements UI updates + start silent PeerJS presence channel
   useEffect(() => {
     const unsubProfile = playerProfile.subscribe(() => {
-      setLocalProfile(playerProfile.getPeerSummary());
+      setLocalProfile(getLocalPeerSummaryWithCrown());
+    });
+    const unsubStatsCrown = playerStats.subscribe(() => {
+      setLocalProfile(getLocalPeerSummaryWithCrown());
     });
     const unsubFriends = friendsManager.subscribe((st) => {
       setFriendsCount(st.friends.length);
@@ -316,6 +335,8 @@ export const App: React.FC = () => {
     const unsubAch = achievementsManager.subscribe(() => {
       setUnseenAchievementsCount(achievementsManager.getUnseenCount());
       setClassicChessUnlocked(achievementsManager.isUnlocked('old_school'));
+      setOptimusTitanUnlocked(isOptimusTitanUnlocked());
+      setLocalProfile(getLocalPeerSummaryWithCrown());
     });
     const unsubRoblox = subscribeRobloxEasterEgg(() => {
       setRobloxKickOpen(true);
@@ -348,7 +369,7 @@ export const App: React.FC = () => {
     });
 
     const presence = createDefaultFriendPresenceManager({
-      getLocalProfile: () => playerProfile.getPeerSummary(),
+      getLocalProfile: () => getLocalPeerSummaryWithCrown(),
       isInMatch: () => Boolean(stateRef.current && !stateRef.current.winner),
       onRoomInvite: (invite) => {
         soundEngine.play('uiClick');
@@ -361,6 +382,7 @@ export const App: React.FC = () => {
 
     return () => {
       unsubProfile();
+      unsubStatsCrown();
       unsubFriends();
       unsubAch();
       unsubRoblox();
@@ -1193,7 +1215,7 @@ export const App: React.FC = () => {
     setOnlineDisconnectReason(null);
 
     const session = createHostSession({
-      localProfile: playerProfile.getPeerSummary(),
+      localProfile: getLocalPeerSummaryWithCrown(),
       onIceConfigResolved: (cfg) => {
         setIceConfigInfo(cfg);
       },
@@ -1287,7 +1309,7 @@ export const App: React.FC = () => {
       setOnlineDisconnectReason(null);
 
       const session = joinGuestSession(code, {
-        localProfile: playerProfile.getPeerSummary(),
+        localProfile: getLocalPeerSummaryWithCrown(),
         onIceConfigResolved: (cfg) => {
           setIceConfigInfo(cfg);
         },
@@ -1616,10 +1638,10 @@ export const App: React.FC = () => {
 
   // Always reset viewport scroll to top when entering a match or Classic Chess
   useEffect(() => {
-    if (typeof window !== 'undefined' && (gameState || classicChessOpen)) {
+    if (typeof window !== 'undefined' && (gameState || classicChessOpen || optimusTitanOpen)) {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [Boolean(gameState), classicChessOpen]);
+  }, [Boolean(gameState), classicChessOpen, optimusTitanOpen]);
 
   // Dynamic music mood & boss intensity sync (menu / chess / boss + Phase 2 adrenaline boost)
   useEffect(() => {
@@ -1985,6 +2007,17 @@ export const App: React.FC = () => {
     );
   }
 
+  // Secret Mode #2: Optimus Prime Titan Mode (50/50 Platinum, completely isolated from PvP & stats!)
+  if (!gameState && optimusTitanOpen) {
+    return (
+      <>
+        <AchievementToast />
+        <OptimusTitanView onBackToMenu={() => setOptimusTitanOpen(false)} />
+        <RobloxKickModal isOpen={robloxKickOpen} onClose={() => setRobloxKickOpen(false)} />
+      </>
+    );
+  }
+
   // Main Menu Screen (+ optional Online P2P Lobby, Profile, Friends, Productivity, Stats, Changelog & Constructor Modals)
   if (!gameState) {
     return (
@@ -2006,6 +2039,7 @@ export const App: React.FC = () => {
           friendsCount={friendsCount}
           unseenAchievementsCount={unseenAchievementsCount}
           classicChessUnlocked={classicChessUnlocked}
+          optimusTitanUnlocked={optimusTitanUnlocked}
           onChangeWhiteFaction={setWhiteFaction}
           onChangeBlackFaction={setBlackFaction}
           onChangeBossFaction={setBossFaction}
@@ -2018,6 +2052,10 @@ export const App: React.FC = () => {
           onOpenClassicChess={() => {
             soundEngine.play('uiClick');
             setClassicChessOpen(true);
+          }}
+          onOpenOptimusTitan={() => {
+            soundEngine.play('bossRoar');
+            setOptimusTitanOpen(true);
           }}
           onOpenChangelog={() => {
             soundEngine.unlockAudio();

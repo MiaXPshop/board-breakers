@@ -4,6 +4,8 @@ import { AvengersIcon } from './AvengersIcons';
 import { BlackOrderIcon } from './BlackOrderIcons';
 import { CybertronIcon } from './CybertronIcons';
 import { MadnessIcon } from './MadnessIcons';
+import { PlanetOfApesIcon } from './PlanetOfApesIcons';
+import { SkibidiIcon } from './SkibidiIcons';
 import { StarWarsIcon } from './StarWarsIcons';
 import { Tf2Icon } from './Tf2Icons';
 
@@ -47,6 +49,12 @@ export const CharacterIcon: React.FC<CharacterIconProps> = ({
   }
   if (unitId && (unitId.startsWith('cyb_') || unitId === 'npc_optimus_prime')) {
     return <CybertronIcon unitId={unitId} team={team} className={className} />;
+  }
+  if (unitId && unitId.startsWith('ape_')) {
+    return <PlanetOfApesIcon unitId={unitId} team={team} className={className} />;
+  }
+  if (unitId && unitId.startsWith('sk_')) {
+    return <SkibidiIcon unitId={unitId} team={team} className={className} />;
   }
 
   const ringPrimary = team === 'white' ? '#22d3ee' : '#f43f5e';

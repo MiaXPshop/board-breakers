@@ -317,7 +317,14 @@ function evaluateAbilityActionBonus(
     action.abilityId === 'av_unibeam' ||
     action.abilityId === 'cyb_orbital_beam' ||
     action.abilityId === 'cyb_twin_cannons' ||
-    action.abilityId === 'cyb_airstrike'
+    action.abilityId === 'cyb_airstrike' ||
+    action.abilityId === 'ape_rifle_burst' ||
+    action.abilityId === 'ape_treacherous_lunge' ||
+    action.abilityId === 'ape_crushing_slam' ||
+    action.abilityId === 'sk_saw_whirlwind' ||
+    action.abilityId === 'sk_cleaving_dash' ||
+    action.abilityId === 'sk_dual_eye_lasers' ||
+    action.abilityId === 'sk_breach_ram'
   ) {
     return 36;
   }
@@ -337,7 +344,17 @@ function evaluateAbilityActionBonus(
     action.abilityId === 'cyb_stinger_dash' ||
     action.abilityId === 'cyb_cassette_deploy' ||
     action.abilityId === 'cyb_sonic_wave' ||
-    action.abilityId === 'cyb_plasma_shot'
+    action.abilityId === 'cyb_plasma_shot' ||
+    action.abilityId === 'ape_eagle_strike' ||
+    action.abilityId === 'ape_ambush_pounce' ||
+    action.abilityId === 'ape_fierce_onslaught' ||
+    action.abilityId === 'ape_leader_spear' ||
+    action.abilityId === 'ape_spear_throw' ||
+    action.abilityId === 'sk_acid_emitter' ||
+    action.abilityId === 'sk_paralyze_pulse' ||
+    action.abilityId === 'sk_lightning_ricochet' ||
+    action.abilityId === 'sk_disorient_screech' ||
+    action.abilityId === 'sk_headbutt_ram'
   ) {
     return 28;
   }
@@ -345,7 +362,13 @@ function evaluateAbilityActionBonus(
     action.abilityId === 'sw_jedi_guard' ||
     action.abilityId === 'sw_force_meditation' ||
     action.abilityId === 'av_sling_portal' ||
-    action.abilityId === 'cyb_bastion_guard'
+    action.abilityId === 'cyb_bastion_guard' ||
+    action.abilityId === 'ape_pack_shelter' ||
+    action.abilityId === 'ape_war_cry' ||
+    action.abilityId === 'ape_tactical_regroup' ||
+    action.abilityId === 'sk_perimeter_defense' ||
+    action.abilityId === 'sk_command_roar' ||
+    action.abilityId === 'sk_glitch_teleport'
   ) {
     return 22;
   }

@@ -34,6 +34,8 @@ describe('Board Breakers v1.5.0 Wave 2 — Space Factions, Bosses, Canonical All
       'black_order',
       'avengers',
       'cybertron',
+      'planet_of_apes',
+      'skibidi_toilets',
     ]);
     expect(BOSS_ORDER).toEqual([
       'eye_of_cthulhu',
@@ -43,6 +45,8 @@ describe('Board Breakers v1.5.0 Wave 2 — Space Factions, Bosses, Canonical All
       'thanos',
       'megatron',
       'king_kong',
+      'godzilla',
+      'titan_cameraman',
     ]);
 
     expect(FACTION_CATALOG.crossover.baseUnits.bishop).toBe('jotaro');
@@ -335,8 +339,8 @@ describe('Board Breakers v1.5.0 Wave 2 — Space Factions, Bosses, Canonical All
     expect(winRaid.winner).toBe('white');
   });
 
-  it('tracks 47/50 achievements in Wave 3, unlocks infinity_stones frame via cosmic_conqueror, keeps boss_slayer_all on original 3, and validates P2P v5 round-trip', () => {
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(47);
+  it('tracks 50/50 achievements in Wave 4, unlocks infinity_stones frame via cosmic_conqueror, keeps boss_slayer_all on original 3, and validates P2P v5 round-trip', () => {
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(50);
     expect(PLATINUM_ACHIEVEMENTS_TARGET).toBe(50);
     expect(ALL_AVATAR_FRAME_IDS).toContain('infinity_stones');
 

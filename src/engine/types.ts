@@ -11,7 +11,9 @@ export type FactionId =
   | 'star_wars'
   | 'black_order'
   | 'avengers'
-  | 'cybertron';
+  | 'cybertron'
+  | 'planet_of_apes'
+  | 'skibidi_toilets';
 
 export type UnitId =
   // Crossover (6 base)
@@ -75,7 +77,21 @@ export type UnitId =
   | 'cyb_starscream'
   | 'cyb_shockwave'
   | 'cyb_soundwave'
-  | 'npc_optimus_prime';
+  | 'npc_optimus_prime'
+  // Planet of the Apes (6) — Wave 4 v1.5.0
+  | 'ape_scout'
+  | 'ape_morris'
+  | 'ape_rocket'
+  | 'ape_noa'
+  | 'ape_koba'
+  | 'ape_caesar'
+  // Skibidi Toilets (6) — Wave 4 v1.5.0
+  | 'sk_regular'
+  | 'sk_armored'
+  | 'sk_glitch'
+  | 'sk_scientist'
+  | 'sk_saw'
+  | 'sk_gman';
 
 export type AbilityId =
   // Crossover (original 8)
@@ -217,7 +233,45 @@ export type AbilityId =
   | 'cyb_cassette_deploy'
   | 'npc_matrix_leadership'
   | 'npc_energon_axe'
-  | 'npc_ion_blaster';
+  | 'npc_ion_blaster'
+  // Planet of the Apes (18) — Wave 4 v1.5.0
+  | 'ape_pack_stealth'
+  | 'ape_spear_throw'
+  | 'ape_flank_leap'
+  | 'ape_wise_bastion'
+  | 'ape_crushing_slam'
+  | 'ape_pack_shelter'
+  | 'ape_loyal_bond'
+  | 'ape_ambush_pounce'
+  | 'ape_fierce_onslaught'
+  | 'ape_eagle_eye'
+  | 'ape_eagle_strike'
+  | 'ape_tactical_regroup'
+  | 'ape_ruthless_fury'
+  | 'ape_rifle_burst'
+  | 'ape_treacherous_lunge'
+  | 'ape_together_strong'
+  | 'ape_war_cry'
+  | 'ape_leader_spear'
+  // Skibidi Toilets (18) — Wave 4 v1.5.0
+  | 'sk_relentless_rush'
+  | 'sk_headbutt_ram'
+  | 'sk_disorient_screech'
+  | 'sk_steel_cistern'
+  | 'sk_breach_ram'
+  | 'sk_perimeter_defense'
+  | 'sk_hyperspeed'
+  | 'sk_glitch_teleport'
+  | 'sk_lightning_ricochet'
+  | 'sk_cyber_mod'
+  | 'sk_acid_emitter'
+  | 'sk_paralyze_pulse'
+  | 'sk_circular_saws'
+  | 'sk_saw_whirlwind'
+  | 'sk_cleaving_dash'
+  | 'sk_titan_resilience'
+  | 'sk_dual_eye_lasers'
+  | 'sk_command_roar';
 
 export type RandomEventFrequency = 'off' | 'every_3' | 'every_2';
 
@@ -284,7 +338,9 @@ export type BossId =
   | 'sidious'
   | 'thanos'
   | 'megatron'
-  | 'king_kong';
+  | 'king_kong'
+  | 'godzilla'
+  | 'titan_cameraman';
 
 export type BossDifficulty = 'normal' | 'nightmare';
 
@@ -368,6 +424,10 @@ export interface Piece {
   mysticShieldCd?: number; // Doctor Strange Mystic Shield 3-turn passive CD
   vehiconShieldCd?: number; // Vehicon Drone Formation 3-turn passive CD
   beeDodgeCd?: number; // Bumblebee Nimble Scout 3-turn passive CD
+  // Wave 4 v1.5.0 Planet of the Apes & Skibidi Toilets
+  apeStealthCd?: number; // Ape Scout Pack Stealth 3-turn passive CD
+  glitchDodgeCd?: number; // Glitch Skibidi Hyperspeed 3-turn passive CD
+  caesarRallyTurns?: number; // Caesar War Cry empowered strike turns
 }
 
 export interface Obstacle {
@@ -394,7 +454,9 @@ export type BoardZoneKind =
   | 'sniper_sight'
   | 'scorched_lava'
   | 'electrified_tile'
-  | 'emp_zone';
+  | 'emp_zone'
+  | 'radiation_zone'
+  | 'core_burn_zone';
 
 export interface BoardZone {
   id: string;
@@ -461,7 +523,13 @@ export type TelegraphKind =
   | 'megatron_fusion'
   | 'kong_leap'
   | 'kong_boulder'
-  | 'kong_axe';
+  | 'kong_axe'
+  | 'godzilla_atomic_breath'
+  | 'godzilla_tail_sweep'
+  | 'godzilla_thermonuclear'
+  | 'cameraman_hammer'
+  | 'cameraman_core_beam'
+  | 'cameraman_lens_flash';
 
 export interface TelegraphZone {
   id: string;
@@ -503,6 +571,8 @@ export interface BossState {
   // Wave 3 Boss fields (Megatron Cyber-Shield & King Kong Battle Axe cycle)
   cyberShieldTurns?: number;
   kongAxeCooldown?: number;
+  // Wave 4 Boss fields (Godzilla Alpha Scales)
+  alphaScalesActive?: boolean;
 }
 
 export type LogTone =
@@ -589,7 +659,9 @@ export type VfxBeamKind =
   | 'mjolnir_throw'
   | 'orbital_beam'
   | 'sonic_wave'
-  | 'fusion_cannon';
+  | 'fusion_cannon'
+  | 'atomic_breath'
+  | 'core_beam';
 
 export type VfxBurstKind =
   | 'obsidian'
@@ -628,7 +700,11 @@ export type VfxBurstKind =
   | 'boulder_break'
   | 'emp_pulse'
   | 'cyber_shield'
-  | 'sonic_pulse';
+  | 'sonic_pulse'
+  | 'thermonuclear'
+  | 'lens_flash'
+  | 'saw_whirl'
+  | 'war_cry';
 
 export type FloatingColor = 'cyan' | 'red' | 'amber' | 'violet' | 'lime' | 'white';
 

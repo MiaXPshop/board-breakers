@@ -10,15 +10,15 @@ import { ALL_AVATAR_FRAME_IDS, AVATAR_FRAME_MAP } from '../../profile/avatarFram
 import { ACHIEVEMENT_CATALOG, evaluateMatchEndAchievements } from '../../stats/achievements';
 
 describe('Board Breakers v1.5.0 Wave 3 — Avengers, Cybertron, Megatron + NPC Optimus & King Kong', () => {
-  it('registers 7 factions, 7 bosses, 47 achievements, 13 frames, and hides NPC Optimus from selectable rosters', () => {
-    expect(FACTION_ORDER).toHaveLength(7);
+  it('registers 9 factions, 9 bosses, 50 achievements, 14 frames, and hides NPC Optimus from selectable rosters', () => {
+    expect(FACTION_ORDER).toHaveLength(9);
     expect(FACTION_ORDER).toContain('avengers');
     expect(FACTION_ORDER).toContain('cybertron');
-    expect(BOSS_ORDER).toHaveLength(7);
+    expect(BOSS_ORDER).toHaveLength(9);
     expect(BOSS_ORDER).toContain('megatron');
     expect(BOSS_ORDER).toContain('king_kong');
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(47);
-    expect(ALL_AVATAR_FRAME_IDS).toHaveLength(13);
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(50);
+    expect(ALL_AVATAR_FRAME_IDS).toHaveLength(14);
     expect(AVATAR_FRAME_MAP.cybertron_matrix.unlockAchievementId).toBe('back_to_back');
     expect(UNIT_CATALOG.npc_optimus_prime.isNpcAlly).toBe(true);
     expect(getBossPreviewInfo('megatron', 'nightmare').hpLabel).toBe('235 HP');

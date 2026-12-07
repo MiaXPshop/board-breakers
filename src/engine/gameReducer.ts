@@ -4,6 +4,7 @@ import {
   chebyshevDist,
   cloneState,
   formatCoord,
+  getAllFriendlyRaidUnits,
   getBoardSize,
   getBossAllyAt,
   getMinionAt,
@@ -1018,6 +1019,38 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
                 'warning'
               );
             }
+
+            const radZone = (state.zones ?? []).find(
+              (z) => z.kind === 'radiation_zone' && samePos(z.pos, alivePiece.pos)
+            );
+            if (radZone && !isImmuneToSlowAndTraps(alivePiece)) {
+              const radDmg = (state.bossDifficulty ?? state.boss?.difficulty) === 'nightmare' ? 8 : 6;
+              events.push(
+                { type: 'vfx_burst', kind: 'thermonuclear', pos: { ...alivePiece.pos } },
+                { type: 'floating_text', pos: { ...alivePiece.pos }, text: `☢ РАД -${radDmg}`, color: 'cyan' },
+                { type: 'sound', sfx: 'lightning' }
+              );
+              damageHeroInRaid(state, alivePiece, radDmg, 'Радиоактивный след Годзиллы', events);
+            }
+
+            const burnZone = (state.zones ?? []).find(
+              (z) => z.kind === 'core_burn_zone' && samePos(z.pos, alivePiece.pos)
+            );
+            if (burnZone && !isImmuneToSlowAndTraps(alivePiece)) {
+              state.zones = state.zones.filter((z) => z.id !== burnZone.id);
+              const def = getPieceDef(alivePiece);
+              for (const ab of def.abilities) {
+                if (ab.type === 'active') {
+                  alivePiece.cooldowns[ab.id] = (alivePiece.cooldowns[ab.id] ?? 0) + 1;
+                }
+              }
+              events.push(
+                { type: 'vfx_burst', kind: 'lens_flash', pos: { ...alivePiece.pos } },
+                { type: 'floating_text', pos: { ...alivePiece.pos }, text: '⚡ ОЖОГ -8 • +1 КД', color: 'cyan' },
+                { type: 'sound', sfx: 'laser' }
+              );
+              damageHeroInRaid(state, alivePiece, 8, 'Выжженная линия Титана Камерамена', events);
+            }
           }
           const steppedWeb = (state.zones ?? []).some(
             (z) => z.kind === 'web' && samePos(z.pos, alivePiece.pos) && z.owner !== alivePiece.team
@@ -1174,6 +1207,32 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
             addLog(
               state,
               `Вехикон достиг края доски и превратился в Шоквейва (${formatCoord(promoPiece.pos, boardSize)})!`,
+              'ability'
+            );
+          } else if (pUnit === 'ape_scout') {
+            promoPiece.type = 'queen';
+            promoPiece.unitId = 'ape_koba';
+            promoPiece.cooldowns = {};
+            events.push(
+              { type: 'floating_text', pos: { ...promoPiece.pos }, text: 'КОБА!', color: 'red' },
+              { type: 'vfx_burst', kind: 'revive', pos: { ...promoPiece.pos } }
+            );
+            addLog(
+              state,
+              `Разведчик достиг края доски и превратился в Кобу (${formatCoord(promoPiece.pos, boardSize)})!`,
+              'ability'
+            );
+          } else if (pUnit === 'sk_regular') {
+            promoPiece.type = 'queen';
+            promoPiece.unitId = 'sk_saw';
+            promoPiece.cooldowns = {};
+            events.push(
+              { type: 'floating_text', pos: { ...promoPiece.pos }, text: 'СКИБИДИ-ПИЛА!', color: 'amber' },
+              { type: 'vfx_burst', kind: 'saw_whirl', pos: { ...promoPiece.pos } }
+            );
+            addLog(
+              state,
+              `Обычный Скибиди достиг края доски и превратился в Скибиди-Пилу (${formatCoord(promoPiece.pos, boardSize)})!`,
               'ability'
             );
           }
@@ -1357,6 +1416,15 @@ function tickPieceCooldowns(piece: Piece): void {
   if (piece.beeDodgeCd && piece.beeDodgeCd > 0) {
     piece.beeDodgeCd -= 1;
   }
+  if (piece.apeStealthCd && piece.apeStealthCd > 0) {
+    piece.apeStealthCd -= 1;
+  }
+  if (piece.glitchDodgeCd && piece.glitchDodgeCd > 0) {
+    piece.glitchDodgeCd -= 1;
+  }
+  if (piece.caesarRallyTurns && piece.caesarRallyTurns > 0) {
+    piece.caesarRallyTurns -= 1;
+  }
 }
 
 function finishChessTurn(state: GameState, events: GameEvent[]): void {
@@ -1509,6 +1577,44 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
       color: 'violet',
     });
     damageHeroInRaid(state, hero, item.dmg, 'Карма Санса (KR)', events);
+  }
+
+  // Godzilla Radiation Zone standing tick & Scientist Skibidi passive auto-repair at start of squad turn
+  if (!state.winner) {
+    const radDmg = (state.bossDifficulty ?? state.boss?.difficulty) === 'nightmare' ? 8 : 6;
+    for (const hero of [...getRaidHeroes(state)]) {
+      if (state.winner) break;
+      const onRad = (state.zones ?? []).some(
+        (z) => z.kind === 'radiation_zone' && samePos(z.pos, hero.pos)
+      );
+      if (onRad && !isImmuneToSlowAndTraps(hero)) {
+        events.push({
+          type: 'floating_text',
+          pos: { ...hero.pos },
+          text: `☢ РАД -${radDmg}`,
+          color: 'cyan',
+        });
+        damageHeroInRaid(state, hero, radDmg, 'Радиация Годзиллы', events);
+      }
+    }
+
+    for (const sci of getRaidHeroes(state).filter(
+      (p) => resolvePieceUnitId(p) === 'sk_scientist' && p.hp > 0
+    )) {
+      const target = getAllFriendlyRaidUnits(state)
+        .filter((u) => u.hp > 0 && u.hp < u.maxHp && chebyshevDist(sci.pos, u.pos) <= 2)
+        .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+      if (target) {
+        const gained = Math.min(target.maxHp - target.hp, 5);
+        target.hp += gained;
+        events.push({
+          type: 'floating_text',
+          pos: { ...target.pos },
+          text: `+${gained} HP`,
+          color: 'lime',
+        });
+      }
+    }
   }
 }
 

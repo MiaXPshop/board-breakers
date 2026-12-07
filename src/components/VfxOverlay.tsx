@@ -507,12 +507,14 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
           case 'mjolnir_throw':
           case 'orbital_beam':
           case 'sonic_wave':
-          case 'fusion_cannon': {
+          case 'fusion_cannon':
+          case 'atomic_breath':
+          case 'core_beam': {
             const outer =
-              beam.kind === 'unibeam'
+              beam.kind === 'unibeam' || beam.kind === 'atomic_breath'
                 ? '#38bdf8'
-                : beam.kind === 'mjolnir_throw'
-                  ? '#60a5fa'
+                : beam.kind === 'mjolnir_throw' || beam.kind === 'core_beam'
+                  ? '#2563eb'
                   : beam.kind === 'orbital_beam'
                     ? '#a855f7'
                     : beam.kind === 'sonic_wave'
@@ -1016,14 +1018,18 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
           case 'boulder_break':
           case 'emp_pulse':
           case 'cyber_shield':
-          case 'sonic_pulse': {
+          case 'sonic_pulse':
+          case 'thermonuclear':
+          case 'lens_flash':
+          case 'saw_whirl':
+          case 'war_cry': {
             const ringColor =
               burst.kind === 'matrix_burst'
                 ? '#facc15'
-                : burst.kind === 'gamma_smash'
+                : burst.kind === 'gamma_smash' || burst.kind === 'war_cry'
                   ? '#4ade80'
-                  : burst.kind === 'boulder_break'
-                    ? '#d97706'
+                  : burst.kind === 'boulder_break' || burst.kind === 'saw_whirl'
+                    ? '#f97316'
                     : burst.kind === 'emp_pulse' || burst.kind === 'cyber_shield'
                       ? '#c084fc'
                       : '#38bdf8';

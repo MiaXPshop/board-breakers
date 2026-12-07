@@ -14,6 +14,8 @@ import { BLACK_ORDER_UNITS } from './blackOrder';
 import { AbilityDefinition, CROSSOVER_BY_PIECE_TYPE, CROSSOVER_UNITS, UnitDefinition } from './crossover';
 import { CYBERTRON_UNITS } from './cybertron';
 import { MADNESS_UNITS } from './madness';
+import { PLANET_OF_APES_UNITS } from './planetOfApes';
+import { SKIBIDI_UNITS } from './skibidi';
 import { STAR_WARS_UNITS } from './starWars';
 import { TF2_UNITS } from './tf2';
 
@@ -25,6 +27,8 @@ export {
   CROSSOVER_UNITS,
   CYBERTRON_UNITS,
   MADNESS_UNITS,
+  PLANET_OF_APES_UNITS,
+  SKIBIDI_UNITS,
   STAR_WARS_UNITS,
   TF2_UNITS,
 };
@@ -37,6 +41,8 @@ export const UNIT_CATALOG: Record<UnitId, UnitDefinition> = {
   ...BLACK_ORDER_UNITS,
   ...AVENGERS_UNITS,
   ...CYBERTRON_UNITS,
+  ...PLANET_OF_APES_UNITS,
+  ...SKIBIDI_UNITS,
 };
 
 export interface FactionMeta {
@@ -214,6 +220,56 @@ export const FACTION_CATALOG: Record<FactionId, FactionMeta> = {
     ],
     specialUnits: [],
   },
+  planet_of_apes: {
+    id: 'planet_of_apes',
+    name: 'Планета обезьян',
+    shortName: 'Обезьяны',
+    accentHex: '#16a34a',
+    description:
+      'Цезарь, Коба, Морис, Ноа с орлом, Ракета и Разведчик — сплочённость стаи, пробивная ярость, рокировка и срыв телеграфов.',
+    baseUnits: {
+      king: 'ape_caesar',
+      queen: 'ape_koba',
+      rook: 'ape_morris',
+      bishop: 'ape_noa',
+      knight: 'ape_rocket',
+      pawn: 'ape_scout',
+    },
+    rosterOrder: [
+      'ape_caesar',
+      'ape_koba',
+      'ape_morris',
+      'ape_noa',
+      'ape_rocket',
+      'ape_scout',
+    ],
+    specialUnits: [],
+  },
+  skibidi_toilets: {
+    id: 'skibidi_toilets',
+    name: 'Скибиди Туалеты',
+    shortName: 'Скибиди',
+    accentHex: '#eab308',
+    description:
+      'G-Man Скибиди, Скибиди-Пила, Броне-Скибиди, Учёный Скибиди, Глитч-Скибиди и Обычный Скибиди — лазеры, гиперскорость и вихрь пил.',
+    baseUnits: {
+      king: 'sk_gman',
+      queen: 'sk_saw',
+      rook: 'sk_armored',
+      bishop: 'sk_scientist',
+      knight: 'sk_glitch',
+      pawn: 'sk_regular',
+    },
+    rosterOrder: [
+      'sk_gman',
+      'sk_saw',
+      'sk_armored',
+      'sk_scientist',
+      'sk_glitch',
+      'sk_regular',
+    ],
+    specialUnits: [],
+  },
 };
 
 export const FACTION_ORDER: readonly FactionId[] = [
@@ -224,6 +280,8 @@ export const FACTION_ORDER: readonly FactionId[] = [
   'black_order',
   'avengers',
   'cybertron',
+  'planet_of_apes',
+  'skibidi_toilets',
 ];
 
 export const ALL_UNIT_IDS: readonly UnitId[] = Object.keys(UNIT_CATALOG) as UnitId[];
@@ -405,7 +463,12 @@ export function createStandardFactionPieces(
 }
 
 export function createConstructorPresets(): Record<
-  'classic' | 'tf2_vs_madness' | 'cosmic_clash' | 'battle_for_cybertron' | 'total_chaos',
+  | 'classic'
+  | 'tf2_vs_madness'
+  | 'cosmic_clash'
+  | 'battle_for_cybertron'
+  | 'evolution_vs_chaos'
+  | 'total_chaos',
   { label: string; description: string; setup: CustomBoardSetup }
 > {
   const classicPieces = createStandardFactionPieces(8, 'crossover', 'crossover').map((p) => ({
@@ -427,6 +490,16 @@ export function createConstructorPresets(): Record<
   }));
 
   const cybertronBattlePieces = createStandardFactionPieces(8, 'avengers', 'cybertron').map((p) => ({
+    team: p.team,
+    unitId: resolvePieceUnitId(p),
+    pos: p.pos,
+  }));
+
+  const evolutionChaosPieces = createStandardFactionPieces(
+    8,
+    'planet_of_apes',
+    'skibidi_toilets'
+  ).map((p) => ({
     team: p.team,
     unitId: resolvePieceUnitId(p),
     pos: p.pos,
@@ -487,6 +560,11 @@ export function createConstructorPresets(): Record<
       label: 'Битва за Кибертрон (8×8)',
       description: 'Мстители (Белые) против Кибертрона (Чёрные)',
       setup: { boardSize: 8, pieces: cybertronBattlePieces },
+    },
+    evolution_vs_chaos: {
+      label: 'Эволюция и Хаос (8×8)',
+      description: 'Планета обезьян (Белые) против Скибиди Туалетов (Чёрные)',
+      setup: { boardSize: 8, pieces: evolutionChaosPieces },
     },
     total_chaos: {
       label: 'Полный хаос (10×10)',

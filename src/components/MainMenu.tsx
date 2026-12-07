@@ -34,7 +34,7 @@ import { PlayerAvatar } from './PlayerAvatar';
 import { ThemeControl } from './ThemeControl';
 import { WinterToggleButton } from './WinterToggleButton';
 import { HolidayGarland } from './svg/WinterOverlays';
-import { BossSprite } from './svg/BossIcons';
+import { BossSprite, OptimusTitanSprite } from './svg/BossIcons';
 import { CharacterIcon } from './svg/CharacterIcons';
 import { ClassicStauntonIcon } from './svg/ClassicStauntonIcons';
 import { IneffableLogo } from './svg/IneffableLogo';
@@ -50,6 +50,7 @@ interface MainMenuProps {
   friendsCount: number;
   unseenAchievementsCount: number;
   classicChessUnlocked: boolean;
+  optimusTitanUnlocked: boolean;
   onChangeWhiteFaction: (faction: FactionId) => void;
   onChangeBlackFaction: (faction: FactionId) => void;
   onChangeBossFaction: (faction: FactionId) => void;
@@ -60,6 +61,7 @@ interface MainMenuProps {
   onOpenConstructor: () => void;
   onStartBoss: (bossId: BossId) => void;
   onOpenClassicChess: () => void;
+  onOpenOptimusTitan: () => void;
   onOpenChangelog: () => void;
   onOpenProfile: () => void;
   onOpenFriends: () => void;
@@ -68,6 +70,18 @@ interface MainMenuProps {
   onOpenHowToPlay: () => void;
   onOpenBugReport: () => void;
 }
+
+const BOSS_FACTION_SUMMARIES: Record<FactionId, string> = {
+  crossover: 'классический баланс Кроссовера (+ Джотаро)',
+  tf2: 'турель, Убер-хил/урон, Миниган и Подрыв',
+  madness: 'броня Танка, C4, Гарпун и воскрешение Джебуса',
+  star_wars: 'Сила Вейдера/Йоды, Соресу Оби-Вана и двуручный Мол',
+  black_order: 'телекинез Эбони Мо, бессмертие Корвуса и танковый Кулл',
+  avengers: 'порталы Стрэнджа, молнии Тора, Халк и Нано-броня',
+  cybertron: 'срыв телеграфов Старскрима, пробитие Шоквейва и Лазербик',
+  planet_of_apes: 'сплочённость Цезаря, ярость Кобы, опека Мориса и орёл Ноа',
+  skibidi_toilets: 'лазеры G-Man, вихрь Скибиди-Пилы, глитч-телепорт и хил Учёного',
+};
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   whiteFaction,
@@ -79,6 +93,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   friendsCount,
   unseenAchievementsCount,
   classicChessUnlocked,
+  optimusTitanUnlocked,
   onChangeWhiteFaction,
   onChangeBlackFaction,
   onChangeBossFaction,
@@ -89,6 +104,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenConstructor,
   onStartBoss,
   onOpenClassicChess,
+  onOpenOptimusTitan,
   onOpenChangelog,
   onOpenProfile,
   onOpenFriends,
@@ -222,11 +238,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               hapticFeedback('tap');
               onOpenProfile();
             }}
-            className="inline-flex min-h-[44px] max-w-full items-center gap-2.5 rounded-2xl border border-bb-border bg-bb-card px-3 py-1.5 text-left transition hover:border-bb-accent cursor-pointer"
+            className="inline-flex min-h-[44px] max-w-full items-center gap-2.5 rounded-2xl border border-bb-border bg-bb-card px-3 pt-2 pb-1.5 text-left transition hover:border-bb-accent cursor-pointer"
           >
             <PlayerAvatar
               avatar={playerProfile.avatar}
               frameId={playerProfile.frameId}
+              showChampionCrown={Boolean(playerProfile.showChampionCrown)}
               nickname={playerProfile.nickname}
               size="sm"
               testId="menu-profile-avatar"
@@ -593,15 +610,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </div>
               <div className="text-[11px] text-bb-muted">
                 <strong className="text-bb-text">{FACTION_CATALOG[bossFaction].name}</strong> —{' '}
-                {bossFaction === 'crossover'
-                  ? 'классический баланс Кроссовера (+ Джотаро)'
-                  : bossFaction === 'tf2'
-                    ? 'турель, Убер-хил/урон, Миниган и Подрыв'
-                    : bossFaction === 'madness'
-                      ? 'броня Танка, C4, Гарпун и воскрешение Джебуса'
-                      : bossFaction === 'star_wars'
-                        ? 'Сила Вейдера/Йоды, Соресу Оби-Вана и двуручный Мол'
-                        : 'телекинез Эбони Мо, бессмертие Корвуса и танковый Кулл'}
+                {BOSS_FACTION_SUMMARIES[bossFaction]}
               </div>
             </div>
 
@@ -835,69 +844,122 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       </section>
 
       {/* Secret Modes Section (Hidden until at least 1 secret mode is unlocked) */}
-      {classicChessUnlocked && (
+      {(classicChessUnlocked || optimusTitanUnlocked) && (
         <section
           data-testid="secret-modes-section"
-          className="mt-8 rounded-2xl border border-amber-400/35 bg-gradient-to-br from-amber-950/20 via-bb-card to-bb-card p-4"
+          className="mt-8 rounded-2xl border border-amber-400/35 bg-gradient-to-br from-amber-950/20 via-bb-card to-bb-card p-3.5 sm:p-4"
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Trophy className="h-5 w-5 text-amber-300" />
-              <h2 className="text-base font-black tracking-wide text-amber-200 uppercase">
+              <Trophy className="h-5 w-5 shrink-0 text-amber-300" />
+              <h2 className="text-sm font-black tracking-wide text-amber-200 uppercase sm:text-base">
                 Секретные режимы
               </h2>
             </div>
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-200">
-              Путь к Титану: {unlockedAchCount} / {PLATINUM_ACHIEVEMENTS_TARGET}
+              {optimusTitanUnlocked
+                ? `👑 Платина ${PLATINUM_ACHIEVEMENTS_TARGET}/${PLATINUM_ACHIEVEMENTS_TARGET}`
+                : `Путь к Титану: ${unlockedAchCount} / ${PLATINUM_ACHIEVEMENTS_TARGET}`}
             </span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button
-              type="button"
-              data-testid="open-classic-chess-btn"
-              onClick={() => {
-                hapticFeedback('tap');
-                onOpenClassicChess();
-              }}
-              className="group flex items-center justify-between gap-3 rounded-2xl border border-stone-500/45 bg-stone-900/80 p-3.5 text-left transition hover:border-amber-300/70 hover:bg-stone-900 cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-stone-600 bg-stone-800 p-1.5">
-                  <ClassicStauntonIcon kind="king" color="white" className="h-full w-full" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {classicChessUnlocked ? (
+              <button
+                type="button"
+                data-testid="open-classic-chess-btn"
+                onClick={() => {
+                  hapticFeedback('tap');
+                  onOpenClassicChess();
+                }}
+                className="group flex min-w-0 items-center justify-between gap-2.5 rounded-2xl border border-stone-500/45 bg-stone-900/80 p-3 text-left transition hover:border-amber-300/70 hover:bg-stone-900 sm:p-3.5 cursor-pointer"
+              >
+                <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-stone-600 bg-stone-800 p-1.5 sm:h-12 sm:w-12">
+                    <ClassicStauntonIcon kind="king" color="white" className="h-full w-full" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-black text-stone-100 group-hover:text-amber-200 sm:text-sm">
+                        Обычные шахматы
+                      </span>
+                      <span className="rounded bg-stone-700 px-1.5 py-0.5 text-[9px] font-bold uppercase text-stone-200">
+                        ФИДЕ 8×8
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] leading-snug text-stone-400 sm:text-[11px]">
+                      Никаких абилок и неона. Только классические правила, ИИ / 2 игрока и деревянный стук фигур.
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 text-[11px] font-black text-amber-300 transition-transform group-hover:translate-x-0.5 sm:text-xs">
+                  Играть →
+                </span>
+              </button>
+            ) : (
+              <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-dashed border-bb-border bg-bb-inset/60 p-3 opacity-80 sm:p-3.5">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-bb-border bg-bb-card text-stone-400">
+                  <Lock className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-black text-stone-100 group-hover:text-amber-200">
-                      Обычные шахматы
-                    </span>
-                    <span className="rounded bg-stone-700 px-1.5 py-0.5 text-[9px] font-bold uppercase text-stone-200">
-                      ФИДЕ 8×8
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-stone-400">
-                    Никаких абилок и неона. Только классические правила, ИИ / 2 игрока и деревянный стук фигур.
+                  <div className="text-xs font-black text-bb-text">Обычные шахматы</div>
+                  <p className="mt-0.5 text-[10.5px] leading-snug text-bb-muted">
+                    Откройте достижение «Старая школа» (победа 8×8 без способностей).
                   </p>
                 </div>
               </div>
-              <span className="shrink-0 text-xs font-black text-amber-300 transition-transform group-hover:translate-x-0.5">
-                Открыть →
-              </span>
-            </button>
+            )}
 
-            <div className="flex items-center gap-3 rounded-2xl border border-dashed border-bb-border bg-bb-inset/60 p-3.5 opacity-80">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-bb-border bg-bb-card text-amber-300/70">
-                <Lock className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-black text-bb-text">
-                  ??? — Секретный Титан (Волна 4)
+            {optimusTitanUnlocked ? (
+              <button
+                type="button"
+                data-testid="open-optimus-titan-btn"
+                onClick={() => {
+                  hapticFeedback('ability');
+                  onOpenOptimusTitan();
+                }}
+                className="group flex min-w-0 items-center justify-between gap-2.5 rounded-2xl border border-sky-400/60 bg-gradient-to-br from-sky-950/75 via-blue-950/70 to-amber-950/40 p-3 text-left shadow-[0_0_20px_rgba(56,189,248,0.18)] transition hover:border-amber-300/80 sm:p-3.5 cursor-pointer"
+              >
+                <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-400/55 bg-slate-950 p-1 sm:h-12 sm:w-12">
+                    <OptimusTitanSprite matrixCharged />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-black text-white group-hover:text-amber-200 sm:text-sm">
+                        Оптимус Прайм
+                      </span>
+                      <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-200 ring-1 ring-amber-400/40">
+                        ТИТАН 2×2
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] leading-snug text-sky-200/85 sm:text-[11px]">
+                      500 HP • 3 ОД • Энерго-топор, Ионная пушка и Матрица Лидерства против всех 9 фракций и 9 боссов!
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-0.5 text-[11px] leading-snug text-bb-muted">
-                  Соберите все {PLATINUM_ACHIEVEMENTS_TARGET} достижений, чтобы пробудить Оптимуса Прайма.
-                </p>
+                <span className="shrink-0 text-[11px] font-black text-sky-300 transition-transform group-hover:translate-x-0.5 sm:text-xs">
+                  Играть →
+                </span>
+              </button>
+            ) : (
+              <div
+                data-testid="locked-optimus-titan-card"
+                className="flex min-w-0 items-center gap-3 rounded-2xl border border-dashed border-bb-border bg-bb-inset/60 p-3 opacity-80 sm:p-3.5"
+              >
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-bb-border bg-bb-card text-amber-300/70 sm:h-12 sm:w-12">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-bb-text">
+                    Оптимус Прайм (Режим Титана)
+                  </div>
+                  <p className="mt-0.5 text-[10.5px] leading-snug text-bb-muted">
+                    Соберите все {PLATINUM_ACHIEVEMENTS_TARGET} достижений ({unlockedAchCount}/{PLATINUM_ACHIEVEMENTS_TARGET}), чтобы пробудить Титана и Корону чемпиона!
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </section>
       )}

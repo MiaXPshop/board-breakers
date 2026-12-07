@@ -73,6 +73,8 @@ export interface BossDifficultyTuning {
   megatronMaxHp: number;
   megatronMaxAllies: number;
   kongMaxHp: number;
+  godzillaMaxHp: number;
+  cameramanMaxHp: number;
 }
 
 export function getBossDifficultyTuning(
@@ -88,6 +90,8 @@ export function getBossDifficultyTuning(
       megatronMaxHp: 235,
       megatronMaxAllies: 3,
       kongMaxHp: 220,
+      godzillaMaxHp: 240,
+      cameramanMaxHp: 235,
       hpMultiplier: 1.15,
       phase2ThresholdRatio: 0.6,
       damageMultiplier: 1.15,
@@ -113,6 +117,8 @@ export function getBossDifficultyTuning(
     megatronMaxHp: 210,
     megatronMaxAllies: 2,
     kongMaxHp: 195,
+    godzillaMaxHp: 215,
+    cameramanMaxHp: 210,
     hpMultiplier: 1,
     phase2ThresholdRatio: 0.5,
     damageMultiplier: 1,
@@ -378,6 +384,59 @@ export function createInitialBoss(
         bossDamagedThisRound: false,
         stoneCycleIndex: 0,
         kongAxeCooldown: 1,
+      };
+    }
+    case 'godzilla': {
+      const hp = tuning.godzillaMaxHp;
+      return {
+        id: 'godzilla',
+        difficulty,
+        name: 'Годзилла',
+        subtitle: difficulty === 'nightmare' ? 'MonsterVerse • 2×2 • КОШМАР' : 'MonsterVerse • 2×2',
+        pos: { row: 1, col: 3 },
+        width: 2,
+        height: 2,
+        hp,
+        maxHp: hp,
+        phase: 1,
+        dodgeCharges: 0,
+        maxDodgeCharges: 0,
+        turnsUntilAdvance: 0,
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Перегрев реактора: Атомное дыхание (+Чешуя Альфы -25%), радиация и Удар хвостом!'
+            : 'Атомное дыхание по 2 линиям (+радиоактивный след) и Удар хвостом',
+        telegraphs: [],
+        turnCounter: 0,
+        bossDamagedThisRound: false,
+        stoneCycleIndex: 0,
+        alphaScalesActive: false,
+      };
+    }
+    case 'titan_cameraman': {
+      const hp = tuning.cameramanMaxHp;
+      return {
+        id: 'titan_cameraman',
+        difficulty,
+        name: 'Титан Камерамен',
+        subtitle: difficulty === 'nightmare' ? 'Skibidi Universe • 2×2 • КОШМАР' : 'Skibidi Universe • 2×2',
+        pos: { row: 1, col: 3 },
+        width: 2,
+        height: 2,
+        hp,
+        maxHp: hp,
+        phase: 1,
+        dodgeCharges: 0,
+        maxDodgeCharges: 0,
+        turnsUntilAdvance: 0,
+        nextIntentText:
+          difficulty === 'nightmare'
+            ? 'Перегрузка ядра: Титан-молот, выжигающий луч (+ожог линии) и Вспышка объектива!'
+            : 'Удар Титан-молотом, Луч из ядра и ослепляющая Вспышка объектива',
+        telegraphs: [],
+        turnCounter: 0,
+        bossDamagedThisRound: false,
+        stoneCycleIndex: 0,
       };
     }
   }
@@ -858,6 +917,10 @@ export function executeBossTurn(state: GameState, events: GameEvent[]): void {
     executeMegatronBetweenTurn(state, events);
   } else if (boss.id === 'king_kong') {
     executeKongBetweenTurn(state, events);
+  } else if (boss.id === 'godzilla') {
+    executeGodzillaBetweenTurn(state, events);
+  } else if (boss.id === 'titan_cameraman') {
+    executeTitanCameramanBetweenTurn(state, events);
   }
 
   if (state.winner) return;
@@ -1378,6 +1441,211 @@ function resolveTelegraphZone(
           damageHeroInRaid(state, hero, zone.damage, 'Боевой топор Кинг Конга', events, false, {
             pierceShields: true,
           });
+        }
+      }
+      break;
+    }
+
+    case 'godzilla_atomic_breath': {
+      const origin = { row: boss.pos.row + 1, col: boss.pos.col };
+      const nightmare = isNightmareState(state);
+      // Alpha Scales drop once the atomic breath discharges
+      boss.alphaScalesActive = false;
+      events.push(
+        { type: 'sound', sfx: 'bossLaser' },
+        { type: 'floating_text', pos: origin, text: 'АТОМНОЕ ДЫХАНИЕ!', color: 'cyan' }
+      );
+      let spawnedRad = 0;
+      const king = getRaidHeroes(state).find((p) => isKingUnit(p));
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push(
+          { type: 'vfx_beam', kind: 'atomic_breath', from: origin, to: cell, width: 1.45 },
+          { type: 'vfx_burst', kind: 'thermonuclear', pos: cell }
+        );
+        const obs = getObstacleAt(state, cell);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+        }
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Атомное дыхание Годзиллы', events, false, {
+            pierceShields: true,
+          });
+        } else if (
+          isCellFree(state, cell) &&
+          !hasZoneKindAt(state, cell, 'radiation_zone') &&
+          spawnedRad < (nightmare ? 5 : 4)
+        ) {
+          // Leave King an exit tile if adjacent
+          const tooCloseToKing = king && samePos(king.pos, cell);
+          if (!tooCloseToKing) {
+            state.zones.push({
+              id: nextUid(state, 'rad'),
+              kind: 'radiation_zone',
+              pos: { ...cell },
+              owner: 'neutral',
+              // +1 because finishBossRaidRound decrements right after boss turn
+              turnsRemaining: nightmare ? 3 : 2,
+            });
+            spawnedRad += 1;
+          }
+        }
+      }
+      if (spawnedRad > 0) {
+        addLog(
+          state,
+          `Атомное дыхание Годзиллы оставило ${spawnedRad} радиоактивных зон (${nightmare ? '2 хода, -8 HP' : '1 ход, -6 HP'})!`,
+          'boss'
+        );
+      }
+      break;
+    }
+
+    case 'godzilla_tail_sweep': {
+      const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
+      events.push(
+        { type: 'sound', sfx: 'bossRoar' },
+        { type: 'floating_text', pos: origin, text: 'УДАР ХВОСТОМ!', color: 'amber' }
+      );
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push({ type: 'vfx_burst', kind: 'gamma_smash', pos: cell });
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Удар хвостом Годзиллы', events);
+          if (!state.winner && state.pieces.some((p) => p.id === hero.id) && !isImmuneToKnockback(hero, state)) {
+            const dr = Math.sign(hero.pos.row - (boss.pos.row + 0.5));
+            const dc = Math.sign(hero.pos.col - (boss.pos.col + 0.5));
+            const pushPos = { row: hero.pos.row + (dr || 1), col: hero.pos.col + dc };
+            if (inBounds(pushPos) && isCellFree(state, pushPos)) {
+              const oldP = { ...hero.pos };
+              hero.pos = pushPos;
+              events.push({ type: 'move', pieceId: hero.id, from: oldP, to: pushPos });
+            }
+          }
+        }
+      }
+      break;
+    }
+
+    case 'godzilla_thermonuclear': {
+      const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
+      events.push(
+        { type: 'sound', sfx: 'explosion' },
+        { type: 'vfx_burst', kind: 'thermonuclear', pos: origin },
+        { type: 'floating_text', pos: origin, text: 'ТЕРМОЯДЕРНЫЙ ИМПУЛЬС!', color: 'cyan' }
+      );
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push({ type: 'vfx_burst', kind: 'thermonuclear', pos: cell });
+        const obs = getObstacleAt(state, cell);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+        }
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Термоядерный импульс Годзиллы', events);
+        }
+      }
+      break;
+    }
+
+    case 'cameraman_hammer': {
+      const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
+      events.push(
+        { type: 'sound', sfx: 'explosion' },
+        { type: 'floating_text', pos: origin, text: 'ТИТАН-МОЛОТ!', color: 'amber' }
+      );
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push({ type: 'vfx_burst', kind: 'gamma_smash', pos: cell });
+        const obs = getObstacleAt(state, cell);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+          events.push({ type: 'floating_text', pos: cell, text: 'СНЕСЕНО!', color: 'amber' });
+        }
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Удар Титан-молотом', events);
+          if (!state.winner && state.pieces.some((p) => p.id === hero.id) && !isImmuneToKnockback(hero, state)) {
+            const pushPos = { row: hero.pos.row + 1, col: hero.pos.col };
+            if (inBounds(pushPos) && isCellFree(state, pushPos)) {
+              const oldP = { ...hero.pos };
+              hero.pos = pushPos;
+              events.push({ type: 'move', pieceId: hero.id, from: oldP, to: pushPos });
+            }
+          }
+        }
+      }
+      break;
+    }
+
+    case 'cameraman_core_beam': {
+      const origin = { row: boss.pos.row + 1, col: boss.pos.col };
+      const nightmare = isNightmareState(state);
+      events.push(
+        { type: 'sound', sfx: 'bossLaser' },
+        { type: 'floating_text', pos: origin, text: 'ЛУЧ ИЗ ЯДРА!', color: 'cyan' }
+      );
+      let spawnedBurn = 0;
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push(
+          { type: 'vfx_beam', kind: 'core_beam', from: origin, to: cell, width: 1.35 },
+          { type: 'vfx_burst', kind: 'lens_flash', pos: cell }
+        );
+        const obs = getObstacleAt(state, cell);
+        if (obs) {
+          state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+        }
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Луч из ядра Титана Камерамена', events);
+        } else if (
+          nightmare &&
+          isCellFree(state, cell) &&
+          !hasZoneKindAt(state, cell, 'core_burn_zone') &&
+          spawnedBurn < 4
+        ) {
+          state.zones.push({
+            id: nextUid(state, 'burn'),
+            kind: 'core_burn_zone',
+            pos: { ...cell },
+            owner: 'neutral',
+            // +1 so it survives 1 full player turn after finishBossRaidRound tick
+            turnsRemaining: 2,
+          });
+          spawnedBurn += 1;
+        }
+      }
+      if (spawnedBurn > 0) {
+        addLog(
+          state,
+          `Луч ядра Титана Камерамена выжег ${spawnedBurn} клеток (1 ход: -8 HP и +1 КД при заходе)!`,
+          'boss'
+        );
+      }
+      break;
+    }
+
+    case 'cameraman_lens_flash': {
+      const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
+      events.push(
+        { type: 'sound', sfx: 'lightning' },
+        { type: 'vfx_burst', kind: 'lens_flash', pos: origin },
+        { type: 'floating_text', pos: origin, text: 'ВСПЫШКА ОБЪЕКТИВА!', color: 'cyan' }
+      );
+      for (const cell of zone.cells) {
+        if (state.winner) break;
+        events.push({ type: 'vfx_burst', kind: 'lens_flash', pos: cell });
+        const hero = getPieceAt(state, cell);
+        if (hero && !hero.isBossAlly) {
+          damageHeroInRaid(state, hero, zone.damage, 'Вспышка объектива Титана Камерамена', events);
+          if (!state.winner && state.pieces.some((p) => p.id === hero.id)) {
+            hero.stunnedTurns = Math.max(hero.stunnedTurns ?? 0, 2); // +1 so 1 full player turn after tick
+            events.push({ type: 'floating_text', pos: { ...hero.pos }, text: 'ОСЛЕПЛЁН!', color: 'cyan' });
+          }
         }
       }
       break;
@@ -2878,6 +3146,181 @@ export function planNextBossTelegraphs(state: GameState): void {
         ? `Бросок каменных глыб (${boulderDmg} ур.) — разбей валун рядом с Конгом ради -18 HP осколками!`
         : `Бросок каменных глыб на поле (${boulderDmg} ур.)!`;
     }
+    return;
+  }
+
+  if (boss.id === 'godzilla') {
+    const heroes = getRaidHeroes(state);
+    const nightmare = tuning.difficulty === 'nightmare';
+    const cycle = boss.stoneCycleIndex ?? 0;
+    const king = heroes.find((p) => isKingUnit(p));
+    const useAtomic =
+      boss.phase === 1
+        ? cycle % 2 === 0
+        : nightmare
+          ? cycle % 2 === 0
+          : cycle % 3 === 0;
+    const useThermonuclear =
+      boss.phase === 2 && !useAtomic && (nightmare ? cycle % 4 === 1 : cycle % 3 === 1);
+
+    if (useAtomic) {
+      // Wide 2-column piercing Atomic Breath targeting King or squad center
+      const anchorCol = king ? king.pos.col : 3;
+      const colA = Math.max(0, Math.min(BOARD_SIZE - 2, anchorCol));
+      const colB = colA + 1;
+      const cells: Pos[] = [];
+      for (let r = boss.pos.row + 2; r < BOARD_SIZE; r++) {
+        for (const c of [colA, colB]) {
+          const p = { row: r, col: c };
+          if (inBounds(p) && !isBossAt(boss, p)) cells.push(p);
+        }
+      }
+      const breathDmg = scaleBossDamage(26, state);
+      boss.alphaScalesActive = nightmare;
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'godzilla_atomic_breath',
+        cells,
+        damage: breathDmg,
+        label: `Атомное дыхание (${breathDmg} ур. + радиация)`,
+      });
+      boss.nextIntentText = nightmare
+        ? `Атомное дыхание по колонкам ${String.fromCharCode(97 + colA)}-${String.fromCharCode(97 + colB)} (${breathDmg} ур.) • Чешуя Альфы (-25%)!`
+        : `Атомное дыхание по колонкам ${String.fromCharCode(97 + colA)}-${String.fromCharCode(97 + colB)} (${breathDmg} ур. + радиация)!`;
+    } else if (useThermonuclear) {
+      // Phase 2 Thermonuclear Pulse: ring of radius 2 around Godzilla's 2x2 body
+      boss.alphaScalesActive = false;
+      const cells: Pos[] = [];
+      const seen = new Set<string>();
+      const bossCells = getBossCells(boss);
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          const p = { row: r, col: c };
+          if (isBossAt(boss, p)) continue;
+          const minDist = Math.min(...bossCells.map((bc) => chebyshevDist(bc, p)));
+          if (minDist >= 1 && minDist <= 2) {
+            const k = posKey(p);
+            if (!seen.has(k)) {
+              seen.add(k);
+              cells.push(p);
+            }
+          }
+        }
+      }
+      const pulseDmg = scaleBossDamage(27, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'godzilla_thermonuclear',
+        cells,
+        damage: pulseDmg,
+        label: `Термоядерный импульс (${pulseDmg} ур.)`,
+      });
+      boss.nextIntentText = `ФАЗА 2: Термоядерный импульс радиуса 2 вокруг Годзиллы (${pulseDmg} ур.)!`;
+    } else {
+      // Tail Sweep: circular sweep around Godzilla's 2x2 body (radius 1)
+      boss.alphaScalesActive = false;
+      const cells: Pos[] = [];
+      const bossCells = getBossCells(boss);
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          const p = { row: r, col: c };
+          if (isBossAt(boss, p)) continue;
+          const minDist = Math.min(...bossCells.map((bc) => chebyshevDist(bc, p)));
+          if (minDist === 1) cells.push(p);
+        }
+      }
+      const tailDmg = scaleBossDamage(22, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'godzilla_tail_sweep',
+        cells,
+        damage: tailDmg,
+        label: `Удар хвостом (${tailDmg} ур. + отталкивание)`,
+      });
+      boss.nextIntentText = `Круговой Удар хвостом вокруг корпуса (${tailDmg} ур. + отталкивание)!`;
+    }
+    return;
+  }
+
+  if (boss.id === 'titan_cameraman') {
+    const heroes = getRaidHeroes(state);
+    const nightmare = tuning.difficulty === 'nightmare';
+    const cycle = boss.stoneCycleIndex ?? 0;
+    const king = heroes.find((p) => isKingUnit(p));
+    const mod = cycle % 3;
+
+    if (mod === 0) {
+      // Titan Hammer: 3x2 zone right in front of Titan Cameraman
+      const startC = Math.max(0, Math.min(BOARD_SIZE - 3, boss.pos.col));
+      const startR = Math.min(BOARD_SIZE - 2, boss.pos.row + 2);
+      const cells: Pos[] = [];
+      for (let r = startR; r < Math.min(BOARD_SIZE, startR + 2); r++) {
+        for (let c = startC; c < startC + 3; c++) {
+          const p = { row: r, col: c };
+          if (inBounds(p) && !isBossAt(boss, p)) cells.push(p);
+        }
+      }
+      const hammerDmg = scaleBossDamage(24, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'cameraman_hammer',
+        cells,
+        damage: hammerDmg,
+        label: `Титан-молот (${hammerDmg} ур. + отталкивание)`,
+      });
+      boss.nextIntentText = `Удар Титан-молотом перед корпусом (${hammerDmg} ур. + снос преград)!`;
+    } else if (mod === 1) {
+      // Core Beam: scorching cyan beam across a full column (or row) targeting a hero
+      const targetHero = king && nextRandom(state) < 0.65 ? king : heroes.length > 0 ? pickRandom(state, heroes) : { pos: { row: 6, col: 4 } };
+      const col = targetHero.pos.col;
+      const cells: Pos[] = [];
+      for (let r = boss.pos.row + 2; r < BOARD_SIZE; r++) {
+        const p = { row: r, col };
+        if (inBounds(p) && !isBossAt(boss, p)) cells.push(p);
+      }
+      // In Phase 2 or Nightmare add 1 adjacent side cell near target for extra pressure
+      if (boss.phase === 2 || nightmare) {
+        const sideCol = col + 1 < BOARD_SIZE ? col + 1 : col - 1;
+        for (let r = Math.max(boss.pos.row + 2, targetHero.pos.row - 1); r <= Math.min(BOARD_SIZE - 1, targetHero.pos.row + 1); r++) {
+          const p = { row: r, col: sideCol };
+          if (inBounds(p) && !isBossAt(boss, p)) cells.push(p);
+        }
+      }
+      const beamDmg = scaleBossDamage(25, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'cameraman_core_beam',
+        cells,
+        damage: beamDmg,
+        label: `Луч из ядра (${beamDmg} ур.${nightmare ? ' + ожог' : ''})`,
+      });
+      boss.nextIntentText = nightmare
+        ? `Перегрузка ядра: синий луч по колонке ${String.fromCharCode(97 + col)} (${beamDmg} ур. + выжженная линия)!`
+        : `Луч из ядра по колонке ${String.fromCharCode(97 + col)} (${beamDmg} ур.)!`;
+    } else {
+      // Lens Flash: blinding flash within radius 2 around Titan Cameraman
+      const cells: Pos[] = [];
+      const bossCells = getBossCells(boss);
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          const p = { row: r, col: c };
+          if (isBossAt(boss, p)) continue;
+          const minDist = Math.min(...bossCells.map((bc) => chebyshevDist(bc, p)));
+          if (minDist >= 1 && minDist <= 2 && r >= boss.pos.row) {
+            cells.push(p);
+          }
+        }
+      }
+      const flashDmg = scaleBossDamage(16, state);
+      boss.telegraphs.push({
+        id: nextUid(state, 'tele'),
+        kind: 'cameraman_lens_flash',
+        cells,
+        damage: flashDmg,
+        label: `Вспышка объектива (${flashDmg} ур. + ослепление 1х)`,
+      });
+      boss.nextIntentText = `Вспышка объектива вокруг Титана (${flashDmg} ур. + ослепление — уйдите с телеграфа)!`;
+    }
   }
 }
 
@@ -2936,6 +3379,83 @@ function executeKongBetweenTurn(state: GameState, _events: GameEvent[]): void {
   boss.stoneCycleIndex = (boss.stoneCycleIndex ?? 0) + 1;
   if (boss.phase === 2 && (boss.kongAxeCooldown ?? 0) > 0) {
     boss.kongAxeCooldown = Math.max(0, (boss.kongAxeCooldown ?? 1) - 1);
+  }
+}
+
+function executeGodzillaBetweenTurn(state: GameState, events: GameEvent[]): void {
+  const boss = state.boss;
+  if (!boss || boss.id !== 'godzilla') return;
+  boss.stoneCycleIndex = (boss.stoneCycleIndex ?? 0) + 1;
+  // Godzilla slowly stalks horizontally along rows 1..2 toward squad center without crushing heroes
+  const heroes = getRaidHeroes(state);
+  const avgCol =
+    heroes.length > 0
+      ? Math.round(heroes.reduce((s, h) => s + h.pos.col, 0) / heroes.length)
+      : 3;
+  const targetCol = Math.max(1, Math.min(BOARD_SIZE - 3, avgCol - 1));
+  const stepCol = Math.sign(targetCol - boss.pos.col);
+  if (stepCol !== 0) {
+    const nextPos = { row: boss.pos.row, col: boss.pos.col + stepCol };
+    const blocked = [
+      nextPos,
+      { row: nextPos.row, col: nextPos.col + 1 },
+      { row: nextPos.row + 1, col: nextPos.col },
+      { row: nextPos.row + 1, col: nextPos.col + 1 },
+    ].some((cell) => {
+      const p = getPieceAt(state, cell);
+      return Boolean(p && !isBossAt(boss, cell));
+    });
+    if (!blocked) {
+      boss.pos = nextPos;
+      events.push({ type: 'sound', sfx: 'move' });
+    }
+  }
+}
+
+function executeTitanCameramanBetweenTurn(state: GameState, events: GameEvent[]): void {
+  const boss = state.boss;
+  if (!boss || boss.id !== 'titan_cameraman') return;
+  boss.stoneCycleIndex = (boss.stoneCycleIndex ?? 0) + 1;
+  const nightmare = isNightmareState(state);
+
+  // Nightmare Phase 2: Jetpack Dash reposition before Hammer turn (never overlaps King or heroes!)
+  if (nightmare && boss.phase === 2 && (boss.stoneCycleIndex ?? 0) % 3 === 0) {
+    const heroes = getRaidHeroes(state);
+    const king = heroes.find((p) => isKingUnit(p));
+    const candidates: Pos[] = [];
+    for (let r = 1; r <= 3; r++) {
+      for (let c = 1; c <= 5; c++) {
+        if (r === boss.pos.row && c === boss.pos.col) continue;
+        const cells = [
+          { row: r, col: c },
+          { row: r, col: c + 1 },
+          { row: r + 1, col: c },
+          { row: r + 1, col: c + 1 },
+        ];
+        const overlapsAnyHero = cells.some((cell) => Boolean(getPieceAt(state, cell)));
+        if (!overlapsAnyHero) {
+          candidates.push({ row: r, col: c });
+        }
+      }
+    }
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => {
+        const da = king ? Math.abs(a.col - king.pos.col) + Math.abs(a.row - 2) : 0;
+        const db = king ? Math.abs(b.col - king.pos.col) + Math.abs(b.row - 2) : 0;
+        return da - db;
+      });
+      boss.pos = candidates[0];
+      events.push(
+        { type: 'vfx_burst', kind: 'phase_shift', pos: { ...boss.pos } },
+        { type: 'floating_text', pos: { ...boss.pos }, text: 'РЕАКТИВНЫЙ РЫВОК!', color: 'cyan' },
+        { type: 'sound', sfx: 'shadowStep' }
+      );
+      addLog(
+        state,
+        `Титан Камерамен совершил реактивный рывок на ${formatCoord(boss.pos)} перед замахом молота!`,
+        'boss'
+      );
+    }
   }
 }
 

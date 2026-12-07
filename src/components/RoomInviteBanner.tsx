@@ -55,6 +55,7 @@ export const RoomInviteBanner: React.FC<RoomInviteBannerProps> = ({
           <PlayerAvatar
             avatar={invite.from.avatar}
             frameId={invite.from.frameId}
+            showChampionCrown={Boolean(invite.from.showChampionCrown)}
             nickname={invite.from.nickname}
             size="md"
           />

@@ -16,12 +16,14 @@ import {
   playerProfile,
   utf8ByteLength,
 } from '../profile/playerProfile';
-import { achievementsManager } from '../stats/achievements';
+import { achievementsManager, PLATINUM_ACHIEVEMENTS_TARGET } from '../stats/achievements';
+import { playerStats } from '../stats/playerStats';
 import {
   AlertCircle,
   Camera,
   Check,
   Copy,
+  Crown,
   Frame,
   Lock,
   Sparkles,
@@ -50,6 +52,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
   const [unlockedAchievements, setUnlockedAchievements] = useState<Set<string>>(
     () => new Set(achievementsManager.getUnlockedIds())
   );
+  const [showChampionCrown, setShowChampionCrown] = useState<boolean>(
+    () => playerStats.getStats().showChampionCrown
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useBackHandler(open, onClose, 32);
@@ -63,6 +68,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
     setNickSaved(false);
     setPhotoError(null);
     setUnlockedAchievements(new Set(achievementsManager.getUnlockedIds()));
+    setShowChampionCrown(playerStats.getStats().showChampionCrown);
 
     const unsubProfile = playerProfile.subscribe((next) => {
       setProfile(next);
@@ -70,9 +76,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
     const unsubAch = achievementsManager.subscribe(() => {
       setUnlockedAchievements(new Set(achievementsManager.getUnlockedIds()));
     });
+    const unsubStats = playerStats.subscribe((nextStats) => {
+      setShowChampionCrown(Boolean(nextStats.showChampionCrown));
+    });
     return () => {
       unsubProfile();
       unsubAch();
+      unsubStats();
     };
   }, [open]);
 
@@ -149,6 +159,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
       ? Math.max(1, Math.round(utf8ByteLength(profile.avatar.dataUrl) / 1024))
       : null;
 
+  const championCrownUnlocked = unlockedAchievements.size >= PLATINUM_ACHIEVEMENTS_TARGET;
+  const effectiveCrownVisible = championCrownUnlocked && showChampionCrown;
+
+  const handleToggleChampionCrown = () => {
+    if (!championCrownUnlocked) return;
+    hapticFeedback('ability');
+    playerStats.setShowChampionCrown(!showChampionCrown);
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-2.5 backdrop-blur-md sm:p-4"
@@ -198,11 +217,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
 
         {/* Scrollable Content */}
         <div className="arcade-scroll flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-          {/* Identity Preview & Nickname Form */}
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-bb-border bg-bb-inset p-3.5 sm:flex-row sm:items-center">
+          {/* Identity Preview & Nickname Form (extra top padding so Champion Crown never clips!) */}
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-bb-border bg-bb-inset px-3.5 pb-3.5 pt-5 sm:flex-row sm:items-center">
             <PlayerAvatar
               avatar={profile.avatar}
               frameId={profile.frameId}
+              showChampionCrown={effectiveCrownVisible}
               nickname={profile.nickname}
               size="xl"
               testId="profile-preview-avatar"
@@ -276,6 +296,53 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
                   <span>{nickError}</span>
                 </div>
               )}
+
+              {/* 50/50 Platinum Reward: Champion Crown Overlay Toggle */}
+              <div
+                data-testid="champion-crown-row"
+                className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
+                  championCrownUnlocked
+                    ? 'border-amber-400/50 bg-amber-950/20'
+                    : 'border-bb-border bg-bb-card/70 opacity-85'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Crown
+                    className={`h-4 w-4 shrink-0 ${
+                      championCrownUnlocked ? 'text-amber-300' : 'text-bb-muted'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[11.5px] font-black text-bb-text">Корона чемпиона</div>
+                    <div className="text-[10px] leading-snug text-bb-muted">
+                      {championCrownUnlocked
+                        ? 'Поверх любой рамки и загруженного фото (50/50 Платина!)'
+                        : `Откройте все ${PLATINUM_ACHIEVEMENTS_TARGET} достижений (${unlockedAchievements.size}/${PLATINUM_ACHIEVEMENTS_TARGET})`}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={effectiveCrownVisible}
+                  data-testid="champion-crown-toggle"
+                  disabled={!championCrownUnlocked}
+                  onClick={handleToggleChampionCrown}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                    !championCrownUnlocked
+                      ? 'cursor-not-allowed border-bb-border bg-bb-inset'
+                      : effectiveCrownVisible
+                        ? 'cursor-pointer border-amber-300 bg-amber-500 shadow-[0_0_10px_rgba(251,191,36,0.55)]'
+                        : 'cursor-pointer border-bb-border bg-bb-inset'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                      effectiveCrownVisible ? 'translate-x-5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
           </div>
 

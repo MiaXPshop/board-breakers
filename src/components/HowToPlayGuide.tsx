@@ -76,7 +76,7 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
             </div>
             <p className="mt-1">
               Уничтожьте вражеского <strong className="text-bb-text">Короля</strong> (Майкл Майерс,
-              Пулемётчик, Джебус, Магистр Йода, Эбони Мо, Железный человек или Саундвейв). Вместо обычного хода любая фигура может применить активную
+              Пулемётчик, Джебус, Магистр Йода, Эбони Мо, Железный человек, Саундвейв, Цезарь или G-Man Скибиди). Вместо обычного хода любая фигура может применить активную
               способность — у каждой свой независимый таймер перезарядки (<strong className="text-bb-text">КД</strong>).
             </p>
           </div>
@@ -299,6 +299,52 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
             </ul>
           </div>
 
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="text-xs font-black text-blue-300">6–7. Мстители и Кибертрон</div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                <strong className="text-bb-text">Мстители:</strong> Железный человек (Нано-броня + Унилуч),
+                Тор (пробивной Мьёльнир + Громсекира), Халк (Гамма-ярость), Доктор Стрэндж (спасительные
+                порталы!), Человек-паук и Человек-муравей.
+              </li>
+              <li>
+                <strong className="text-bb-text">Кибертрон:</strong> Саундвейв (Звуковая волна + Лазербик),
+                Шоквейв (пробивной Орбитальный луч), Айронхайд (Бастион), Старскрим (срыв телеграфов),
+                Бамблби и Вехикон.
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="text-xs font-black text-emerald-300">8. Планета обезьян</div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                <strong className="text-bb-text">Цезарь (Король):</strong> «Обезьяны вместе — сила!» (1×
+                спасение + аура соседям) + Боевой клич стаи (-1 КД союзникам) + Удар вожака.
+              </li>
+              <li>
+                <strong className="text-bb-text">Коба, Морис, Ноа, Ракета, Разведчик:</strong> пробивной
+                Трофейный автомат, Опека стаи (+12 HP и щит), орёл Сан-ди (срыв телеграфа сквозь стены) и
+                тактическая рокировка с Королём!
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+            <div className="text-xs font-black text-amber-300">9. Скибиди Туалеты</div>
+            <ul className="mt-1 space-y-1">
+              <li>
+                <strong className="text-bb-text">G-Man Скибиди (Король):</strong> Титановая живучесть (1×
+                спасение) + Двойной лазер из глаз + Командный рёв (-1 КД и срыв до 2 клеток телеграфа).
+              </li>
+              <li>
+                <strong className="text-bb-text">Скибиди-Пила, Броне-Скибиди, Учёный, Глитч, Обычный:</strong>{' '}
+                пробивной Вихрь пил, авторемонт Учёного (+5 HP/ход), Глитч-телепорт сквозь преграды и
+                Молниеносный рикошет (сбивает 2 уворота Санса!).
+              </li>
+            </ul>
+          </div>
+
           {/* Embedded Neutral Corpse Video Guide (PC + Mobile) */}
           <div
             data-testid="corpse-video-guide-card"
@@ -459,11 +505,11 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
               <li>
                 <strong className="text-rose-300">Сложность «Кошмар»:</strong> переключается в карточке
                 Босс-рейда — динамичные элитные механики вместо раздутого HP (+15% урон, Фаза 2 с 60% HP)
-                для всех 5 боссов.
+                для всех 9 боссов. Победа над всеми 9 на «Кошмаре» открывает рамку «Властелин Кошмара»!
               </li>
               <li>
                 <strong className="text-amber-300">Защищай Короля!</strong> Если погибает ваш Король
-                (Майкл Майерс, Пулемётчик, Джебус, Магистр Йода или Эбони Мо) — немедленное поражение.
+                (любой из 9 Королей фракций) — немедленное поражение.
               </li>
             </ul>
           </div>
@@ -509,6 +555,42 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
                 Реальности + Времени на Кошмаре) и сражается с лейтенантами Чёрного Ордена. Во 2-й фазе
                 заряжает <strong className="text-amber-300">🫰 Щелчок</strong>: за 2 хода нужно влить 45+
                 (50+ на Кошмаре) урона, чтобы прервать Щелчок и оглушить Таноса на ход!
+              </p>
+            </div>
+            <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+              <div className="text-xs font-black text-purple-300">Мегатрон (2×2 • 210 HP) + NPC Оптимус Прайм</div>
+              <p className="mt-1">
+                На вашей стороне автономно сражается <strong className="text-sky-300">NPC Оптимус Прайм</strong>{' '}
+                (Удар Матрицы каждые 3 хода сбивает Кибер-щит!). На Кошмаре пушка оставляет ЭМИ-зоны (+1 КД).
+              </p>
+            </div>
+            <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+              <div className="text-xs font-black text-amber-400">Кинг Конг (2×2 • 195 HP)</div>
+              <p className="mt-1">
+                Прыжок Титана, бросок каменных глыб (на Кошмаре разбитие валуна вплотную к Конгу бьёт ему{' '}
+                <strong className="text-amber-300">+18 HP осколками!</strong>) и Боевой топор во 2-й фазе.
+              </p>
+            </div>
+            <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+              <div className="text-xs font-black text-sky-400">Годзилла (2×2 • 215 HP)</div>
+              <p className="mt-1">
+                <strong className="text-sky-300">Атомное дыхание</strong> по 2 колонкам оставляет проходимый{' '}
+                <strong className="text-cyan-300">☢ Радиоактивный след</strong>. На Кошмаре во время зарядки
+                активна <strong className="text-bb-text">Чешуя Альфы (-25% непробивного урона)</strong>!
+              </p>
+            </div>
+            <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
+              <div className="text-xs font-black text-blue-400">Титан Камерамен (2×2 • 210 HP)</div>
+              <p className="mt-1">
+                <strong className="text-bb-text">Титан-молот</strong>, выжигающий <strong className="text-sky-300">Луч из ядра</strong>{' '}
+                (+ выжженная линия на Кошмаре) и ослепляющая <strong className="text-cyan-200">Вспышка объектива</strong>.
+              </p>
+            </div>
+            <div className="rounded-xl border border-amber-400/40 bg-amber-950/20 p-2.5">
+              <div className="text-xs font-black text-amber-300">👑 Платина 50/50 — Титан Оптимус Прайм и Корона</div>
+              <p className="mt-1">
+                Соберите все 50 достижений, чтобы открыть <strong className="text-amber-200">Корону чемпиона</strong>{' '}
+                в Профиле и секретный локальный режим <strong className="text-sky-300">Оптимус Прайм (Режим Титана 2×2, 500 HP, 3 ОД)</strong>!
               </p>
             </div>
           </div>

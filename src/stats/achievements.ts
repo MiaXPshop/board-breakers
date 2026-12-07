@@ -63,7 +63,11 @@ export type AchievementId =
   // Wave 3 v1.5.0 Avengers, Cybertron & Titans (3) -> Total 47 / 50
   | 'faction_avengers'
   | 'faction_cybertron'
-  | 'back_to_back';
+  | 'back_to_back'
+  // Wave 4 v1.5.0 Final Titans & Platinum 50/50 (3) -> Total 50 / 50
+  | 'faction_planet_of_apes'
+  | 'faction_skibidi'
+  | 'absolute_nightmare';
 
 export type AchievementCategory = 'progress' | 'mastery' | 'hardcore' | 'special';
 
@@ -309,6 +313,29 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     rewardFrameId: 'cybertron_matrix',
   },
   {
+    id: 'faction_planet_of_apes',
+    title: 'Обезьяны вместе — сила!',
+    description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Планета обезьян».',
+    category: 'mastery',
+    icon: '🦍',
+  },
+  {
+    id: 'faction_skibidi',
+    title: 'Скибиди-доминирование',
+    description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Скибиди Туалеты».',
+    category: 'mastery',
+    icon: '🚽',
+  },
+  {
+    id: 'absolute_nightmare',
+    title: 'Абсолютный Кошмар',
+    description: 'Победите всех 9 боссов на сложности «Кошмар».',
+    category: 'hardcore',
+    icon: '👑',
+    rewardFrameId: 'nightmare_crown_aura',
+    targetValue: 9,
+  },
+  {
     id: 'corpse_finisher',
     title: 'Дирижёр трупов',
     description: 'Уничтожьте вражескую фигуру натравленным Нейтральным Трупом.',
@@ -319,7 +346,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     id: 'king_clutch_win',
     title: 'Второе дыхание',
     description:
-      'Выживите благодаря пассивке Короля (Майерс / Джебус / Йода / Эбони Мо / Железный человек / Саундвейв) и выиграйте этот же матч.',
+      'Выживите благодаря пассивке Короля (Майерс / Джебус / Йода / Эбони Мо / Железный человек / Саундвейв / Цезарь / G-Man) и выиграйте этот же матч.',
     category: 'mastery',
     icon: '🛡️',
   },
@@ -574,6 +601,10 @@ export function evaluateMatchEndAchievements(ctx: MatchEndAchievementContext): A
       push('faction_avengers');
     } else if (state.factions.white === 'cybertron') {
       push('faction_cybertron');
+    } else if (state.factions.white === 'planet_of_apes') {
+      push('faction_planet_of_apes');
+    } else if (state.factions.white === 'skibidi_toilets') {
+      push('faction_skibidi');
     }
 
     if (
@@ -615,6 +646,10 @@ export function evaluateMatchEndAchievements(ctx: MatchEndAchievementContext): A
     push('faction_avengers');
   } else if (winnerFaction === 'cybertron') {
     push('faction_cybertron');
+  } else if (winnerFaction === 'planet_of_apes') {
+    push('faction_planet_of_apes');
+  } else if (winnerFaction === 'skibidi_toilets') {
+    push('faction_skibidi');
   }
 
   if (ctx.isCustomSetup && ctx.initialAllyDistinctFactions >= 4) {
@@ -788,6 +823,13 @@ export function getAchievementProgress(
       );
       return { current: Math.min(1, nmWins), target: 1 };
     }
+    case 'absolute_nightmare': {
+      const uniqueNightmareBosses = BOSS_ORDER.reduce(
+        (acc, bossId) => acc + ((stats.bosses[bossId]?.nightmareWins ?? 0) > 0 ? 1 : 0),
+        0
+      );
+      return { current: uniqueNightmareBosses, target: BOSS_ORDER.length };
+    }
     case 'ability_master_50':
       return { current: Math.min(50, stats.abilitiesUsed), target: 50 };
     case 'piece_collector_50':
@@ -935,6 +977,7 @@ export class AchievementsManager {
       'boss_slayer_all',
       'cosmic_conqueror',
       'nightmare_first',
+      'absolute_nightmare',
       'ability_master_50',
       'piece_collector_50',
       'piece_collector_200',
@@ -1004,3 +1047,8 @@ export class AchievementsManager {
 }
 
 export const achievementsManager = new AchievementsManager();
+
+export function isOptimusTitanUnlocked(unlockedCount?: number): boolean {
+  const count = unlockedCount ?? achievementsManager.getUnlockedCount();
+  return count >= PLATINUM_ACHIEVEMENTS_TARGET;
+}

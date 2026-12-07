@@ -29,11 +29,16 @@ export function isImmuneToKnockback(piece: Piece, state?: GameState): boolean {
     unit === 'bo_cull' ||
     unit === 'av_hulk' ||
     unit === 'cyb_ironhide' ||
-    unit === 'npc_optimus_prime'
+    unit === 'npc_optimus_prime' ||
+    unit === 'ape_morris' ||
+    unit === 'sk_armored'
   ) {
     return true;
   }
-  if ((unit === 'sw_stormtrooper' || unit === 'cyb_vehicon') && state) {
+  if (
+    (unit === 'sw_stormtrooper' || unit === 'cyb_vehicon' || unit === 'ape_scout') &&
+    state
+  ) {
     return state.pieces.some(
       (ally) =>
         ally.id !== piece.id &&
@@ -52,13 +57,15 @@ export function isImmuneToIndirectExplosion(piece: Piece): boolean {
     unit === 'bo_cull' ||
     unit === 'av_antman' ||
     unit === 'av_hulk' ||
-    unit === 'cyb_ironhide'
+    unit === 'cyb_ironhide' ||
+    unit === 'ape_morris' ||
+    unit === 'sk_armored'
   );
 }
 
 export function isImmuneToSlowAndTraps(piece: Piece): boolean {
   const unit = resolvePieceUnitId(piece);
-  return unit === 'david' || unit === 'av_strange' || unit === 'cyb_starscream';
+  return unit === 'david' || unit === 'av_strange' || unit === 'cyb_starscream' || unit === 'ape_scout';
 }
 
 export function getHulkGammaRageBonus(piece: Piece): number {
@@ -69,7 +76,7 @@ export function getHulkGammaRageBonus(piece: Piece): number {
 
 export function isArmorPiercingUnit(piece: Piece): boolean {
   const unit = resolvePieceUnitId(piece);
-  return unit === 'av_thor' || unit === 'cyb_shockwave';
+  return unit === 'av_thor' || unit === 'cyb_shockwave' || unit === 'ape_koba' || unit === 'sk_saw';
 }
 
 /**
@@ -178,7 +185,9 @@ export function tryTriggerMyersUndying(
     unitId === 'sw_yoda' ||
     unitId === 'bo_ebony_maw' ||
     unitId === 'av_ironman' ||
-    unitId === 'cyb_soundwave';
+    unitId === 'cyb_soundwave' ||
+    unitId === 'ape_caesar' ||
+    unitId === 'sk_gman';
   if (!isRescuableKing || piece.passiveUsed) {
     return false;
   }
@@ -196,7 +205,13 @@ export function tryTriggerMyersUndying(
   }
   if (state.mode === 'boss_raid') {
     piece.hp =
-      unitId === 'bo_ebony_maw' || unitId === 'av_ironman' || unitId === 'cyb_soundwave' ? 16 : 15;
+      unitId === 'bo_ebony_maw' ||
+      unitId === 'av_ironman' ||
+      unitId === 'cyb_soundwave' ||
+      unitId === 'ape_caesar' ||
+      unitId === 'sk_gman'
+        ? 16
+        : 15;
   }
 
   const label =
@@ -210,7 +225,11 @@ export function tryTriggerMyersUndying(
             ? 'НАНО-БРОНЯ!'
             : unitId === 'cyb_soundwave'
               ? 'АКУСТИК-ЩИТ!'
-              : 'НЕУБИВАЕМЫЙ!';
+              : unitId === 'ape_caesar'
+                ? 'ВМЕСТЕ — СИЛА!'
+                : unitId === 'sk_gman'
+                  ? 'ТИТАН-БРОНЯ!'
+                  : 'НЕУБИВАЕМЫЙ!';
   const def = getPieceDef(piece);
   const burstKind =
     unitId === 'mc_jebus'
@@ -219,11 +238,13 @@ export function tryTriggerMyersUndying(
         ? 'jedi_guard'
         : unitId === 'bo_ebony_maw'
           ? 'phase_shift'
-          : unitId === 'av_ironman'
+          : unitId === 'av_ironman' || unitId === 'sk_gman'
             ? 'armor_fortify'
             : unitId === 'cyb_soundwave'
               ? 'sonic_pulse'
-              : 'revive';
+              : unitId === 'ape_caesar'
+                ? 'war_cry'
+                : 'revive';
 
   events.push(
     { type: 'vfx_burst', kind: burstKind, pos: oldPos },
@@ -386,6 +407,37 @@ export function eliminateChessPiece(
     addLog(state, 'Серийный строй защитил Вехикона от непрямого удара!', 'ability');
     return false;
   }
+  if (
+    victimUnit === 'ape_scout' &&
+    options.isIndirect &&
+    (victim.apeStealthCd ?? 0) === 0 &&
+    isImmuneToKnockback(victim, state)
+  ) {
+    victim.apeStealthCd =
+      state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
+    events.push(
+      { type: 'vfx_burst', kind: 'shadow_step', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'МАСКИРОВКА!', color: 'lime' },
+      { type: 'sound', sfx: 'dodge' }
+    );
+    addLog(state, 'Лесная маскировка защитила Разведчика от непрямого удара!', 'ability');
+    return false;
+  }
+  if (
+    victimUnit === 'sk_glitch' &&
+    (options.isIndirect || options.isExplosion) &&
+    (victim.glitchDodgeCd ?? 0) === 0
+  ) {
+    victim.glitchDodgeCd =
+      state.mode !== 'boss_raid' && victim.team !== state.activeTeam ? 4 : 3;
+    events.push(
+      { type: 'vfx_burst', kind: 'phase_shift', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'ГИПЕРСКОРОСТЬ!', color: 'cyan' },
+      { type: 'sound', sfx: 'dodge' }
+    );
+    addLog(state, 'Гиперскорость Глитч-Скибиди уклонилась от дальней атаки!', 'ability');
+    return false;
+  }
 
   // 4. GOL3M armor immunity: vulnerable ONLY to heavy armor-piercers, explosions, or pierceArmor abilities
   if (
@@ -399,7 +451,11 @@ export function eliminateChessPiece(
     attackerUnit !== 'av_hulk' &&
     attackerUnit !== 'av_thor' &&
     attackerUnit !== 'cyb_ironhide' &&
-    attackerUnit !== 'cyb_shockwave'
+    attackerUnit !== 'cyb_shockwave' &&
+    attackerUnit !== 'ape_morris' &&
+    attackerUnit !== 'ape_koba' &&
+    attackerUnit !== 'sk_armored' &&
+    attackerUnit !== 'sk_saw'
   ) {
     events.push(
       { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...victim.pos } },
@@ -1102,6 +1158,29 @@ export function damageHeroInRaid(
         { type: 'vfx_burst', kind: 'phase_shift', pos: { ...hero.pos } },
         { type: 'floating_text', pos: { ...hero.pos }, text: 'УКЛОНЕНИЕ -50%', color: 'amber' }
       );
+    } else if (!pierceShields && (heroUnit === 'ape_morris' || heroUnit === 'sk_armored')) {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: heroUnit === 'ape_morris' ? 'МУДРЕЦ -25%' : 'БАЧОК -25%',
+        color: 'amber',
+      });
+    } else if (!pierceShields && heroUnit === 'ape_scout' && isImmuneToKnockback(hero, state)) {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hero.pos },
+        text: 'СТАЯ -25%',
+        color: 'lime',
+      });
+    } else if (!pierceShields && heroUnit === 'sk_glitch' && (hero.glitchDodgeCd ?? 0) === 0) {
+      effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.5));
+      hero.glitchDodgeCd = 3;
+      events.push(
+        { type: 'vfx_burst', kind: 'phase_shift', pos: { ...hero.pos } },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'ГЛИТЧ -50%', color: 'cyan' }
+      );
     } else if (!pierceShields && heroUnit === 'tf2_heavy' && hero.heavySpunUp) {
       // TF2 Heavy Spun-Up armor: reduces incoming boss damage by 25%
       effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.75));
@@ -1119,6 +1198,21 @@ export function damageHeroInRaid(
         `Раскрученный Пулемётчик снизил урон от «${sourceName}» (${amount} → ${effectiveAmount})!`,
         'ability'
       );
+    }
+
+    // Aura reductions: Caesar Cohesion Aura & Morris Wise Bastion (-15% for adjacent friendly heroes)
+    if (!pierceShields) {
+      const hasAura = state.pieces.some(
+        (ally) =>
+          ally.id !== hero.id &&
+          ally.team === hero.team &&
+          !ally.isBossAlly &&
+          chebyshevDist(ally.pos, hero.pos) === 1 &&
+          (resolvePieceUnitId(ally) === 'ape_caesar' || resolvePieceUnitId(ally) === 'ape_morris')
+      );
+      if (hasAura) {
+        effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.85));
+      }
     }
 
     hero.hp = Math.max(0, hero.hp - effectiveAmount);
@@ -1302,6 +1396,25 @@ export function damageBoss(
         pos: { ...boss.pos },
         text: 'КИБЕР-ЩИТ -45%',
         color: 'violet',
+      });
+    }
+  }
+  // Godzilla Nightmare Alpha Scales (-25% non-piercing damage while charging Atomic Breath)
+  if (boss.id === 'godzilla' && boss.alphaScalesActive && amount > 0) {
+    if (options?.pierceShield) {
+      events.push({
+        type: 'floating_text',
+        pos: { ...hitPos },
+        text: 'ЧЕШУЯ ПРОБИТА!',
+        color: 'cyan',
+      });
+    } else {
+      effectiveBossDmg = Math.max(1, Math.round(effectiveBossDmg * 0.75));
+      events.push({
+        type: 'floating_text',
+        pos: { ...boss.pos },
+        text: 'ЧЕШУЯ АЛЬФЫ -25%',
+        color: 'cyan',
       });
     }
   }
@@ -1500,6 +1613,48 @@ export function damageBoss(
     addLog(
       state,
       'Кинг Конг хватает БОЕВОЙ ТОПОР (ФАЗА 2)! Его удары теперь пробивают временные щиты!',
+      'warning'
+    );
+  } else if (
+    boss.id === 'godzilla' &&
+    boss.phase === 1 &&
+    boss.hp > 0 &&
+    boss.hp <= Math.floor(boss.maxHp * phase2Ratio)
+  ) {
+    boss.phase = 2;
+    boss.nextIntentText = isNightmare
+      ? 'ФАЗА 2: Перегрев реактора — Термоядерный импульс и частые Атомные лучи!'
+      : 'ФАЗА 2: Термоядерный импульс (волна на 2 клетки) и усиленное Атомное дыхание!';
+    events.push(
+      { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
+      { type: 'vfx_burst', kind: 'thermonuclear', pos: { ...boss.pos } },
+      { type: 'floating_text', pos: { ...boss.pos }, text: 'ТЕРМОЯДЕРНАЯ ФАЗА!', color: 'cyan' },
+      { type: 'sound', sfx: 'bossRoar' }
+    );
+    addLog(
+      state,
+      'Спинные гребни Годзиллы пылают! ФАЗА 2: активирован Термоядерный импульс!',
+      'warning'
+    );
+  } else if (
+    boss.id === 'titan_cameraman' &&
+    boss.phase === 1 &&
+    boss.hp > 0 &&
+    boss.hp <= Math.floor(boss.maxHp * phase2Ratio)
+  ) {
+    boss.phase = 2;
+    boss.nextIntentText = isNightmare
+      ? 'ФАЗА 2: Перегрузка ядра — реактивный рывок перед молотом и выжженная линия!'
+      : 'ФАЗА 2: Перегрузка ядра — усиленный Титан-молот и выжигающий луч!';
+    events.push(
+      { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
+      { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } },
+      { type: 'floating_text', pos: { ...boss.pos }, text: 'ПЕРЕГРУЗКА ЯДРА!', color: 'cyan' },
+      { type: 'sound', sfx: 'bossRoar' }
+    );
+    addLog(
+      state,
+      'Титан Камерамен входит в ФАЗУ 2! Реактор перегружен, реактивный ранец активирован!',
       'warning'
     );
   }

@@ -237,6 +237,15 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
           )}
         </div>
       )}
+      {boss.id === 'godzilla' && boss.alphaScalesActive && (
+        <div
+          data-testid="mobile-godzilla-scales"
+          className="mt-1.5 flex items-center justify-between rounded-lg border border-sky-400/45 bg-sky-950/40 px-2 py-1 text-[10px] font-bold text-sky-200"
+        >
+          <span>🛡️ Чешуя Альфы (-25% непробивного)</span>
+          <span className="font-mono text-cyan-300">ЗАРЯД</span>
+        </div>
+      )}
     </div>
   );
 };
@@ -636,6 +645,7 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                 <PlayerAvatar
                   avatar={onlineInfo.localProfile.avatar}
                   frameId={onlineInfo.localProfile.frameId}
+                  showChampionCrown={Boolean(onlineInfo.localProfile.showChampionCrown)}
                   nickname={onlineInfo.localProfile.nickname}
                   size="xs"
                 />
@@ -653,6 +663,7 @@ export const MobileBottomSlot: React.FC<MobileBottomSlotProps> = ({
                 <PlayerAvatar
                   avatar={onlineInfo.peerProfile.avatar}
                   frameId={onlineInfo.peerProfile.frameId}
+                  showChampionCrown={Boolean(onlineInfo.peerProfile.showChampionCrown)}
                   nickname={onlineInfo.peerProfile.nickname}
                   size="xs"
                 />

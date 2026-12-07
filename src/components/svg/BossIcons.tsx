@@ -43,6 +43,12 @@ export const BossSprite: React.FC<BossSpriteProps> = ({
   if (bossId === 'king_kong') {
     return <KingKongSvg phase={phase} className={className} />;
   }
+  if (bossId === 'godzilla') {
+    return <GodzillaSvg phase={phase} className={className} />;
+  }
+  if (bossId === 'titan_cameraman') {
+    return <TitanCameramanSvg phase={phase} className={className} />;
+  }
   return <SansSvg className={className} />;
 };
 
@@ -634,3 +640,213 @@ export const GasterBlasterIcon: React.FC<{
     <ellipse cx="24" cy="37" rx="2" ry="3.5" fill="#ffffff" />
   </svg>
 );
+
+/**
+ * Godzilla (MonsterVerse, 2×2 Boss #8) — glowing atomic dorsal plates, fierce reptilian silhouette.
+ * Uses React useId() for all gradients.
+ */
+const GodzillaSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, className }) => {
+  const uid = useSvgUid('godzilla');
+  const auraId = `${uid}-aura`;
+  const scaleId = `${uid}-scale`;
+  const spineId = `${uid}-spine`;
+
+  const spineColor = phase === 2 ? '#fb923c' : '#38bdf8';
+  const spineCore = phase === 2 ? '#fef08a' : '#e0f2fe';
+
+  return (
+    <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Годзилла">
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={spineColor} stopOpacity="0.5" />
+          <stop offset="100%" stopColor="#0284c7" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={scaleId} x1="20" y1="18" x2="108" y2="116" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#334155" />
+          <stop offset="55%" stopColor="#1e293b" />
+          <stop offset="100%" stopColor="#0f172a" />
+        </linearGradient>
+        <linearGradient id={spineId} x1="64" y1="8" x2="64" y2="70" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={spineCore} />
+          <stop offset="55%" stopColor={spineColor} />
+          <stop offset="100%" stopColor="#0284c7" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="64" cy="64" r="61" fill={`url(#${auraId})`} />
+
+      {/* Glowing Atomic Dorsal Spines */}
+      <polygon points="34,50 18,24 44,38" fill={`url(#${spineId})`} stroke="#bae6fd" strokeWidth="1.6" strokeLinejoin="round" />
+      <polygon points="94,50 110,24 84,38" fill={`url(#${spineId})`} stroke="#bae6fd" strokeWidth="1.6" strokeLinejoin="round" />
+      <polygon points="50,36 42,10 62,30" fill={`url(#${spineId})`} stroke="#bae6fd" strokeWidth="1.8" strokeLinejoin="round" />
+      <polygon points="78,36 86,10 66,30" fill={`url(#${spineId})`} stroke="#bae6fd" strokeWidth="1.8" strokeLinejoin="round" />
+      <polygon points="56,30 64,6 72,30" fill={`url(#${spineId})`} stroke="#ffffff" strokeWidth="2" strokeLinejoin="round" />
+
+      {/* Massive Neck & Kaiju Shoulders */}
+      <path
+        d="M24 114 L34 62 Q42 36 64 34 Q86 36 94 62 L104 114 Z"
+        fill={`url(#${scaleId})`}
+        stroke={spineColor}
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      {/* Armored Ridged Chest */}
+      <path d="M44 82 Q64 76 84 82 M42 96 Q64 90 86 96 M40 108 Q64 102 88 108" stroke="#475569" strokeWidth="3.5" strokeLinecap="round" />
+
+      {/* Kaiju Head & Brow */}
+      <path
+        d="M38 56 Q44 36 64 35 Q84 36 90 56 L84 78 Q64 88 44 78 Z"
+        fill="#1e293b"
+        stroke="#64748b"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      {/* Fierce Atomic Glowing Eyes */}
+      <polygon points="45,54 57,57 48,61" fill={spineColor} />
+      <polygon points="83,54 71,57 80,61" fill={spineColor} />
+      <circle cx="51" cy="57" r="2" fill="#ffffff" />
+      <circle cx="77" cy="57" r="2" fill="#ffffff" />
+
+      {/* Roaring Atomic Maw */}
+      <path d="M46 69 Q64 62 82 69 Q76 85 64 86 Q52 85 46 69 Z" fill="#082f49" stroke={spineColor} strokeWidth="2.4" />
+      <ellipse cx="64" cy="75" rx="11" ry="6.5" fill={spineColor} fillOpacity="0.8" />
+      <ellipse cx="64" cy="75" rx="5.5" ry="3.2" fill="#ffffff" />
+      {/* Sharp Kaiju Fangs */}
+      <polygon points="49,69 52,76 55,69" fill="#f8fafc" />
+      <polygon points="58,67 61,74 64,67" fill="#f8fafc" />
+      <polygon points="64,67 67,74 70,67" fill="#f8fafc" />
+      <polygon points="73,69 76,76 79,69" fill="#f8fafc" />
+    </svg>
+  );
+};
+
+/**
+ * Titan Cameraman (Skibidi Universe, 2×2 Boss #9) — camera-lens head, glowing cyan reactor core & Titan war-hammer.
+ * Uses React useId() for all gradients.
+ */
+const TitanCameramanSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, className }) => {
+  const uid = useSvgUid('tcm');
+  const auraId = `${uid}-aura`;
+  const coreId = `${uid}-core`;
+  const armorId = `${uid}-armor`;
+
+  const coreColor = phase === 2 ? '#38bdf8' : '#2563eb';
+
+  return (
+    <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Титан Камерамен">
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={coreColor} stopOpacity="0.48" />
+          <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={coreId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="45%" stopColor="#38bdf8" />
+          <stop offset="100%" stopColor="#1d4ed8" />
+        </radialGradient>
+        <linearGradient id={armorId} x1="20" y1="24" x2="108" y2="116" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#475569" />
+          <stop offset="55%" stopColor="#1e293b" />
+          <stop offset="100%" stopColor="#0f172a" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="64" cy="64" r="61" fill={`url(#${auraId})`} />
+
+      {/* Shoulder Mini-Cameras + Jetpack Wings */}
+      <rect x="12" y="42" width="18" height="14" rx="3" fill="#334155" stroke="#94a3b8" strokeWidth="2" />
+      <circle cx="21" cy="49" r="4.2" fill="#020617" stroke="#38bdf8" strokeWidth="1.5" />
+      <rect x="98" y="42" width="18" height="14" rx="3" fill="#334155" stroke="#94a3b8" strokeWidth="2" />
+      <circle cx="107" cy="49" r="4.2" fill="#020617" stroke="#38bdf8" strokeWidth="1.5" />
+
+      {/* Titan War-Hammer silhouette on right */}
+      <line x1="106" y1="20" x2="112" y2="114" stroke="#64748b" strokeWidth="5" strokeLinecap="round" />
+      <rect x="94" y="14" width="24" height="14" rx="3" fill="#1e293b" stroke="#38bdf8" strokeWidth="2.2" />
+
+      {/* Armored Coat & Shoulders */}
+      <path d="M22 116 L28 60 L100 60 L106 116 Z" fill={`url(#${armorId})`} stroke="#64748b" strokeWidth="2.8" strokeLinejoin="round" />
+      {/* Glowing Blue Chest Core Reactor */}
+      <circle cx="64" cy="88" r="16" fill="#0f172a" stroke="#94a3b8" strokeWidth="3" />
+      <circle cx="64" cy="88" r="11.5" fill={`url(#${coreId})`} />
+      <path d="M56 88 H72 M64 80 V96" stroke="#020617" strokeWidth="2" strokeOpacity="0.45" />
+
+      {/* Iconic Camera Head */}
+      <rect x="38" y="16" width="52" height="40" rx="7" fill="#334155" stroke="#cbd5e1" strokeWidth="2.8" />
+      <rect x="46" y="10" width="36" height="8" rx="3" fill="#475569" stroke="#94a3b8" strokeWidth="1.8" />
+      {/* Massive Glowing Camera Lens */}
+      <circle cx="64" cy="36" r="15" fill="#020617" stroke="#94a3b8" strokeWidth="3.2" />
+      <circle cx="64" cy="36" r="9.5" fill={`url(#${coreId})`} />
+      <circle cx="60" cy="32" r="3" fill="#ffffff" fillOpacity="0.85" />
+    </svg>
+  );
+};
+
+/**
+ * Giant Playable 2×2 Optimus Prime Titan Sprite for the 50/50 Secret Titan Mode.
+ * Uses React useId() for all gradients.
+ */
+export const OptimusTitanSprite: React.FC<{ className?: string; matrixCharged?: boolean }> = ({
+  className = 'w-full h-full',
+  matrixCharged = false,
+}) => {
+  const uid = useSvgUid('opt-titan');
+  const auraId = `${uid}-aura`;
+  const redId = `${uid}-red`;
+  const blueId = `${uid}-blue`;
+  const matrixId = `${uid}-matrix`;
+
+  return (
+    <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Титан Оптимус Прайм">
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={matrixCharged ? '#38bdf8' : '#f59e0b'} stopOpacity="0.5" />
+          <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={redId} x1="20" y1="54" x2="108" y2="116" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ef4444" />
+          <stop offset="60%" stopColor="#dc2626" />
+          <stop offset="100%" stopColor="#7f1d1d" />
+        </linearGradient>
+        <linearGradient id={blueId} x1="34" y1="10" x2="94" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3b82f6" />
+          <stop offset="65%" stopColor="#1d4ed8" />
+          <stop offset="100%" stopColor="#1e3a8a" />
+        </linearGradient>
+        <radialGradient id={matrixId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="50%" stopColor="#38bdf8" />
+          <stop offset="100%" stopColor="#2563eb" />
+        </radialGradient>
+      </defs>
+
+      <circle cx="64" cy="64" r="61" fill={`url(#${auraId})`} />
+
+      {/* Exhaust smokestacks + Energon Axe glow */}
+      <rect x="14" y="28" width="9" height="44" rx="3" fill="#cbd5e1" stroke="#475569" strokeWidth="2" />
+      <rect x="105" y="28" width="9" height="44" rx="3" fill="#cbd5e1" stroke="#475569" strokeWidth="2" />
+      <path d="M108 72 L124 88 L112 108 L102 92 Z" fill="#f97316" fillOpacity="0.88" stroke="#fef08a" strokeWidth="2" />
+
+      {/* Massive Red Autobot Chest & Windshield Windows */}
+      <path d="M22 114 L26 60 L102 60 L106 114 Z" fill={`url(#${redId})`} stroke="#fca5a5" strokeWidth="2.6" strokeLinejoin="round" />
+      <rect x="33" y="68" width="24" height="19" rx="3" fill="#0ea5e9" fillOpacity="0.75" stroke="#e0f2fe" strokeWidth="2" />
+      <rect x="71" y="68" width="24" height="19" rx="3" fill="#0ea5e9" fillOpacity="0.75" stroke="#e0f2fe" strokeWidth="2" />
+
+      {/* Matrix of Leadership Core in Chest */}
+      <polygon points="64,72 74,84 64,96 54,84" fill="#fbbf24" stroke="#fef08a" strokeWidth="1.8" />
+      <circle cx="64" cy="84" r="5.5" fill={`url(#${matrixId})`} />
+
+      {/* Iconic Blue Optimus Helmet & Ear Antennae */}
+      <polygon points="36,44 31,14 44,28" fill={`url(#${blueId})`} stroke="#93c5fd" strokeWidth="1.8" />
+      <polygon points="92,44 97,14 84,28" fill={`url(#${blueId})`} stroke="#93c5fd" strokeWidth="1.8" />
+      <path d="M40 24 L64 12 L88 24 L84 56 L64 62 L44 56 Z" fill={`url(#${blueId})`} stroke="#bfdbfe" strokeWidth="2.4" strokeLinejoin="round" />
+      {/* Center Crest */}
+      <polygon points="64,10 69,28 59,28" fill="#cbd5e1" stroke="#f8fafc" strokeWidth="1.2" />
+      {/* Glowing Cyan Autobot Optics */}
+      <polygon points="46,35 59,37 56,41 47,40" fill="#38bdf8" />
+      <polygon points="82,35 69,37 72,41 81,40" fill="#38bdf8" />
+      {/* Iconic Silver Battle Faceplate */}
+      <polygon points="48,44 64,41 80,44 76,58 64,61 52,58" fill="#cbd5e1" stroke="#475569" strokeWidth="1.8" />
+      <line x1="64" y1="42" x2="64" y2="60" stroke="#64748b" strokeWidth="1.6" />
+    </svg>
+  );
+};

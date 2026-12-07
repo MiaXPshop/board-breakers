@@ -54,6 +54,8 @@ export interface PlayerStats {
   abilitiesUsed: number;
   abilityCounts: Partial<Record<AbilityId, number>>;
   undyingSaves: number;
+  /** Unlocked at 50/50 Platinum achievements: toggles golden Champion Crown over any avatar frame/photo */
+  showChampionCrown: boolean;
 }
 
 export interface MatchResultInput {
@@ -179,11 +181,30 @@ export function createEmptyPlayerStats(nowIso: string): PlayerStats {
         nightmareLosses: 0,
         nightmareBestTurns: null,
       },
+      godzilla: {
+        wins: 0,
+        losses: 0,
+        attempts: 0,
+        bestTurns: null,
+        nightmareWins: 0,
+        nightmareLosses: 0,
+        nightmareBestTurns: null,
+      },
+      titan_cameraman: {
+        wins: 0,
+        losses: 0,
+        attempts: 0,
+        bestTurns: null,
+        nightmareWins: 0,
+        nightmareLosses: 0,
+        nightmareBestTurns: null,
+      },
     },
     piecesCaptured: 0,
     abilitiesUsed: 0,
     abilityCounts: {},
     undyingSaves: 0,
+    showChampionCrown: false,
   };
 }
 
@@ -204,8 +225,11 @@ export function clonePlayerStats(stats: PlayerStats): PlayerStats {
       thanos: { ...stats.bosses.thanos },
       megatron: { ...stats.bosses.megatron },
       king_kong: { ...stats.bosses.king_kong },
+      godzilla: { ...stats.bosses.godzilla },
+      titan_cameraman: { ...stats.bosses.titan_cameraman },
     },
     abilityCounts: { ...stats.abilityCounts },
+    showChampionCrown: Boolean(stats.showChampionCrown),
   };
 }
 
@@ -324,6 +348,7 @@ export function loadPlayerStats(
       abilitiesUsed: nonNegInt(parsed.abilitiesUsed),
       abilityCounts,
       undyingSaves: nonNegInt(parsed.undyingSaves),
+      showChampionCrown: Boolean(parsed.showChampionCrown),
     };
 
     return { stats, hadPersistedRecord: true };
@@ -653,6 +678,14 @@ export class PlayerStatsManager {
     const safe = nonNegInt(count);
     if (safe <= 0) return;
     this.stats.undyingSaves += safe;
+    this.save();
+    this.notify();
+  }
+
+  public setShowChampionCrown(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.stats.showChampionCrown === next) return;
+    this.stats.showChampionCrown = next;
     this.save();
     this.notify();
   }

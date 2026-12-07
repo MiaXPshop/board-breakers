@@ -260,8 +260,19 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 />
               </div>
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
-                <span>Доступно в Волне 3: {totalAchievements} из {PLATINUM_ACHIEVEMENTS_TARGET}</span>
-                <span>50/50 откроет Титана в Волне 4</span>
+                <span data-testid="achievements-all-available-label">
+                  Все {PLATINUM_ACHIEVEMENTS_TARGET} достижений доступны в игре!
+                </span>
+                {unlockedCount >= PLATINUM_ACHIEVEMENTS_TARGET ? (
+                  <span
+                    data-testid="achievements-platinum-badge"
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-gradient-to-r from-amber-500/30 via-yellow-400/30 to-amber-500/30 px-2 py-0.5 text-[10px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]"
+                  >
+                    👑 ПЛАТИНА 50/50 • ТИТАН И КОРОНА ОТКРЫТЫ!
+                  </span>
+                ) : (
+                  <span>50/50 откроет Титана и Корону чемпиона</span>
+                )}
               </div>
             </div>
 

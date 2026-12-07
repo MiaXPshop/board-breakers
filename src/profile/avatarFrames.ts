@@ -11,7 +11,8 @@ export type AvatarFrameId =
   | 'menacing_jojo'
   | 'nightmare_aura'
   | 'infinity_stones'
-  | 'cybertron_matrix';
+  | 'cybertron_matrix'
+  | 'nightmare_crown_aura';
 
 export type FrameUnlockAchievementId =
   | 'ability_master_50'
@@ -23,7 +24,8 @@ export type FrameUnlockAchievementId =
   | 'yare_yare'
   | 'nightmare_first'
   | 'cosmic_conqueror'
-  | 'back_to_back';
+  | 'back_to_back'
+  | 'absolute_nightmare';
 
 export interface AvatarFrameDef {
   id: AvatarFrameId;
@@ -149,6 +151,15 @@ export const AVATAR_FRAMES: readonly AvatarFrameDef[] = [
     rarity: 'rare',
     unlockAchievementId: 'back_to_back',
     unlockHint: 'Достижение «Спина к спине» (победить Мегатрона, сохранив NPC Оптимуса живым)',
+    animated: true,
+  },
+  {
+    id: 'nightmare_crown_aura',
+    name: 'Властелин Кошмара',
+    description: 'Имперская багрово-золотая аура с пламенными лучами за победу над всеми 9 боссами на «Кошмаре».',
+    rarity: 'legendary',
+    unlockAchievementId: 'absolute_nightmare',
+    unlockHint: 'Достижение «Абсолютный Кошмар» (победить всех 9 боссов на сложности «Кошмар»)',
     animated: true,
   },
 ];

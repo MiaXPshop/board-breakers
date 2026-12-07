@@ -74,7 +74,9 @@ export type SantaHatVariant =
   | 'sidious'
   | 'thanos'
   | 'megatron'
-  | 'king_kong';
+  | 'king_kong'
+  | 'godzilla'
+  | 'titan_cameraman';
 
 const SANTA_POSITION_CLASSES: Record<SantaHatVariant, string> = {
   king: 'pointer-events-none absolute -top-[16%] left-1/2 z-10 w-[58%] -translate-x-1/2 -rotate-6 drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]',
@@ -89,6 +91,10 @@ const SANTA_POSITION_CLASSES: Record<SantaHatVariant, string> = {
     'pointer-events-none absolute -top-[4%] left-1/2 z-10 w-[40%] -translate-x-1/2 -rotate-6 drop-shadow-[0_3px_6px_rgba(0,0,0,0.75)]',
   king_kong:
     'pointer-events-none absolute -top-[3%] left-1/2 z-10 w-[42%] -translate-x-1/2 -rotate-6 drop-shadow-[0_3px_6px_rgba(0,0,0,0.75)]',
+  godzilla:
+    'pointer-events-none absolute -top-[4%] left-1/2 z-10 w-[40%] -translate-x-1/2 -rotate-6 drop-shadow-[0_3px_6px_rgba(0,0,0,0.75)]',
+  titan_cameraman:
+    'pointer-events-none absolute -top-[4%] left-1/2 z-10 w-[38%] -translate-x-1/2 -rotate-6 drop-shadow-[0_3px_6px_rgba(0,0,0,0.75)]',
   // Wall of Flesh is 8x1 at row 0 -> keep hat tucked cleanly INSIDE top row so it never clips or overlaps garland!
   wall_of_flesh:
     'pointer-events-none absolute top-[2px] left-1/2 z-10 h-[62%] w-auto -translate-x-1/2 -rotate-3 drop-shadow-[0_2px_5px_rgba(0,0,0,0.85)]',

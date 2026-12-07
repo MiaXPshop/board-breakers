@@ -45,6 +45,7 @@ export interface PeerProfileSummary {
   nickname: string;
   avatar: PlayerAvatarConfig;
   frameId: AvatarFrameId;
+  showChampionCrown?: boolean;
 }
 
 export interface AvatarCompressResult {
@@ -209,12 +210,16 @@ export function sanitizePeerProfileSummary(raw: unknown): PeerProfileSummary | n
   const rec = raw as Record<string, unknown>;
   const profileId = normalizeProfileId(rec.profileId);
   if (!profileId) return null;
-  return {
+  const summary: PeerProfileSummary = {
     profileId,
     nickname: sanitizeNickname(rec.nickname),
     avatar: sanitizeAvatarConfig(rec.avatar),
     frameId: isValidAvatarFrameId(rec.frameId) ? rec.frameId : 'default',
   };
+  if (typeof rec.showChampionCrown === 'boolean') {
+    summary.showChampionCrown = rec.showChampionCrown;
+  }
+  return summary;
 }
 
 export function createDefaultProfile(rng: () => number = Math.random): PlayerProfile {

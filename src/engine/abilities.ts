@@ -47,6 +47,14 @@ import {
   madnessAbilityTargetProvider,
 } from './factions/madnessLogic';
 import {
+  planetOfApesAbilityExecutor,
+  planetOfApesAbilityTargetProvider,
+} from './factions/planetOfApesLogic';
+import {
+  skibidiAbilityExecutor,
+  skibidiAbilityTargetProvider,
+} from './factions/skibidiLogic';
+import {
   starWarsAbilityExecutor,
   starWarsAbilityTargetProvider,
 } from './factions/starWarsLogic';
@@ -70,6 +78,8 @@ const factionTargetProviders = [
   blackOrderAbilityTargetProvider,
   avengersAbilityTargetProvider,
   cybertronAbilityTargetProvider,
+  planetOfApesAbilityTargetProvider,
+  skibidiAbilityTargetProvider,
 ];
 const factionExecutors = [
   tf2AbilityExecutor,
@@ -78,6 +88,8 @@ const factionExecutors = [
   blackOrderAbilityExecutor,
   avengersAbilityExecutor,
   cybertronAbilityExecutor,
+  planetOfApesAbilityExecutor,
+  skibidiAbilityExecutor,
 ];
 
 /**
@@ -125,15 +137,21 @@ export function getAbilityAvailability(
                         ? `Перезарядка строя: ещё ${piece.vehiconShieldCd} ход(а)`
                         : resolvedDef.id === 'cyb_nimble_scout' && (piece.beeDodgeCd ?? 0) > 0
                           ? `Перезарядка уклонения: ещё ${piece.beeDodgeCd} ход(а)`
-                          : piece.passiveUsed &&
-                              (resolvedDef.id === 'undying' ||
-                                resolvedDef.id === 'mc_salvation' ||
-                                resolvedDef.id === 'sw_force_wisdom' ||
-                                resolvedDef.id === 'bo_tk_barrier' ||
-                                resolvedDef.id === 'av_nano_armor' ||
-                                resolvedDef.id === 'cyb_acoustic_barrier')
-                            ? 'Пассивка уже использована в этом бою'
-                            : 'Пассивная способность — срабатывает автоматически';
+                          : resolvedDef.id === 'ape_pack_stealth' && (piece.apeStealthCd ?? 0) > 0
+                            ? `Перезарядка маскировки: ещё ${piece.apeStealthCd} ход(а)`
+                            : resolvedDef.id === 'sk_hyperspeed' && (piece.glitchDodgeCd ?? 0) > 0
+                              ? `Перезарядка гиперскорости: ещё ${piece.glitchDodgeCd} ход(а)`
+                              : piece.passiveUsed &&
+                                  (resolvedDef.id === 'undying' ||
+                                    resolvedDef.id === 'mc_salvation' ||
+                                    resolvedDef.id === 'sw_force_wisdom' ||
+                                    resolvedDef.id === 'bo_tk_barrier' ||
+                                    resolvedDef.id === 'av_nano_armor' ||
+                                    resolvedDef.id === 'cyb_acoustic_barrier' ||
+                                    resolvedDef.id === 'ape_together_strong' ||
+                                    resolvedDef.id === 'sk_titan_resilience')
+                                ? 'Пассивка уже использована в этом бою'
+                                : 'Пассивная способность — срабатывает автоматически';
     return {
       abilityId: resolvedDef.id,
       canUse: false,

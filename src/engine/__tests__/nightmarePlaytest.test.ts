@@ -74,6 +74,10 @@ function buildDangerMap(state: GameState): DangerMap {
       addAmb(z.pos, 14);
     } else if (z.kind === 'emp_zone') {
       addAmb(z.pos, 8);
+    } else if (z.kind === 'radiation_zone') {
+      addAmb(z.pos, 16);
+    } else if (z.kind === 'core_burn_zone') {
+      addAmb(z.pos, 14);
     }
   }
 
@@ -480,12 +484,12 @@ function playNightmareBossRaid(bossId: BossId, faction: FactionId, seed: number)
   };
 }
 
-describe('Mandatory Nightmare 7-Boss Playtest & Wave 2–3 Chess Stress', () => {
+describe('Mandatory Nightmare 9-Boss Playtest & Wave 2–4 Chess Stress', () => {
   it(
-    'proves real tactical Nightmare victory over ALL 7 bosses (including Megatron with surviving NPC Optimus & King Kong) in <= 16 turns with 0 softlocks',
+    'proves real tactical Nightmare victory over ALL 9 bosses (including Godzilla, Titan Cameraman, Megatron with surviving NPC Optimus & King Kong) in <= 16 turns with 0 softlocks',
     () => {
       const matchups: Array<{ bossId: BossId; faction: FactionId; seed: number }> = [
-        // Waves 1–2 bosses (all 5 still beatable on Nightmare!)
+        // Waves 1–2 bosses
         { bossId: 'eye_of_cthulhu', faction: 'crossover', seed: 1501 },
         { bossId: 'eye_of_cthulhu', faction: 'star_wars', seed: 1502 },
         { bossId: 'wall_of_flesh', faction: 'crossover', seed: 1503 },
@@ -498,13 +502,20 @@ describe('Mandatory Nightmare 7-Boss Playtest & Wave 2–3 Chess Stress', () => 
         { bossId: 'sidious', faction: 'black_order', seed: 1508 },
         { bossId: 'thanos', faction: 'black_order', seed: 1510 },
         { bossId: 'thanos', faction: 'star_wars', seed: 1511 },
-        // Wave 3 bosses: Megatron (+ NPC Optimus Prime!) & King Kong across avengers, cybertron & crossover!
+        // Wave 3 bosses
         { bossId: 'megatron', faction: 'avengers', seed: 1531 },
         { bossId: 'megatron', faction: 'cybertron', seed: 1532 },
         { bossId: 'megatron', faction: 'crossover', seed: 1533 },
         { bossId: 'king_kong', faction: 'avengers', seed: 1534 },
         { bossId: 'king_kong', faction: 'cybertron', seed: 1535 },
         { bossId: 'king_kong', faction: 'crossover', seed: 1536 },
+        // Wave 4 bosses: Godzilla & Titan Cameraman across planet_of_apes, skibidi_toilets & crossover!
+        { bossId: 'godzilla', faction: 'planet_of_apes', seed: 1541 },
+        { bossId: 'godzilla', faction: 'skibidi_toilets', seed: 1542 },
+        { bossId: 'godzilla', faction: 'crossover', seed: 1543 },
+        { bossId: 'titan_cameraman', faction: 'planet_of_apes', seed: 1544 },
+        { bossId: 'titan_cameraman', faction: 'skibidi_toilets', seed: 1545 },
+        { bossId: 'titan_cameraman', faction: 'crossover', seed: 1546 },
       ];
 
       const results: RaidPlaytestResult[] = [];
@@ -513,7 +524,7 @@ describe('Mandatory Nightmare 7-Boss Playtest & Wave 2–3 Chess Stress', () => 
         results.push(res);
       }
 
-      console.log('NIGHTMARE_7BOSS_PLAYTEST:', JSON.stringify(results));
+      console.log('NIGHTMARE_9BOSS_PLAYTEST:', JSON.stringify(results));
 
       for (const r of results) {
         expect(
@@ -540,14 +551,14 @@ describe('Mandatory Nightmare 7-Boss Playtest & Wave 2–3 Chess Stress', () => 
   );
 
   it(
-    'runs AI-vs-AI Chess stress matches with Wave 2–3 factions (Star Wars, Black Order, Avengers, Cybertron) without errors and uses new abilities',
+    'runs AI-vs-AI Chess stress matches with Wave 2–4 factions (including Planet of Apes & Skibidi Toilets) without errors and uses new abilities',
     () => {
       const matchups: Array<{ white: FactionId; black: FactionId; size: 8 | 10; seed: number }> = [
         { white: 'star_wars', black: 'black_order', size: 8, seed: 2501 },
         { white: 'avengers', black: 'cybertron', size: 8, seed: 2531 },
-        { white: 'cybertron', black: 'avengers', size: 8, seed: 2532 },
-        { white: 'avengers', black: 'crossover', size: 8, seed: 2533 },
-        { white: 'cybertron', black: 'star_wars', size: 10, seed: 2534 },
+        { white: 'planet_of_apes', black: 'skibidi_toilets', size: 8, seed: 2541 },
+        { white: 'skibidi_toilets', black: 'planet_of_apes', size: 8, seed: 2542 },
+        { white: 'planet_of_apes', black: 'cybertron', size: 10, seed: 2543 },
       ];
 
       const abilityUsage: Record<string, number> = {};
@@ -574,12 +585,12 @@ describe('Mandatory Nightmare 7-Boss Playtest & Wave 2–3 Chess Stress', () => 
         }
       }
 
-      console.log('WAVE3_CHESS_AI_STRESS:', JSON.stringify({ totalPlies, abilityUsage }));
+      console.log('WAVE4_CHESS_AI_STRESS:', JSON.stringify({ totalPlies, abilityUsage }));
       expect(totalPlies).toBeGreaterThanOrEqual(150);
-      const avUsed = Object.keys(abilityUsage).filter((k) => k.startsWith('av_'));
-      const cybUsed = Object.keys(abilityUsage).filter((k) => k.startsWith('cyb_'));
-      expect(avUsed.length).toBeGreaterThanOrEqual(3);
-      expect(cybUsed.length).toBeGreaterThanOrEqual(3);
+      const apeUsed = Object.keys(abilityUsage).filter((k) => k.startsWith('ape_'));
+      const skUsed = Object.keys(abilityUsage).filter((k) => k.startsWith('sk_'));
+      expect(apeUsed.length).toBeGreaterThanOrEqual(2);
+      expect(skUsed.length).toBeGreaterThanOrEqual(2);
     },
     45_000
   );

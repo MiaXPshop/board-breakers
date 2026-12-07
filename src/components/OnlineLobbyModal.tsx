@@ -265,6 +265,7 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               <PlayerAvatar
                 avatar={localProfile.avatar}
                 frameId={localProfile.frameId}
+                showChampionCrown={Boolean(localProfile.showChampionCrown)}
                 nickname={localProfile.nickname}
                 size="sm"
               />

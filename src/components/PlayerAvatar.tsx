@@ -10,6 +10,7 @@ export type PlayerAvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 interface PlayerAvatarProps {
   avatar: PlayerAvatarConfig;
   frameId?: AvatarFrameId;
+  showChampionCrown?: boolean;
   nickname?: string;
   size?: PlayerAvatarSize;
   className?: string;
@@ -50,6 +51,8 @@ const FRAME_RING_STYLES: Record<AvatarFrameId, string> = {
     'bb-frame-infinity-glow bg-gradient-to-tr from-amber-500 via-yellow-400 to-amber-700 ring-1 ring-amber-200/90 shadow-[0_0_20px_rgba(250,204,21,0.55)]',
   cybertron_matrix:
     'bb-frame-neon-pulse bg-gradient-to-tr from-sky-400 via-blue-600 to-amber-400 ring-1 ring-sky-200/90 shadow-[0_0_20px_rgba(56,189,248,0.6)]',
+  nightmare_crown_aura:
+    'bb-frame-nightmare-pulse bg-gradient-to-tr from-rose-600 via-amber-400 to-red-900 ring-2 ring-amber-300/90 shadow-[0_0_22px_rgba(245,158,11,0.65)]',
 };
 
 /**
@@ -348,7 +351,97 @@ const FrameOrnamentOverlay: React.FC<{ frameId: AvatarFrameId }> = ({ frameId })
     );
   }
 
+  if (frameId === 'nightmare_crown_aura') {
+    const auraId = `bb-frame-nmcrown-aura-${uid}`;
+    const fireId = `bb-frame-nmcrown-fire-${uid}`;
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="pointer-events-none absolute -inset-[10%] h-[120%] w-[120%]"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={auraId} x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fde047" />
+            <stop offset="50%" stopColor="#f43f5e" />
+            <stop offset="100%" stopColor="#991b1b" />
+          </linearGradient>
+          <linearGradient id={fireId} x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fef08a" />
+            <stop offset="100%" stopColor="#dc2626" />
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="29.4" stroke={`url(#${auraId})`} strokeWidth="2.3" />
+        <polygon points="32,0 36,8 28,8" fill={`url(#${fireId})`} stroke="#7f1d1d" strokeWidth="0.7" />
+        <polygon points="32,64 36,56 28,56" fill={`url(#${fireId})`} stroke="#7f1d1d" strokeWidth="0.7" />
+        <polygon points="0,32 8,28 8,36" fill={`url(#${fireId})`} stroke="#7f1d1d" strokeWidth="0.7" />
+        <polygon points="64,32 56,28 56,36" fill={`url(#${fireId})`} stroke="#7f1d1d" strokeWidth="0.7" />
+        <circle cx="11" cy="11" r="2.2" fill="#fde047" />
+        <circle cx="53" cy="11" r="2.2" fill="#fde047" />
+        <circle cx="11" cy="53" r="2.2" fill="#f43f5e" />
+        <circle cx="53" cy="53" r="2.2" fill="#f43f5e" />
+      </svg>
+    );
+  }
+
   return null;
+};
+
+/**
+ * 50/50 Platinum Reward: 3D-styled golden Champion Crown with ruby/sapphire/emerald gems
+ * rendered cleanly over ANY avatar frame and ANY avatar (unit, boss, or uploaded photo).
+ * Uses React useId() for globally unique gradient IDs and stays compact to avoid clipping.
+ */
+export const ChampionCrownOverlay: React.FC = () => {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '_');
+  const goldGradId = `bb-champ-crown-gold-${uid}`;
+  const bandGradId = `bb-champ-crown-band-${uid}`;
+
+  return (
+    <svg
+      viewBox="0 0 64 34"
+      data-testid="champion-crown-overlay"
+      className="pointer-events-none absolute -top-[23%] left-1/2 z-20 w-[72%] -translate-x-1/2 drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={goldGradId} x1="8" y1="4" x2="56" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fef9c3" />
+          <stop offset="45%" stopColor="#fbbf24" />
+          <stop offset="100%" stopColor="#b45309" />
+        </linearGradient>
+        <linearGradient id={bandGradId} x1="10" y1="24" x2="54" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#f59e0b" />
+          <stop offset="50%" stopColor="#fef08a" />
+          <stop offset="100%" stopColor="#92400e" />
+        </linearGradient>
+      </defs>
+      {/* Back inner rim */}
+      <path d="M12 26 L18 11 L32 19 L46 11 L52 26 Z" fill="#92400e" />
+      {/* Front 3D faceted golden crown */}
+      <path
+        d="M9 27 L6 10 L20 18 L32 4 L44 18 L58 10 L55 27 Z"
+        fill={`url(#${goldGradId})`}
+        stroke="#78350f"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      {/* Regal band */}
+      <rect x="9" y="25" width="46" height="6" rx="3" fill={`url(#${bandGradId})`} stroke="#78350f" strokeWidth="1.5" />
+      {/* Top pearls */}
+      <circle cx="6.5" cy="9" r="2.6" fill="#fef08a" stroke="#92400e" strokeWidth="1" />
+      <circle cx="32" cy="3.5" r="3" fill="#ffffff" stroke="#b45309" strokeWidth="1.1" />
+      <circle cx="57.5" cy="9" r="2.6" fill="#fef08a" stroke="#92400e" strokeWidth="1" />
+      {/* Precious gems: sapphire, center ruby, emerald */}
+      <circle cx="19" cy="28" r="2.1" fill="#38bdf8" stroke="#0c4a6e" strokeWidth="0.8" />
+      <polygon points="32,16 35.5,21 32,25.5 28.5,21" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.9" />
+      <circle cx="32" cy="28" r="2.2" fill="#f43f5e" stroke="#7f1d1d" strokeWidth="0.8" />
+      <circle cx="45" cy="28" r="2.1" fill="#22c55e" stroke="#14532d" strokeWidth="0.8" />
+    </svg>
+  );
 };
 
 /**
@@ -359,6 +452,7 @@ const FrameOrnamentOverlay: React.FC<{ frameId: AvatarFrameId }> = ({ frameId })
 export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   avatar,
   frameId = 'default',
+  showChampionCrown = false,
   nickname = 'Игрок',
   size = 'md',
   className = '',
@@ -409,6 +503,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         {renderInnerPortrait()}
       </div>
       <FrameOrnamentOverlay frameId={frameId} />
+      {showChampionCrown && <ChampionCrownOverlay />}
     </div>
   );
 };
