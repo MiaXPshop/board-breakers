@@ -4,6 +4,7 @@ import { hapticFeedback } from '../platform/device';
 import { AVATAR_FRAME_MAP } from '../profile/avatarFrames';
 import { AchievementDef, achievementsManager } from '../stats/achievements';
 import { Award, Sparkles, X } from 'lucide-react';
+import { AchievementIcon } from './AchievementIcon';
 
 const TOAST_DURATION_MS = 4200;
 
@@ -58,8 +59,8 @@ export const AchievementToast: React.FC = () => {
       className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[70] flex justify-center"
     >
       <div className="flex w-full max-w-sm items-center gap-3 rounded-2xl border border-amber-400/70 bg-obsidian-900 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.7),0_0_24px_rgba(251,191,36,0.28)]">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/15 text-xl">
-          <span aria-hidden="true">{active.icon}</span>
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/15 text-amber-300">
+          <AchievementIcon icon={active.icon} className="h-5 w-5" />
         </div>
 
         <div className="min-w-0 flex-1">

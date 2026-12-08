@@ -20,6 +20,7 @@ export const DEFAULT_MQTT_BROKERS: readonly MqttBrokerSpec[] = [
 ];
 
 export const MQTT_TOPIC_PREFIX = 'board-breakers/v5/room';
+export const MQTT_PRESENCE_TOPIC_PREFIX = 'board-breakers/v5/presence';
 export const MQTT_BROKER_CONNECT_TIMEOUT_MS = 2_800;
 export const MQTT_KEEPALIVE_SEC = 25;
 export const MQTT_PING_INTERVAL_MS = 18_000;
@@ -30,6 +31,16 @@ const utf8Decoder = new TextDecoder();
 
 export function toMqttRoomTopic(roomCode: string): string {
   return `${MQTT_TOPIC_PREFIX}/${roomCode.trim().toUpperCase()}`;
+}
+
+export function toMqttPresenceTopic(profileId: string): string {
+  const clean = profileId.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  return `${MQTT_PRESENCE_TOPIC_PREFIX}/${clean}`;
+}
+
+export function toMqttPresenceReplyTopic(token: string): string {
+  const clean = token.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  return `${MQTT_PRESENCE_TOPIC_PREFIX}/reply/${clean}`;
 }
 
 export function encodeRemainingLength(length: number): number[] {
@@ -848,4 +859,259 @@ export async function startMqttGuestSignaling(params: {
       pendingIce = [];
     },
   };
+}
+
+/**
+ * Multi-topic MQTT 3.1.1 over WSS session used by FriendPresenceManager for VPN-free
+ * online status pings (`friend_ping`/`friend_pong`) and `room_invite` delivery.
+ */
+export interface MqttBrokerSession {
+  readonly broker: MqttBrokerSpec;
+  readonly open: boolean;
+  subscribe: (topicFilter: string) => Promise<boolean>;
+  publish: (topic: string, payloadObj: Record<string, unknown>) => boolean;
+  onMessage: (listener: (topic: string, payloadObj: Record<string, unknown>) => void) => () => void;
+  onClose: (listener: () => void) => () => void;
+  close: () => void;
+}
+
+function connectSingleBrokerSession(
+  broker: MqttBrokerSpec,
+  timeoutMs: number,
+  wsFactory: WebSocketFactory,
+  clientIdPrefix?: string
+): Promise<MqttBrokerSession> {
+  return new Promise((resolve, reject) => {
+    let ws: WebSocketLike | null = null;
+    let settled = false;
+    let closed = false;
+    let nextPacketId = 1;
+    let readBuffer: Uint8Array = new Uint8Array(0);
+    let pingTimer: ReturnType<typeof globalThis.setInterval> | null = null;
+    const msgListeners = new Set<(topic: string, payload: Record<string, unknown>) => void>();
+    const closeListeners = new Set<() => void>();
+    const pendingSubs = new Map<
+      number,
+      { resolve: (ok: boolean) => void; timer: ReturnType<typeof globalThis.setTimeout> }
+    >();
+
+    const cleanupSocket = (sendDisconnect: boolean) => {
+      if (closed) return;
+      closed = true;
+      if (pingTimer !== null) {
+        globalThis.clearInterval(pingTimer);
+        pingTimer = null;
+      }
+      for (const [, pending] of pendingSubs) {
+        globalThis.clearTimeout(pending.timer);
+        pending.resolve(false);
+      }
+      pendingSubs.clear();
+      if (ws) {
+        try {
+          if (sendDisconnect && ws.readyState === 1) {
+            ws.send(encodeMqttDisconnect());
+          }
+        } catch {
+          // ignore
+        }
+        try {
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onerror = null;
+          ws.onclose = null;
+          ws.close();
+        } catch {
+          // ignore
+        }
+        ws = null;
+      }
+      for (const fn of closeListeners) {
+        try {
+          fn();
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const timer = globalThis.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanupSocket(false);
+      reject(new Error(`MQTT broker session timeout: ${broker.url}`));
+    }, timeoutMs);
+
+    const failInit = (reason: string) => {
+      if (settled) return;
+      settled = true;
+      globalThis.clearTimeout(timer);
+      cleanupSocket(false);
+      reject(new Error(reason));
+    };
+
+    try {
+      ws = wsFactory(broker.url, ['mqtt']);
+      ws.binaryType = 'arraybuffer';
+    } catch {
+      failInit('WebSocket constructor failed');
+      return;
+    }
+
+    const handleBytes = (chunk: Uint8Array) => {
+      if (closed) return;
+      readBuffer = readBuffer.length > 0 ? concatBytes([readBuffer, chunk]) : chunk;
+      const decoded = decodeMqttPackets(readBuffer);
+      readBuffer = decoded.remainder;
+
+      for (const pkt of decoded.packets) {
+        if (pkt.type === 'connack') {
+          if (pkt.returnCode !== 0) {
+            failInit(`MQTT CONNACK rejected: ${pkt.returnCode}`);
+            return;
+          }
+          if (!settled) {
+            settled = true;
+            globalThis.clearTimeout(timer);
+            pingTimer = globalThis.setInterval(() => {
+              if (!closed && ws && ws.readyState === 1) {
+                try {
+                  ws.send(encodeMqttPingReq());
+                } catch {
+                  // ignore
+                }
+              }
+            }, MQTT_PING_INTERVAL_MS);
+
+            const session: MqttBrokerSession = {
+              broker,
+              get open() {
+                return !closed && Boolean(ws && ws.readyState === 1);
+              },
+              subscribe: (topicFilter: string) => {
+                if (closed || !ws || ws.readyState !== 1) return Promise.resolve(false);
+                const pid = nextPacketId;
+                nextPacketId = nextPacketId >= 0xfffe ? 1 : nextPacketId + 1;
+                return new Promise<boolean>((resSub) => {
+                  const subTimer = globalThis.setTimeout(() => {
+                    pendingSubs.delete(pid);
+                    resSub(false);
+                  }, 2_200);
+                  pendingSubs.set(pid, { resolve: resSub, timer: subTimer });
+                  try {
+                    ws?.send(encodeMqttSubscribe(pid, topicFilter));
+                  } catch {
+                    globalThis.clearTimeout(subTimer);
+                    pendingSubs.delete(pid);
+                    resSub(false);
+                  }
+                });
+              },
+              publish: (topic: string, payloadObj: Record<string, unknown>) => {
+                if (closed || !ws || ws.readyState !== 1) return false;
+                try {
+                  ws.send(encodeMqttPublish(topic, JSON.stringify(payloadObj)));
+                  return true;
+                } catch {
+                  return false;
+                }
+              },
+              onMessage: (listener) => {
+                msgListeners.add(listener);
+                return () => msgListeners.delete(listener);
+              },
+              onClose: (listener) => {
+                closeListeners.add(listener);
+                return () => closeListeners.delete(listener);
+              },
+              close: () => cleanupSocket(true),
+            };
+            resolve(session);
+          }
+        } else if (pkt.type === 'suback') {
+          const pending = pendingSubs.get(pkt.packetId);
+          if (pending) {
+            globalThis.clearTimeout(pending.timer);
+            pendingSubs.delete(pkt.packetId);
+            pending.resolve(true);
+          }
+        } else if (pkt.type === 'publish') {
+          try {
+            const parsed = JSON.parse(pkt.payload) as unknown;
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              for (const fn of msgListeners) {
+                try {
+                  fn(pkt.topic, parsed as Record<string, unknown>);
+                } catch {
+                  // ignore listener errors
+                }
+              }
+            }
+          } catch {
+            // ignore non-JSON traffic
+          }
+        }
+      }
+    };
+
+    ws.onopen = () => {
+      if (closed || !ws) return;
+      try {
+        ws.send(encodeMqttConnect(makeClientId(clientIdPrefix), MQTT_KEEPALIVE_SEC));
+      } catch {
+        failInit('MQTT CONNECT send failed');
+      }
+    };
+
+    ws.onmessage = (ev) => {
+      if (closed) return;
+      const data = ev?.data;
+      if (data instanceof ArrayBuffer) {
+        handleBytes(new Uint8Array(data));
+      } else if (data instanceof Uint8Array) {
+        handleBytes(data);
+      } else if (typeof Blob !== 'undefined' && data instanceof Blob) {
+        void data
+          .arrayBuffer()
+          .then((ab) => handleBytes(new Uint8Array(ab)))
+          .catch(() => {
+            // ignore
+          });
+      }
+    };
+
+    ws.onerror = () => {
+      if (!settled) failInit(`MQTT WebSocket error: ${broker.url}`);
+    };
+
+    ws.onclose = () => {
+      if (!settled) failInit(`MQTT WebSocket closed: ${broker.url}`);
+      else cleanupSocket(false);
+    };
+  });
+}
+
+/**
+ * Connects silently through `emqx -> hivemq` and returns a multi-topic WSS-MQTT session.
+ */
+export async function connectMqttBrokerSession(
+  options: ConnectMqttRoomOptions = {}
+): Promise<MqttBrokerSession> {
+  const brokers = options.brokers ?? DEFAULT_MQTT_BROKERS;
+  const timeoutMs = options.connectTimeoutMs ?? MQTT_BROKER_CONNECT_TIMEOUT_MS;
+  const wsFactory = options.webSocketFactory ?? defaultWebSocketFactory;
+
+  for (const broker of brokers) {
+    try {
+      return await connectSingleBrokerSession(
+        broker,
+        timeoutMs,
+        wsFactory,
+        options.clientIdPrefix ?? 'bbp'
+      );
+    } catch {
+      // silent fallback to next broker
+    }
+  }
+  throw new Error('Все резервные WSS-MQTT реле недоступны.');
 }

@@ -107,7 +107,9 @@ import {
   playerProfile,
 } from './profile/playerProfile';
 import {
+  PLATINUM_ACHIEVEMENT_ID,
   achievementsManager,
+  canUnlockKingDuel,
   evaluateMatchEndAchievements,
   isOptimusTitanUnlocked,
 } from './stats/achievements';
@@ -148,7 +150,8 @@ const ACTION_PENDING_TIMEOUT_MS = 4500;
 function getLocalPeerSummaryWithCrown(): PeerProfileSummary {
   const base = playerProfile.getPeerSummary();
   const crownActive =
-    isOptimusTitanUnlocked() && Boolean(playerStats.getStats().showChampionCrown);
+    achievementsManager.isUnlocked(PLATINUM_ACHIEVEMENT_ID) &&
+    Boolean(playerStats.getStats().showChampionCrown);
   return crownActive ? { ...base, showChampionCrown: true } : base;
 }
 
@@ -553,7 +556,17 @@ export const App: React.FC = () => {
                   if (attacker.unitId === 'jotaro' && victim.unitId === 'vader') {
                     achievementsManager.unlock('roster_swap');
                   }
-                  if (isKingUnit(attacker) && isKingUnit(victim)) {
+                  if (
+                    isKingUnit(attacker) &&
+                    isKingUnit(victim) &&
+                    canUnlockKingDuel({
+                      mode: prevState.mode,
+                      boardSize: prevState.boardSize,
+                      isCustomSetup: isCustomSetupThisMatchRef.current,
+                      attackerTeam: attacker.team,
+                      localTeam,
+                    })
+                  ) {
                     achievementsManager.unlock('king_duel');
                   }
                 }

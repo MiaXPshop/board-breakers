@@ -339,8 +339,8 @@ describe('Board Breakers v1.5.0 Wave 2 — Space Factions, Bosses, Canonical All
     expect(winRaid.winner).toBe('white');
   });
 
-  it('tracks 50/50 achievements in Wave 4, unlocks infinity_stones frame via cosmic_conqueror, keeps boss_slayer_all on original 3, and validates P2P v5 round-trip', () => {
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(50);
+  it('tracks 51 achievements (50 main + 1 secret Platinum), unlocks infinity_stones frame via cosmic_conqueror, tracks boss_slayer_all on all 9 bosses, and validates P2P v5 round-trip', () => {
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(51);
     expect(PLATINUM_ACHIEVEMENTS_TARGET).toBe(50);
     expect(ALL_AVATAR_FRAME_IDS).toContain('infinity_stones');
 
@@ -348,8 +348,8 @@ describe('Board Breakers v1.5.0 Wave 2 — Space Factions, Bosses, Canonical All
     stats.bosses.sidious.wins = 1;
     stats.bosses.thanos.wins = 1;
 
-    // boss_slayer_all MUST stay 0/3 when only Wave 2 bosses are beaten
-    expect(getAchievementProgress('boss_slayer_all', stats)).toEqual({ current: 0, target: 3 });
+    // boss_slayer_all now tracks all 9 bosses -> 2/9 when only Sidious & Thanos are beaten
+    expect(getAchievementProgress('boss_slayer_all', stats)).toEqual({ current: 2, target: 9 });
     expect(getAchievementProgress('cosmic_conqueror', stats)).toEqual({ current: 2, target: 2 });
 
     const mem = new Map<string, string>();

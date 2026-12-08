@@ -1,13 +1,20 @@
 import { StorageLike } from '../audio/audioSettings';
+import type { AchievementIconId } from '../components/AchievementIcon';
 import { BOSS_ORDER } from '../engine/characters';
 import { isKingUnit } from '../engine/factions';
-import { GameState, Team } from '../engine/types';
+import { GameMode, GameState, Team } from '../engine/types';
 import { AVATAR_FRAME_MAP, AvatarFrameId } from '../profile/avatarFrames';
 import { PlayerStats, playerStats } from './playerStats';
 
 export const ACHIEVEMENTS_STORAGE_KEY = 'board_breakers_achievements';
-export const ACHIEVEMENTS_SCHEMA_VERSION = 1;
+export const ACHIEVEMENTS_SCHEMA_VERSION = 2;
 export const PLATINUM_ACHIEVEMENTS_TARGET = 50;
+export const PLATINUM_ACHIEVEMENT_ID: AchievementId = 'platinum_secret';
+
+export const MIGRATION_KING_DUEL_FAIRNESS = 'king_duel_fairness_v150';
+export const MIGRATION_BOSS_SLAYER_9 = 'boss_slayer_all_9_v150';
+export const KING_DUEL_MIGRATION_FLAG_KEY = 'board_breakers_mig_king_duel_fairness_v150';
+export const BOSS_SLAYER_MIGRATION_FLAG_KEY = 'board_breakers_mig_boss_slayer_all_9_v150';
 
 export type AchievementId =
   // Original 16
@@ -27,12 +34,12 @@ export type AchievementId =
   | 'winter_match'
   | 'custom_dj'
   | 'allnote_focus'
-  // Wave 1 v1.5.0 Progress (4)
+  // Progress (4)
   | 'veteran_50'
   | 'wins_25'
   | 'win_streak_5'
   | 'piece_collector_200'
-  // Wave 1 v1.5.0 Hardcore (7)
+  // Hardcore (7)
   | 'nightmare_first'
   | 'perfect_raid'
   | 'thin_ice_boss'
@@ -40,7 +47,7 @@ export type AchievementId =
   | 'blitzkrieg'
   | 'last_man_standing'
   | 'absolute_chaos'
-  // Wave 1 v1.5.0 Special & Easter Eggs (9)
+  // Special & Easter Eggs (9)
   | 'yare_yare'
   | 'roster_swap'
   | 'surgical_strike'
@@ -50,24 +57,24 @@ export type AchievementId =
   | 'dj_panic'
   | 'david_goliath'
   | 'deep_thinker'
-  // Wave 1 v1.5.0 Secret (5)
+  // Secret (5)
   | 'roblox_267'
   | 'corpse_king_try'
   | 'self_friend'
   | 'silent_maniac'
   | 'night_watch'
-  // Wave 2 v1.5.0 Space (3) -> Total 44 / 50
+  // Factions & Bosses v1.5.0 (9) -> 50 Main Achievements
   | 'faction_star_wars'
   | 'faction_black_order'
   | 'cosmic_conqueror'
-  // Wave 3 v1.5.0 Avengers, Cybertron & Titans (3) -> Total 47 / 50
   | 'faction_avengers'
   | 'faction_cybertron'
   | 'back_to_back'
-  // Wave 4 v1.5.0 Final Titans & Platinum 50/50 (3) -> Total 50 / 50
   | 'faction_planet_of_apes'
   | 'faction_skibidi'
-  | 'absolute_nightmare';
+  | 'absolute_nightmare'
+  // 51st Secret Platinum Achievement (spoiler-free until all 50 main achievements are unlocked!)
+  | 'platinum_secret';
 
 export type AchievementCategory = 'progress' | 'mastery' | 'hardcore' | 'special';
 
@@ -78,8 +85,10 @@ export interface AchievementDef {
   title: string;
   description: string;
   category: AchievementCategory;
-  icon: string;
+  icon: AchievementIconId;
   secret?: boolean;
+  /** When true, hides BOTH title and description (`???` / `???`) with zero hints while locked. */
+  hideHintCompletely?: boolean;
   secretHint?: string;
   rewardFrameId?: AvatarFrameId;
   rewardModeLabel?: string;
@@ -95,17 +104,23 @@ export interface PersistedAchievementsState {
   version: number;
   unlocked: Partial<Record<AchievementId, string>>;
   seenIds: AchievementId[];
+  /** Persistent list of newly unlocked achievements that should display the «НОВОЕ» badge. */
+  unseenIds: AchievementId[];
   retroSynced: boolean;
+  migrationsApplied: string[];
 }
 
+/**
+ * 51 achievements (50 main + 1 secret Platinum), each with its OWN unique lucide-react icon (0 duplicates!).
+ */
 export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
-  // 1. Cumulative / Retroactive Progress (12)
+  // 1. Cumulative / Retroactive Progress (13)
   {
     id: 'first_victory',
     title: 'Первая кровь',
     description: 'Одержите свою первую победу в любом соревновательном режиме.',
     category: 'progress',
-    icon: '🏆',
+    icon: 'Trophy',
     targetValue: 1,
   },
   {
@@ -113,7 +128,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Закалённый тактик',
     description: 'Сыграйте 10 завершённых партий.',
     category: 'progress',
-    icon: '⚔️',
+    icon: 'Swords',
     targetValue: 10,
   },
   {
@@ -121,7 +136,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Ветеран арены',
     description: 'Сыграйте 50 завершённых партий в любых режимах.',
     category: 'progress',
-    icon: '🎖️',
+    icon: 'Medal',
     targetValue: 50,
   },
   {
@@ -129,7 +144,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Мастер побед',
     description: 'Одержите 25 побед в соревновательных режимах.',
     category: 'progress',
-    icon: '🥇',
+    icon: 'Award',
     targetValue: 25,
   },
   {
@@ -137,7 +152,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Час на арене',
     description: 'Проведите в игре суммарно 1 час.',
     category: 'progress',
-    icon: '⏱️',
+    icon: 'Clock',
     targetValue: 3600,
   },
   {
@@ -145,7 +160,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Неудержимый',
     description: 'Достигните серии из 3 побед подряд.',
     category: 'progress',
-    icon: '🔥',
+    icon: 'Flame',
     targetValue: 3,
   },
   {
@@ -153,24 +168,24 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Легендарная серия',
     description: 'Достигните серии из 5 побед подряд.',
     category: 'progress',
-    icon: '☄️',
+    icon: 'Zap',
     targetValue: 5,
   },
   {
     id: 'boss_slayer_all',
     title: 'Покоритель боссов',
-    description: 'Победите всех трёх боссов: Глаз Ктулху, Стену Плоти и Санса.',
+    description: 'Победите всех 9 боссов на любой сложности.',
     category: 'progress',
-    icon: '👑',
+    icon: 'Skull',
     rewardFrameId: 'raid_gold',
-    targetValue: 3,
+    targetValue: 9,
   },
   {
     id: 'cosmic_conqueror',
     title: 'Повелитель космоса',
     description: 'Победите космических боссов: Дарта Сидиуса и Таноса.',
     category: 'progress',
-    icon: '🌌',
+    icon: 'Orbit',
     rewardFrameId: 'infinity_stones',
     targetValue: 2,
   },
@@ -179,7 +194,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Мастер способностей',
     description: 'Примените 50 активных способностей в боях.',
     category: 'progress',
-    icon: '⚡',
+    icon: 'Sparkles',
     rewardFrameId: 'neon_pulse',
     targetValue: 50,
   },
@@ -188,7 +203,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Гроссмейстер разгрома',
     description: 'Уничтожьте 50 вражеских фигур или миньонов.',
     category: 'progress',
-    icon: '💥',
+    icon: 'Bomb',
     targetValue: 50,
   },
   {
@@ -196,7 +211,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Сокрушитель досок',
     description: 'Уничтожьте суммарно 200 вражеских фигур или миньонов.',
     category: 'progress',
-    icon: '🌋',
+    icon: 'Hammer',
     targetValue: 200,
   },
   {
@@ -204,17 +219,17 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Связь установлена',
     description: 'Завершите онлайн-матч с другим игроком по P2P.',
     category: 'progress',
-    icon: '📡',
+    icon: 'Wifi',
     targetValue: 1,
   },
 
-  // 2. Mastery & Hardcore (13)
+  // 2. Mastery & Hardcore (21)
   {
     id: 'nightmare_first',
     title: 'Первый Кошмар',
     description: 'Победите любого босса на сложности «Кошмар».',
     category: 'hardcore',
-    icon: '😈',
+    icon: 'Ghost',
     rewardFrameId: 'nightmare_aura',
     targetValue: 1,
   },
@@ -223,21 +238,21 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Идеальный рейд',
     description: 'Победите любого босса на «Кошмаре» без единой потери героя в отряде.',
     category: 'hardcore',
-    icon: '💎',
+    icon: 'Gem',
   },
   {
     id: 'thin_ice_boss',
     title: 'На честном слове',
     description: 'Победите босса, когда у вашего Короля осталось ≤5 HP.',
     category: 'hardcore',
-    icon: '🩸',
+    icon: 'HeartPulse',
   },
   {
     id: 'old_school',
     title: 'Старая школа',
     description: 'Победите в стандартной партии 8×8 против ИИ или в P2P без единого применения активных способностей.',
     category: 'hardcore',
-    icon: '♟️',
+    icon: 'Castle',
     rewardModeLabel: 'Режим: Обычные шахматы',
   },
   {
@@ -245,35 +260,35 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Блицкриг',
     description: 'Одержите победу в шахматной партии против ИИ или в P2P за ≤10 ходов.',
     category: 'hardcore',
-    icon: '⚡',
+    icon: 'Timer',
   },
   {
     id: 'last_man_standing',
     title: 'Один в поле воин',
     description: 'Победите против ИИ или в P2P одним Королём против ≥2 фигур соперника.',
     category: 'hardcore',
-    icon: '🦁',
+    icon: 'ShieldAlert',
   },
   {
     id: 'absolute_chaos',
     title: 'Абсолютный хаос',
     description: 'Победите против ИИ или в P2P с включёнными: «2 жизни» + «Маднесс» + «Трупы» + «События 2х».',
     category: 'hardcore',
-    icon: '🌀',
+    icon: 'Dices',
   },
   {
     id: 'boss_tf2',
     title: 'Контракт выполнен',
     description: 'Победите любого босса отрядом наёмников TF2.',
     category: 'mastery',
-    icon: '🎯',
+    icon: 'Crosshair',
   },
   {
     id: 'boss_madness',
     title: 'Невада в огне',
     description: 'Победите любого босса отрядом Madness Combat.',
     category: 'mastery',
-    icon: '🩸',
+    icon: 'Droplet',
     rewardFrameId: 'blood_madness',
   },
   {
@@ -281,35 +296,35 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Да пребудет с тобой Сила',
     description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Звёздные войны».',
     category: 'mastery',
-    icon: '⚔️',
+    icon: 'Sword',
   },
   {
     id: 'faction_black_order',
     title: 'Дети Таноса',
     description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Чёрный Орден».',
     category: 'mastery',
-    icon: '☄️',
+    icon: 'Axe',
   },
   {
     id: 'faction_avengers',
     title: 'Мстители, общий сбор!',
     description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Мстители».',
     category: 'mastery',
-    icon: '🛡️',
+    icon: 'Shield',
   },
   {
     id: 'faction_cybertron',
     title: 'Больше, чем кажется',
     description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Кибертрон».',
     category: 'mastery',
-    icon: '🤖',
+    icon: 'Bot',
   },
   {
     id: 'back_to_back',
     title: 'Спина к спине',
-    description: 'Победите Мегатрона, сохранив союзного NPC Оптимуса Прайма живым до конца боя.',
+    description: 'Победите Мегатрона, сохранив союзного 2×2 Оптимуса Прайма живым до конца боя.',
     category: 'hardcore',
-    icon: '⚡',
+    icon: 'Handshake',
     rewardFrameId: 'cybertron_matrix',
   },
   {
@@ -317,21 +332,21 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Обезьяны вместе — сила!',
     description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Планета обезьян».',
     category: 'mastery',
-    icon: '🦍',
+    icon: 'PawPrint',
   },
   {
     id: 'faction_skibidi',
     title: 'Скибиди-доминирование',
     description: 'Одержите победу в шахматах или Босс-рейде за фракцию «Скибиди Туалеты».',
     category: 'mastery',
-    icon: '🚽',
+    icon: 'Tv',
   },
   {
     id: 'absolute_nightmare',
     title: 'Абсолютный Кошмар',
     description: 'Победите всех 9 боссов на сложности «Кошмар».',
     category: 'hardcore',
-    icon: '👑',
+    icon: 'Biohazard',
     rewardFrameId: 'nightmare_crown_aura',
     targetValue: 9,
   },
@@ -340,7 +355,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Дирижёр трупов',
     description: 'Уничтожьте вражескую фигуру натравленным Нейтральным Трупом.',
     category: 'mastery',
-    icon: '💀',
+    icon: 'Bone',
   },
   {
     id: 'king_clutch_win',
@@ -348,14 +363,14 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     description:
       'Выживите благодаря пассивке Короля (Майерс / Джебус / Йода / Эбони Мо / Железный человек / Саундвейв / Цезарь / G-Man) и выиграйте этот же матч.',
     category: 'mastery',
-    icon: '🛡️',
+    icon: 'ShieldPlus',
   },
   {
     id: 'constructor_12x12_win',
     title: 'Властелин 12×12',
     description: 'Одержите победу в партии на гигантской доске 12×12 из Конструктора.',
     category: 'mastery',
-    icon: '🏰',
+    icon: 'LayoutGrid',
     rewardFrameId: 'grand_tactician',
   },
   {
@@ -363,7 +378,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Зимний стратег',
     description: 'Сыграйте партию с включённым Зимним режимом.',
     category: 'mastery',
-    icon: '❄️',
+    icon: 'Snowflake',
     rewardFrameId: 'frost_crystal',
   },
 
@@ -373,7 +388,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Yare Yare Daze',
     description: 'Победите в матче, применив «Star Platinum: The World» Джотаро Кудзё.',
     category: 'special',
-    icon: '⭐',
+    icon: 'Star',
     rewardFrameId: 'menacing_jojo',
   },
   {
@@ -381,73 +396,73 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Замена состава',
     description: 'Уничтожьте Дарта Вейдера фигурой Джотаро Кудзё.',
     category: 'special',
-    icon: '🔄',
+    icon: 'ArrowLeftRight',
   },
   {
     id: 'surgical_strike',
     title: 'Точечный удар',
     description: 'Победите в шахматах против ИИ или в P2P, сбив за всю партию ≤3 вражеских фигур.',
     category: 'special',
-    icon: '🎯',
+    icon: 'Target',
   },
   {
     id: 'mewgenics_breeder',
     title: 'Селекционер',
     description: 'Победите в Конструкторе отрядом из ≥4 фракций или сбейте врага фигурой под «Кошачьей мутацией».',
     category: 'special',
-    icon: '🐱',
+    icon: 'Cat',
   },
   {
     id: 'king_duel',
     title: 'Королевская разборка',
-    description: 'Уничтожьте вражеского Короля собственным Королём.',
+    description: 'Уничтожьте вражеского Короля собственным Королём в стандартной партии 8×8 против ИИ или в P2P-онлайне.',
     category: 'special',
-    icon: '👑',
+    icon: 'Crown',
   },
   {
     id: 'theme_indecisive',
     title: 'Не могу определиться',
     description: 'Смените тему оформления 5 раз за один матч.',
     category: 'special',
-    icon: '🎨',
+    icon: 'Palette',
   },
   {
     id: 'dj_panic',
     title: 'Диджей в панике',
     description: 'Переключите музыкальный трек 10 раз за один матч.',
     category: 'special',
-    icon: '🎛️',
+    icon: 'Sliders',
   },
   {
     id: 'david_goliath',
     title: 'Давид против Голиафа',
     description: 'В Конструкторе (против ИИ или в P2P) победите, начав партию с ≤50% фигур от числа врага.',
     category: 'special',
-    icon: '🪨',
+    icon: 'Mountain',
   },
   {
     id: 'deep_thinker',
     title: 'Задумчивый гроссмейстер',
     description: 'Продумайте один свой ход более 2 минут и выиграйте этот матч.',
     category: 'special',
-    icon: '🧠',
+    icon: 'Brain',
   },
   {
     id: 'custom_dj',
     title: 'Симфония по-своему',
     description: 'Добавьте свой первый музыкальный трек в раздел «Мои треки».',
     category: 'special',
-    icon: '🎧',
+    icon: 'Headphones',
     rewardFrameId: 'dj_vinyl',
   },
 
-  // 4. Secret Achievements (6)
+  // 4. Secret Achievements (6 + 1 Secret Platinum = 7)
   {
     id: 'allnote_focus',
     title: 'Взялся за ум',
     description: 'Попробовать перейти к заметкам Allnote из раздела «Продуктивность».',
     category: 'special',
-    icon: '📝',
+    icon: 'NotebookPen',
     secret: true,
     secretHint: 'Порой даже тактику нужно навести порядок в делах и заметках...',
   },
@@ -456,7 +471,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Error Code 267',
     description: 'Кликнуть 7 раз подряд по логотипу Ineffable Interactive и получить классический кик.',
     category: 'special',
-    icon: '🚫',
+    icon: 'Ban',
     secret: true,
     secretHint: 'Некоторые минималистичные логотипы не любят слишком настойчивых кликов...',
   },
@@ -465,7 +480,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'А вдруг сработает?',
     description: 'Выбрать Нейтральный Труп и попытаться натравить его на вражеского Короля.',
     category: 'special',
-    icon: '👑',
+    icon: 'AlertOctagon',
     secret: true,
     secretHint: 'Попробуй отдать Нейтральному Трупу самый дерзкий приказ на доске...',
   },
@@ -474,7 +489,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Я сам себе лучший друг',
     description: 'Попытаться добавить собственный profileId в список друзей.',
     category: 'special',
-    icon: '🪞',
+    icon: 'UserCheck',
     secret: true,
     secretHint: 'Иногда самый надёжный напарник прячется в твоём собственном ID...',
   },
@@ -483,7 +498,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Тихий маньяк',
     description: 'Пройти Босс-рейд с полностью выключенной музыкой и звуковыми эффектами.',
     category: 'special',
-    icon: '🔇',
+    icon: 'VolumeX',
     secret: true,
     secretHint: 'Одолей босса в абсолютной тишине от начала и до конца...',
   },
@@ -492,17 +507,50 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
     title: 'Ночной дозор',
     description: 'Завершить любую партию между 02:00 и 05:00 по местному времени.',
     category: 'special',
-    icon: '🌙',
+    icon: 'Moon',
     secret: true,
     secretHint: 'Сыграй партию в те часы, когда весь город давно спит...',
   },
+  {
+    id: 'platinum_secret',
+    title: 'Абсолютная Платина',
+    description:
+      'Вы собрали все 50 достижений! Открыты: секретный режим «Оптимус Прайм (Титан 2×2)» и «Корона чемпиона» в Профиле.',
+    category: 'special',
+    icon: 'Infinity',
+    secret: true,
+    hideHintCompletely: true,
+    rewardModeLabel: 'Режим Титана + Корона чемпиона',
+  },
 ];
+
+export const MAIN_ACHIEVEMENT_IDS: readonly AchievementId[] = ACHIEVEMENT_CATALOG.filter(
+  (a) => a.id !== PLATINUM_ACHIEVEMENT_ID
+).map((a) => a.id);
 
 export const ACHIEVEMENT_MAP: Record<AchievementId, AchievementDef> = Object.fromEntries(
   ACHIEVEMENT_CATALOG.map((a) => [a.id, a])
 ) as Record<AchievementId, AchievementDef>;
 
 const VALID_ACHIEVEMENT_IDS = new Set<string>(ACHIEVEMENT_CATALOG.map((a) => a.id));
+
+/**
+ * Pure fairness guard for `king_duel`: strictly allowed ONLY in standard 8×8 matches
+ * against AI (`chess_ai`) or online P2P (`chess_online`), NEVER in Constructor or local 2-player PvP.
+ */
+export function canUnlockKingDuel(params: {
+  mode: GameMode;
+  boardSize: number;
+  isCustomSetup: boolean;
+  attackerTeam: Team;
+  localTeam: Team;
+}): boolean {
+  if (params.isCustomSetup) return false;
+  if (params.boardSize !== 8) return false;
+  if (params.mode !== 'chess_ai' && params.mode !== 'chess_online') return false;
+  const expectedActor: Team = params.mode === 'chess_online' ? params.localTeam : 'white';
+  return params.attackerTeam === expectedActor;
+}
 
 export function matchesAchievementFilter(
   ach: AchievementDef,
@@ -552,7 +600,6 @@ export function evaluateMatchEndAchievements(ctx: MatchEndAchievementContext): A
     if (!unlocked.includes(id)) unlocked.push(id);
   };
 
-  // Non-outcome achievements (time of day & winter mode)
   const dt = ctx.nowDate ?? new Date();
   const localHour = dt.getHours();
   if (localHour >= 2 && localHour < 5) {
@@ -657,7 +704,6 @@ export function evaluateMatchEndAchievements(ctx: MatchEndAchievementContext): A
   }
 
   if (isCompetitiveChess) {
-    // Old School: STRICTLY standard 8x8 vs AI/Online (NOT custom Constructor board!) + 0 abilities used
     if (
       !ctx.isCustomSetup &&
       state.boardSize === 8 &&
@@ -717,7 +763,9 @@ export function createEmptyAchievementsState(): PersistedAchievementsState {
     version: ACHIEVEMENTS_SCHEMA_VERSION,
     unlocked: {},
     seenIds: [],
+    unseenIds: [],
     retroSynced: false,
+    migrationsApplied: [],
   };
 }
 
@@ -741,21 +789,56 @@ export function loadAchievementsState(storage?: StorageLike | null): PersistedAc
         unlocked[key as AchievementId] = val;
       }
     }
-    const seenIds: AchievementId[] = Array.isArray(parsed.seenIds)
+    const unlockedIds = Object.keys(unlocked) as AchievementId[];
+
+    // Safeguard #2: When loading a legacy save WITHOUT `unseenIds`, NEVER mark old already-unlocked
+    // achievements as "НОВОЕ" — start with `unseenIds: []` and treat existing unlocks as already seen!
+    const hasExplicitUnseen = Array.isArray(parsed.unseenIds);
+    const unseenIds: AchievementId[] = hasExplicitUnseen
       ? Array.from(
           new Set(
-            parsed.seenIds.filter(
+            (parsed.unseenIds as unknown[]).filter(
               (id): id is AchievementId =>
                 typeof id === 'string' && VALID_ACHIEVEMENT_IDS.has(id) && Boolean(unlocked[id as AchievementId])
             )
           )
         )
       : [];
+
+    const unseenSet = new Set(unseenIds);
+    const seenIds: AchievementId[] = hasExplicitUnseen
+      ? unlockedIds.filter((id) => !unseenSet.has(id))
+      : [...unlockedIds];
+
+    const migrationsApplied: string[] = Array.isArray(parsed.migrationsApplied)
+      ? Array.from(
+          new Set(
+            (parsed.migrationsApplied as unknown[]).filter(
+              (m): m is string => typeof m === 'string' && m.length > 0
+            )
+          )
+        )
+      : [];
+
+    // Also honor standalone localStorage migration flags if present
+    try {
+      if (store.getItem(KING_DUEL_MIGRATION_FLAG_KEY) === '1' && !migrationsApplied.includes(MIGRATION_KING_DUEL_FAIRNESS)) {
+        migrationsApplied.push(MIGRATION_KING_DUEL_FAIRNESS);
+      }
+      if (store.getItem(BOSS_SLAYER_MIGRATION_FLAG_KEY) === '1' && !migrationsApplied.includes(MIGRATION_BOSS_SLAYER_9)) {
+        migrationsApplied.push(MIGRATION_BOSS_SLAYER_9);
+      }
+    } catch {
+      // ignore storage read errors
+    }
+
     return {
       version: ACHIEVEMENTS_SCHEMA_VERSION,
       unlocked,
       seenIds,
+      unseenIds,
       retroSynced: Boolean(parsed.retroSynced),
+      migrationsApplied,
     };
   } catch {
     return createEmptyAchievementsState();
@@ -776,9 +859,23 @@ export function saveAchievementsState(
         version: ACHIEVEMENTS_SCHEMA_VERSION,
       })
     );
+    if (state.migrationsApplied.includes(MIGRATION_KING_DUEL_FAIRNESS)) {
+      store.setItem(KING_DUEL_MIGRATION_FLAG_KEY, '1');
+    }
+    if (state.migrationsApplied.includes(MIGRATION_BOSS_SLAYER_9)) {
+      store.setItem(BOSS_SLAYER_MIGRATION_FLAG_KEY, '1');
+    }
   } catch {
     // ignore storage quota errors
   }
+}
+
+export function countUniqueBeatenBosses(stats: PlayerStats): number {
+  return BOSS_ORDER.reduce(
+    (acc, bossId) =>
+      acc + (((stats.bosses[bossId]?.wins ?? 0) > 0 || (stats.bosses[bossId]?.nightmareWins ?? 0) > 0) ? 1 : 0),
+    0
+  );
 }
 
 export function getAchievementProgress(
@@ -804,16 +901,12 @@ export function getAchievementProgress(
     case 'win_streak_5':
       return { current: Math.min(5, stats.bestWinStreak), target: 5 };
     case 'boss_slayer_all': {
-      const beaten =
-        (stats.bosses.eye_of_cthulhu.wins > 0 ? 1 : 0) +
-        (stats.bosses.wall_of_flesh.wins > 0 ? 1 : 0) +
-        (stats.bosses.sans.wins > 0 ? 1 : 0);
-      return { current: beaten, target: 3 };
+      return { current: countUniqueBeatenBosses(stats), target: BOSS_ORDER.length };
     }
     case 'cosmic_conqueror': {
       const beaten =
-        (stats.bosses.sidious.wins > 0 ? 1 : 0) +
-        (stats.bosses.thanos.wins > 0 ? 1 : 0);
+        ((stats.bosses.sidious?.wins ?? 0) > 0 || (stats.bosses.sidious?.nightmareWins ?? 0) > 0 ? 1 : 0) +
+        ((stats.bosses.thanos?.wins ?? 0) > 0 || (stats.bosses.thanos?.nightmareWins ?? 0) > 0 ? 1 : 0);
       return { current: beaten, target: 2 };
     }
     case 'nightmare_first': {
@@ -858,9 +951,14 @@ export class AchievementsManager {
     this.now = deps.now ?? (() => Date.now());
     this.state = loadAchievementsState(this.storage);
 
+    // Run one-time v1.5.0 fairness migration for `king_duel` immediately on load
+    this.applyKingDuelFairnessMigration();
+
     if (!deps.skipAutoStatsSync) {
+      const currentStats = playerStats.getStats();
+      this.applyBossSlayer9Migration(currentStats);
       // Retroactively credit cumulative achievements from existing playerStats (silent on first boot!)
-      this.syncFromStats(playerStats.getStats(), {
+      this.syncFromStats(currentStats, {
         silent: !this.state.retroSynced,
         livePlaySeconds: playerStats.getLivePlayTimeSeconds(),
       });
@@ -873,11 +971,92 @@ export class AchievementsManager {
     }
   }
 
+  /**
+   * One-time migration (`king_duel_fairness_v150`): revokes any prior `king_duel` earned before
+   * Constructor / 2P PvP restrictions were enforced, and reconciles `platinum_secret` accordingly.
+   */
+  public applyKingDuelFairnessMigration(): boolean {
+    if (this.state.migrationsApplied.includes(MIGRATION_KING_DUEL_FAIRNESS)) {
+      return false;
+    }
+    const nextUnlocked = { ...this.state.unlocked };
+    const hadKingDuel = Boolean(nextUnlocked.king_duel);
+    if (hadKingDuel) {
+      delete nextUnlocked.king_duel;
+    }
+
+    const nextMigrations = [...this.state.migrationsApplied, MIGRATION_KING_DUEL_FAIRNESS];
+    let nextUnseen = this.state.unseenIds.filter((id) => id !== 'king_duel');
+    let nextSeen = this.state.seenIds.filter((id) => id !== 'king_duel');
+
+    // If dropping king_duel brings main unlocked count below 50, revoke platinum_secret too!
+    const mainCount = MAIN_ACHIEVEMENT_IDS.filter((id) => Boolean(nextUnlocked[id])).length;
+    if (mainCount < PLATINUM_ACHIEVEMENTS_TARGET && nextUnlocked[PLATINUM_ACHIEVEMENT_ID]) {
+      delete nextUnlocked[PLATINUM_ACHIEVEMENT_ID];
+      nextUnseen = nextUnseen.filter((id) => id !== PLATINUM_ACHIEVEMENT_ID);
+      nextSeen = nextSeen.filter((id) => id !== PLATINUM_ACHIEVEMENT_ID);
+    }
+
+    this.state = {
+      ...this.state,
+      unlocked: nextUnlocked,
+      seenIds: nextSeen,
+      unseenIds: nextUnseen,
+      migrationsApplied: nextMigrations,
+    };
+    this.persistAndNotify();
+    return hadKingDuel;
+  }
+
+  /**
+   * One-time migration (`boss_slayer_all_9_v150`): if player had old 3-boss `boss_slayer_all`
+   * unlocked but has beaten fewer than 9 unique bosses in `stats`, revokes it so X/9 progress shows honestly.
+   */
+  public applyBossSlayer9Migration(stats: PlayerStats): boolean {
+    if (this.state.migrationsApplied.includes(MIGRATION_BOSS_SLAYER_9)) {
+      return false;
+    }
+    const nextUnlocked = { ...this.state.unlocked };
+    const beaten = countUniqueBeatenBosses(stats);
+    let revoked = false;
+    if (nextUnlocked.boss_slayer_all && beaten < BOSS_ORDER.length) {
+      delete nextUnlocked.boss_slayer_all;
+      revoked = true;
+    }
+
+    const nextMigrations = [...this.state.migrationsApplied, MIGRATION_BOSS_SLAYER_9];
+    let nextUnseen = revoked
+      ? this.state.unseenIds.filter((id) => id !== 'boss_slayer_all')
+      : [...this.state.unseenIds];
+    let nextSeen = revoked
+      ? this.state.seenIds.filter((id) => id !== 'boss_slayer_all')
+      : [...this.state.seenIds];
+
+    const mainCount = MAIN_ACHIEVEMENT_IDS.filter((id) => Boolean(nextUnlocked[id])).length;
+    if (mainCount < PLATINUM_ACHIEVEMENTS_TARGET && nextUnlocked[PLATINUM_ACHIEVEMENT_ID]) {
+      delete nextUnlocked[PLATINUM_ACHIEVEMENT_ID];
+      nextUnseen = nextUnseen.filter((id) => id !== PLATINUM_ACHIEVEMENT_ID);
+      nextSeen = nextSeen.filter((id) => id !== PLATINUM_ACHIEVEMENT_ID);
+    }
+
+    this.state = {
+      ...this.state,
+      unlocked: nextUnlocked,
+      seenIds: nextSeen,
+      unseenIds: nextUnseen,
+      migrationsApplied: nextMigrations,
+    };
+    this.persistAndNotify();
+    return revoked;
+  }
+
   public getState(): PersistedAchievementsState {
     return {
       ...this.state,
       unlocked: { ...this.state.unlocked },
       seenIds: [...this.state.seenIds],
+      unseenIds: [...this.state.unseenIds],
+      migrationsApplied: [...this.state.migrationsApplied],
     };
   }
 
@@ -897,13 +1076,28 @@ export class AchievementsManager {
     return Object.keys(this.state.unlocked).length;
   }
 
-  public getUnseenCount(): number {
-    const seen = new Set(this.state.seenIds);
+  public getMainUnlockedCount(): number {
     let count = 0;
-    for (const id of Object.keys(this.state.unlocked) as AchievementId[]) {
-      if (!seen.has(id)) count += 1;
+    for (const id of MAIN_ACHIEVEMENT_IDS) {
+      if (this.state.unlocked[id]) count += 1;
     }
     return count;
+  }
+
+  public isPlatinumUnlocked(): boolean {
+    return Boolean(this.state.unlocked[PLATINUM_ACHIEVEMENT_ID]);
+  }
+
+  public getUnseenIds(): AchievementId[] {
+    return [...this.state.unseenIds];
+  }
+
+  public isUnseen(id: AchievementId): boolean {
+    return this.state.unseenIds.includes(id);
+  }
+
+  public getUnseenCount(): number {
+    return this.state.unseenIds.length;
   }
 
   public getUnlockedFrameIds(): AvatarFrameId[] {
@@ -917,17 +1111,21 @@ export class AchievementsManager {
     return result;
   }
 
-  public markAllSeen(): void {
+  public markAchievementsSeen(): void {
     const unlockedIds = Object.keys(this.state.unlocked) as AchievementId[];
-    if (unlockedIds.length === this.state.seenIds.length) {
-      const seenSet = new Set(this.state.seenIds);
-      if (unlockedIds.every((id) => seenSet.has(id))) return;
+    if (this.state.unseenIds.length === 0 && unlockedIds.length === this.state.seenIds.length) {
+      return;
     }
     this.state = {
       ...this.state,
       seenIds: unlockedIds,
+      unseenIds: [],
     };
     this.persistAndNotify();
+  }
+
+  public markAllSeen(): void {
+    this.markAchievementsSeen();
   }
 
   public unlock(id: AchievementId, options?: { silent?: boolean }): boolean {
@@ -935,36 +1133,67 @@ export class AchievementsManager {
     if (this.state.unlocked[id]) return false;
 
     const nowIso = new Date(this.now()).toISOString();
-    const nextUnlocked = { ...this.state.unlocked, [id]: nowIso };
-    const nextSeen = options?.silent
-      ? Array.from(new Set([...this.state.seenIds, id]))
-      : [...this.state.seenIds];
+    const nextUnlocked: Partial<Record<AchievementId, string>> = {
+      ...this.state.unlocked,
+      [id]: nowIso,
+    };
+    const nextSeen = new Set<AchievementId>(this.state.seenIds);
+    const nextUnseen = new Set<AchievementId>(this.state.unseenIds);
+    const unlockedThisCall: AchievementId[] = [id];
+
+    if (options?.silent) {
+      nextSeen.add(id);
+      nextUnseen.delete(id);
+    } else {
+      nextUnseen.add(id);
+    }
+
+    // Automatically unlock 51st secret Platinum achievement once all 50 main achievements are collected!
+    if (
+      id !== PLATINUM_ACHIEVEMENT_ID &&
+      !nextUnlocked[PLATINUM_ACHIEVEMENT_ID] &&
+      MAIN_ACHIEVEMENT_IDS.every((mid) => Boolean(nextUnlocked[mid]))
+    ) {
+      nextUnlocked[PLATINUM_ACHIEVEMENT_ID] = nowIso;
+      unlockedThisCall.push(PLATINUM_ACHIEVEMENT_ID);
+      if (options?.silent) {
+        nextSeen.add(PLATINUM_ACHIEVEMENT_ID);
+        nextUnseen.delete(PLATINUM_ACHIEVEMENT_ID);
+      } else {
+        nextUnseen.add(PLATINUM_ACHIEVEMENT_ID);
+      }
+    }
 
     this.state = {
       ...this.state,
       unlocked: nextUnlocked,
-      seenIds: nextSeen,
+      seenIds: Array.from(nextSeen),
+      unseenIds: Array.from(nextUnseen),
     };
     this.persistAndNotify();
 
     if (!options?.silent) {
-      const def = ACHIEVEMENT_MAP[id];
-      for (const listener of this.unlockListeners) {
-        listener(def);
+      for (const uid of unlockedThisCall) {
+        const def = ACHIEVEMENT_MAP[uid];
+        for (const listener of this.unlockListeners) {
+          listener(def);
+        }
       }
     }
     return true;
   }
 
   /**
-   * Checks all cumulative achievements against PlayerStats.
+   * Checks all cumulative achievements against PlayerStats (also applies `boss_slayer_all_9_v150` once).
    * When `silent: true` (first-time retroactive sync), marks newly credited achievements
-   * as already seen and does NOT spam toasts.
+   * as already seen and does NOT spam toasts or «НОВОЕ» badges.
    */
   public syncFromStats(
     stats: PlayerStats,
     options: { silent?: boolean; livePlaySeconds?: number } = {}
   ): AchievementId[] {
+    this.applyBossSlayer9Migration(stats);
+
     const newlyUnlocked: AchievementId[] = [];
     const cumulativeIds: AchievementId[] = [
       'first_victory',
@@ -988,6 +1217,7 @@ export class AchievementsManager {
     let changed = !this.state.retroSynced;
     const nextUnlocked = { ...this.state.unlocked };
     const nextSeen = new Set<AchievementId>(this.state.seenIds);
+    const nextUnseen = new Set<AchievementId>(this.state.unseenIds);
 
     for (const id of cumulativeIds) {
       if (nextUnlocked[id]) continue;
@@ -996,10 +1226,29 @@ export class AchievementsManager {
         nextUnlocked[id] = nowIso;
         if (options.silent) {
           nextSeen.add(id);
+          nextUnseen.delete(id);
+        } else {
+          nextUnseen.add(id);
         }
         newlyUnlocked.push(id);
         changed = true;
       }
+    }
+
+    // Auto-unlock 51st Platinum secret if all 50 main achievements are now unlocked!
+    if (
+      !nextUnlocked[PLATINUM_ACHIEVEMENT_ID] &&
+      MAIN_ACHIEVEMENT_IDS.every((mid) => Boolean(nextUnlocked[mid]))
+    ) {
+      nextUnlocked[PLATINUM_ACHIEVEMENT_ID] = nowIso;
+      if (options.silent) {
+        nextSeen.add(PLATINUM_ACHIEVEMENT_ID);
+        nextUnseen.delete(PLATINUM_ACHIEVEMENT_ID);
+      } else {
+        nextUnseen.add(PLATINUM_ACHIEVEMENT_ID);
+      }
+      newlyUnlocked.push(PLATINUM_ACHIEVEMENT_ID);
+      changed = true;
     }
 
     if (!changed) return newlyUnlocked;
@@ -1008,6 +1257,7 @@ export class AchievementsManager {
       ...this.state,
       unlocked: nextUnlocked,
       seenIds: Array.from(nextSeen),
+      unseenIds: Array.from(nextUnseen),
       retroSynced: true,
     };
     this.persistAndNotify();
@@ -1048,7 +1298,9 @@ export class AchievementsManager {
 
 export const achievementsManager = new AchievementsManager();
 
-export function isOptimusTitanUnlocked(unlockedCount?: number): boolean {
-  const count = unlockedCount ?? achievementsManager.getUnlockedCount();
-  return count >= PLATINUM_ACHIEVEMENTS_TARGET;
+export function isOptimusTitanUnlocked(unlockedMainCount?: number): boolean {
+  if (typeof unlockedMainCount === 'number') {
+    return unlockedMainCount >= PLATINUM_ACHIEVEMENTS_TARGET;
+  }
+  return achievementsManager.isUnlocked(PLATINUM_ACHIEVEMENT_ID);
 }

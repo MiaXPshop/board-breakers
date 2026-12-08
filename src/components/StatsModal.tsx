@@ -36,11 +36,13 @@ import { AVATAR_FRAME_MAP } from '../profile/avatarFrames';
 import {
   ACHIEVEMENT_CATALOG,
   AchievementFilterTab,
+  AchievementId,
   PLATINUM_ACHIEVEMENTS_TARGET,
   achievementsManager,
   getAchievementProgress,
   matchesAchievementFilter,
 } from '../stats/achievements';
+import { AchievementIcon } from './AchievementIcon';
 import { BossSprite } from './svg/BossIcons';
 import { InfoTooltip } from './InfoTooltip';
 
@@ -75,13 +77,31 @@ export const StatsModal: React.FC<StatsModalProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [achFilter, setAchFilter] = useState<AchievementFilterTab>('all');
   const [, setAchTick] = useState(0);
+  // Keep newly unlocked IDs highlighted with «НОВОЕ» while viewing the Achievements tab;
+  // clear them via `markAchievementsSeen()` ONLY on leaving the tab or closing the modal!
+  const [sessionNewIds, setSessionNewIds] = useState<AchievementId[]>([]);
+  const viewedAchievementsRef = React.useRef(false);
 
   const abilityNames = useMemo(() => buildAbilityNameMap(), []);
 
-  useBackHandler(open, onClose, 30);
+  const flushSeenAchievements = React.useCallback(() => {
+    if (viewedAchievementsRef.current) {
+      viewedAchievementsRef.current = false;
+      achievementsManager.markAchievementsSeen();
+      setSessionNewIds([]);
+    }
+  }, []);
+
+  const handleClose = React.useCallback(() => {
+    flushSeenAchievements();
+    onClose();
+  }, [flushSeenAchievements, onClose]);
+
+  useBackHandler(open, handleClose, 30);
 
   useEffect(() => {
     if (!open) {
+      flushSeenAchievements();
       setConfirmReset(false);
       return;
     }
@@ -90,7 +110,11 @@ export const StatsModal: React.FC<StatsModalProps> = ({
     setStats(playerStats.getStats());
     setLivePlaySeconds(playerStats.getLivePlayTimeSeconds());
     if (initialTab === 'achievements') {
-      achievementsManager.markAllSeen();
+      viewedAchievementsRef.current = true;
+      setSessionNewIds(achievementsManager.getUnseenIds());
+    } else {
+      viewedAchievementsRef.current = false;
+      setSessionNewIds(achievementsManager.getUnseenIds());
     }
 
     const unsub = playerStats.subscribe((next) => {
@@ -99,6 +123,10 @@ export const StatsModal: React.FC<StatsModalProps> = ({
     });
     const unsubAch = achievementsManager.subscribe(() => {
       setAchTick((n) => n + 1);
+      const latestUnseen = achievementsManager.getUnseenIds();
+      if (latestUnseen.length > 0) {
+        setSessionNewIds((prev) => Array.from(new Set([...prev, ...latestUnseen])));
+      }
     });
 
     const tick = window.setInterval(() => {
@@ -106,30 +134,42 @@ export const StatsModal: React.FC<StatsModalProps> = ({
     }, 1000);
 
     return () => {
+      flushSeenAchievements();
       unsub();
       unsubAch();
       window.clearInterval(tick);
     };
-  }, [open, initialTab]);
+  }, [open, initialTab, flushSeenAchievements]);
 
   if (!open) return null;
 
+  const mainUnlockedCount = achievementsManager.getMainUnlockedCount();
   const unlockedCount = achievementsManager.getUnlockedCount();
   const totalAchievements = ACHIEVEMENT_CATALOG.length;
+  const platinumUnlocked = achievementsManager.isPlatinumUnlocked();
   const unseenCount = achievementsManager.getUnseenCount();
-  const titanPercent = Math.min(
+  const progressPercent = Math.min(
     100,
-    Math.round((unlockedCount / PLATINUM_ACHIEVEMENTS_TARGET) * 100)
+    Math.round((mainUnlockedCount / PLATINUM_ACHIEVEMENTS_TARGET) * 100)
   );
+  const newIdSet = new Set<AchievementId>([...sessionNewIds, ...achievementsManager.getUnseenIds()]);
   const filteredAchievements = ACHIEVEMENT_CATALOG.filter((ach) =>
     matchesAchievementFilter(ach, achFilter)
-  );
+  ).sort((a, b) => {
+    const aNew = newIdSet.has(a.id) ? 1 : 0;
+    const bNew = newIdSet.has(b.id) ? 1 : 0;
+    return bNew - aNew;
+  });
 
   const handleSelectTab = (tab: 'stats' | 'achievements') => {
     hapticFeedback('tap');
+    if (activeTab === 'achievements' && tab !== 'achievements') {
+      flushSeenAchievements();
+    }
     setActiveTab(tab);
     if (tab === 'achievements') {
-      achievementsManager.markAllSeen();
+      viewedAchievementsRef.current = true;
+      setSessionNewIds(achievementsManager.getUnseenIds());
     }
   };
 
@@ -148,7 +188,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           hapticFeedback('tap');
-          onClose();
+          handleClose();
         }
       }}
     >
@@ -189,7 +229,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
             aria-label="Закрыть статистику"
             onClick={() => {
               hapticFeedback('tap');
-              onClose();
+              handleClose();
             }}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300 transition hover:border-cyan-400/60 hover:text-white cursor-pointer"
           >
@@ -224,7 +264,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           >
             <Award className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Достижения {unlockedCount}/{totalAchievements}
+              Достижения {platinumUnlocked ? `${unlockedCount}/${totalAchievements}` : `${mainUnlockedCount}/${PLATINUM_ACHIEVEMENTS_TARGET}`}
             </span>
             {unseenCount > 0 && activeTab !== 'achievements' && (
               <span
@@ -239,39 +279,47 @@ export const StatsModal: React.FC<StatsModalProps> = ({
 
         {activeTab === 'achievements' ? (
           <section data-testid="achievements-panel" className="mt-4 space-y-3">
-            {/* Road to Titan (Optimus Prime: X / 50) Progress Bar */}
+            {/* Spoiler-free Achievements Progress Bar (reveals Platinum banner ONLY once 51st is unlocked!) */}
             <div
-              data-testid="achievements-titan-progress"
-              className="rounded-2xl border border-amber-400/35 bg-slate-950/85 p-3"
+              data-testid="achievements-progress-summary"
+              className={`rounded-2xl border p-3 ${
+                platinumUnlocked
+                  ? 'border-amber-300/70 bg-gradient-to-r from-amber-950/45 via-slate-950/90 to-amber-950/45 shadow-[0_0_20px_rgba(251,191,36,0.18)]'
+                  : 'border-amber-400/35 bg-slate-950/85'
+              }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-black">
                 <span className="inline-flex items-center gap-1.5 text-amber-200">
                   <Trophy className="h-4 w-4 shrink-0 text-amber-400" />
                   <span>
-                    Путь к Титану (Оптимус Прайм): {unlockedCount} / {PLATINUM_ACHIEVEMENTS_TARGET}
+                    {platinumUnlocked
+                      ? `${unlockedCount} / ${totalAchievements} • Платина получена!`
+                      : `Достижения: ${mainUnlockedCount} / ${PLATINUM_ACHIEVEMENTS_TARGET}`}
                   </span>
                 </span>
-                <span className="font-mono text-cyan-300">{titanPercent}%</span>
+                <span className="font-mono text-cyan-300">
+                  {platinumUnlocked ? '100%' : `${progressPercent}%`}
+                </span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-400 via-cyan-400 to-emerald-400 transition-all duration-300"
-                  style={{ width: `${titanPercent}%` }}
+                  style={{ width: `${platinumUnlocked ? 100 : progressPercent}%` }}
                 />
               </div>
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
                 <span data-testid="achievements-all-available-label">
-                  Все {PLATINUM_ACHIEVEMENTS_TARGET} достижений доступны в игре!
+                  {platinumUnlocked
+                    ? 'Все достижения и тайные награды открыты!'
+                    : 'Открывайте достижения в разных режимах игры'}
                 </span>
-                {unlockedCount >= PLATINUM_ACHIEVEMENTS_TARGET ? (
+                {platinumUnlocked && (
                   <span
                     data-testid="achievements-platinum-badge"
                     className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-gradient-to-r from-amber-500/30 via-yellow-400/30 to-amber-500/30 px-2 py-0.5 text-[10px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]"
                   >
-                    👑 ПЛАТИНА 50/50 • ТИТАН И КОРОНА ОТКРЫТЫ!
+                    ПЛАТИНА 51/51
                   </span>
-                ) : (
-                  <span>50/50 откроет Титана и Корону чемпиона</span>
                 )}
               </div>
             </div>
@@ -313,8 +361,10 @@ export const StatsModal: React.FC<StatsModalProps> = ({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {filteredAchievements.map((ach) => {
                 const unlocked = achievementsManager.isUnlocked(ach.id);
+                const isNew = unlocked && newIdSet.has(ach.id);
                 const unlockedAt = achievementsManager.getUnlockedAt(ach.id);
                 const hiddenSecret = Boolean(ach.secret && !unlocked);
+                const completelyHidden = Boolean(ach.hideHintCompletely && !unlocked);
                 const prog = getAchievementProgress(ach.id, stats, livePlaySeconds);
                 const rewardFrame = ach.rewardFrameId ? AVATAR_FRAME_MAP[ach.rewardFrameId] : null;
                 const progPct =
@@ -327,27 +377,50 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                     key={ach.id}
                     data-testid={`achievement-card-${ach.id}`}
                     data-unlocked={unlocked ? 'true' : 'false'}
+                    data-new={isNew ? 'true' : 'false'}
                     className={`flex flex-col justify-between gap-2 rounded-2xl border p-3 transition ${
-                      unlocked
-                        ? 'border-amber-400/50 bg-slate-950/90 shadow-[0_0_16px_rgba(251,191,36,0.08)]'
-                        : 'border-slate-800 bg-slate-950/55 opacity-85'
+                      isNew
+                        ? 'border-amber-300 bg-gradient-to-br from-amber-950/40 via-slate-950/95 to-slate-950/95 ring-1 ring-amber-300/60 shadow-[0_0_22px_rgba(251,191,36,0.22)]'
+                        : unlocked
+                          ? 'border-amber-400/50 bg-slate-950/90 shadow-[0_0_16px_rgba(251,191,36,0.08)]'
+                          : 'border-slate-800 bg-slate-950/55 opacity-85'
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
                       <div
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-lg ${
-                          unlocked
-                            ? 'border-amber-400/60 bg-amber-500/15'
-                            : 'border-slate-800 bg-slate-900 text-slate-500 grayscale'
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                          isNew
+                            ? 'border-amber-300 bg-amber-500/25 text-amber-200'
+                            : unlocked
+                              ? 'border-amber-400/60 bg-amber-500/15 text-amber-300'
+                              : 'border-slate-800 bg-slate-900 text-slate-500'
                         }`}
                       >
-                        {hiddenSecret ? <Lock className="h-4 w-4" /> : ach.icon}
+                        {hiddenSecret ? (
+                          <Lock className="h-4 w-4" />
+                        ) : (
+                          <AchievementIcon icon={ach.icon} className="h-5 w-5" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
-                          <h4 className="truncate text-xs font-black text-white">
-                            {hiddenSecret ? '??? (Секретное)' : ach.title}
-                          </h4>
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <h4 className="truncate text-xs font-black text-white">
+                              {completelyHidden
+                                ? '???'
+                                : hiddenSecret
+                                  ? '??? (Секретное)'
+                                  : ach.title}
+                            </h4>
+                            {isNew && (
+                              <span
+                                data-testid={`achievement-new-badge-${ach.id}`}
+                                className="shrink-0 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-wider text-slate-950 shadow-[0_0_8px_rgba(251,191,36,0.55)]"
+                              >
+                                НОВОЕ
+                              </span>
+                            )}
+                          </div>
                           {unlocked ? (
                             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                           ) : (
@@ -355,9 +428,11 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                           )}
                         </div>
                         <p className={`mt-0.5 text-[11px] leading-snug ${hiddenSecret ? 'italic text-slate-400/90' : 'text-slate-400'}`}>
-                          {hiddenSecret
-                            ? (ach.secretHint ?? '??? (откроется при особом действии)')
-                            : ach.description}
+                          {completelyHidden
+                            ? '???'
+                            : hiddenSecret
+                              ? (ach.secretHint ?? '???')
+                              : ach.description}
                         </p>
                       </div>
                     </div>
@@ -391,7 +466,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                           onClick={() => {
                             if (unlocked && onOpenProfile) {
                               hapticFeedback('tap');
-                              onClose();
+                              handleClose();
                               onOpenProfile();
                             }
                           }}

@@ -131,15 +131,20 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     friendsManager.setPrivacyHidePresence(!friendsState.privacyHidePresence);
   };
 
+  const transports = presence?.getActiveTransports() ?? { peerjs: false, mqtt: false };
   const channelLabel =
     friendsState.privacyHidePresence || channelState === 'hidden'
       ? 'Скрыт (приватность)'
       : channelState === 'ready'
-        ? 'Канал приёма активен'
+        ? transports.peerjs && transports.mqtt
+          ? 'Канал активен (PeerJS + WSS без VPN)'
+          : transports.mqtt
+            ? 'Канал активен (WSS без VPN)'
+            : 'Канал приёма активен'
         : channelState === 'standby_conflict'
           ? 'Приём занят 2-й вкладкой (исходящие работают)'
           : channelState === 'connecting'
-            ? 'Подключение PeerJS...'
+            ? 'Подключение (PeerJS / WSS без VPN)...'
             : 'Офлайн / ожидание сети';
 
   return (

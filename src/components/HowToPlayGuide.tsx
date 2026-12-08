@@ -566,11 +566,11 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
                 (+ выжженная линия на Кошмаре) и ослепляющая <strong className="text-cyan-200">Вспышка объектива</strong>.
               </p>
             </div>
-            <div className="rounded-xl border border-amber-400/40 bg-amber-950/20 p-2.5">
-              <div className="text-xs font-black text-amber-300">👑 Платина 50/50 — Титан Оптимус Прайм и Корона</div>
+            <div className="rounded-xl border border-amber-400/35 bg-amber-950/15 p-2.5">
+              <div className="text-xs font-black text-amber-300">✨ Скрытые тайны и испытания</div>
               <p className="mt-1">
-                Соберите все 50 достижений, чтобы открыть <strong className="text-amber-200">Корону чемпиона</strong>{' '}
-                в Профиле и секретный локальный режим <strong className="text-sky-300">Оптимус Прайм (Режим Титана 2×2, 500 HP, 3 ОД)</strong>!
+                Покоряйте «Кошмар», собирайте достижения и исследуйте все уголки игры — самых упорных
+                стратегов ждут уникальные рамки и тайные награды!
               </p>
             </div>
           </div>

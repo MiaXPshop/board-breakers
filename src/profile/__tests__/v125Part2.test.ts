@@ -253,7 +253,7 @@ describe('Board Breakers v1.2.5 Part 2 — Profile, Photo Compression & P2P v4',
 
 describe('Board Breakers v1.2.5 Part 2 — Achievements & Reward Frames', () => {
   it('retroactively credits cumulative achievements silently without toast spam and unlocks 6 reward frames', () => {
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(50);
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(51);
     expect(ALL_AVATAR_FRAME_IDS).toHaveLength(14);
 
     const store = createMemoryStorage();
@@ -261,7 +261,7 @@ describe('Board Breakers v1.2.5 Part 2 — Achievements & Reward Frames', () => 
     const ach = new AchievementsManager({ storage: store, skipAutoStatsSync: true });
     ach.onUnlock((def) => toasts.push(def.id));
 
-    // Existing playerStats with prior victories, abilities, and all 3 bosses defeated
+    // Existing playerStats with prior victories, abilities, and all 9 bosses defeated
     const stats = createEmptyPlayerStats('2026-12-01T00:00:00.000Z');
     stats.totalGames = 12;
     stats.wins = 5;
@@ -273,10 +273,16 @@ describe('Board Breakers v1.2.5 Part 2 — Achievements & Reward Frames', () => 
     stats.bosses.eye_of_cthulhu.wins = 1;
     stats.bosses.wall_of_flesh.wins = 1;
     stats.bosses.sans.wins = 1;
+    stats.bosses.sidious.wins = 1;
+    stats.bosses.thanos.wins = 1;
+    stats.bosses.megatron.wins = 1;
+    stats.bosses.king_kong.wins = 1;
+    stats.bosses.godzilla.wins = 1;
+    stats.bosses.titan_cameraman.wins = 1;
 
-    // First run: silent retroactive credit -> 0 toast spam, unseen = 0, all 8 cumulative unlocked!
+    // First run: silent retroactive credit -> 0 toast spam, unseen = 0, cumulative unlocked including boss_slayer_all & cosmic_conqueror!
     const credited = ach.syncFromStats(stats, { silent: true });
-    expect(credited).toHaveLength(8);
+    expect(credited).toHaveLength(9);
     expect(toasts).toEqual([]);
     expect(ach.getUnseenCount()).toBe(0);
     expect(isFrameUnlocked('raid_gold', new Set(ach.getUnlockedIds()))).toBe(true);

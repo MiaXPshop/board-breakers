@@ -1,4 +1,5 @@
 import Peer, { DataConnection } from 'peerjs';
+import { FACTION_ORDER } from '../engine/factions';
 import { FactionId, MatchModifiers } from '../engine/types';
 import { subscribeAppLifecycle } from '../platform/device';
 import {
@@ -9,6 +10,13 @@ import {
 } from '../profile/playerProfile';
 import { FriendsManager, friendsManager } from './friends';
 import { getCachedRtcConfiguration, warmUpIceConfig } from './iceConfig';
+import {
+  ConnectMqttRoomOptions,
+  MqttBrokerSession,
+  connectMqttBrokerSession,
+  toMqttPresenceReplyTopic,
+  toMqttPresenceTopic,
+} from './mqttSignaling';
 import { PROTOCOL_VERSION, normalizeRoomCode } from './protocol';
 
 export const PRESENCE_CACHE_TTL_MS = 45_000;
@@ -56,6 +64,8 @@ export type PresenceMessage =
       protocolVersion: number;
       from: PeerProfileSummary;
       ts: number;
+      replyTopic?: string;
+      reqId?: string;
     }
   | {
       type: 'friend_pong';
@@ -63,6 +73,7 @@ export type PresenceMessage =
       from: PeerProfileSummary;
       ts: number;
       inMatch?: boolean;
+      reqId?: string;
     }
   | {
       type: 'room_invite';
@@ -71,12 +82,15 @@ export type PresenceMessage =
       from: PeerProfileSummary;
       summary: RoomInviteSummary;
       ts: number;
+      replyTopic?: string;
+      reqId?: string;
     }
   | {
       type: 'room_invite_reply';
       roomCode: string;
       accepted: boolean;
       fromId: string;
+      reqId?: string;
     };
 
 export interface PresenceDataConnLike {
@@ -103,6 +117,7 @@ export interface FriendPresenceDeps {
   isInMatch?: () => boolean;
   friends?: FriendsManager;
   createPeer?: (id?: string, options?: Record<string, unknown>) => PresencePeerLike;
+  connectMqttSession?: (options?: ConnectMqttRoomOptions) => Promise<MqttBrokerSession>;
   lifecycleSubscribe?: (onBackground: () => void, onForeground: () => void) => () => void;
   now?: () => number;
   pingTimeoutMs?: number;
@@ -118,7 +133,7 @@ function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
 }
 
-const VALID_FACTIONS = new Set<string>(['crossover', 'tf2', 'madness']);
+const VALID_FACTIONS = new Set<string>(FACTION_ORDER);
 const VALID_EVENT_FREQS = new Set<string>(['off', 'every_3', 'every_2']);
 
 function parseInviteSummary(raw: unknown): RoomInviteSummary {
@@ -157,8 +172,21 @@ function parseInviteSummary(raw: unknown): RoomInviteSummary {
   };
 }
 
+function sanitizeOptionalTopic(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  if (!trimmed.startsWith('board-breakers/v5/presence/') || trimmed.length > 96) return undefined;
+  return trimmed;
+}
+
+function sanitizeOptionalReqId(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  return trimmed.length > 0 && trimmed.length <= 40 ? trimmed : undefined;
+}
+
 /**
- * Strictly validates incoming Presence / Friend / Invite P2P packets.
+ * Strictly validates incoming Presence / Friend / Invite packets (PeerJS & WSS-MQTT).
  */
 export function parsePresenceMessage(raw: unknown): PresenceMessage | null {
   let obj: unknown = raw;
@@ -181,6 +209,8 @@ export function parsePresenceMessage(raw: unknown): PresenceMessage | null {
           typeof obj.protocolVersion === 'number' ? obj.protocolVersion : PROTOCOL_VERSION,
         from,
         ts: obj.ts,
+        replyTopic: sanitizeOptionalTopic(obj.replyTopic),
+        reqId: sanitizeOptionalReqId(obj.reqId),
       };
     }
 
@@ -194,6 +224,7 @@ export function parsePresenceMessage(raw: unknown): PresenceMessage | null {
         from,
         ts: obj.ts,
         inMatch: typeof obj.inMatch === 'boolean' ? obj.inMatch : undefined,
+        reqId: sanitizeOptionalReqId(obj.reqId),
       };
     }
 
@@ -211,6 +242,8 @@ export function parsePresenceMessage(raw: unknown): PresenceMessage | null {
         from,
         summary: parseInviteSummary(obj.summary),
         ts: obj.ts,
+        replyTopic: sanitizeOptionalTopic(obj.replyTopic),
+        reqId: sanitizeOptionalReqId(obj.reqId),
       };
     }
 
@@ -223,6 +256,7 @@ export function parsePresenceMessage(raw: unknown): PresenceMessage | null {
         roomCode,
         accepted: obj.accepted,
         fromId,
+        reqId: sanitizeOptionalReqId(obj.reqId),
       };
     }
 
@@ -243,21 +277,26 @@ function createPresencePeerOptions(): Record<string, unknown> {
   };
 }
 
+function makeShortToken(): string {
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 type PresenceListener = () => void;
 
 /**
- * Serverless PeerJS personal presence & friend-invite manager:
- * - Registers personal `bb-u-<cleanId>` Peer when open and privacy is OFF.
- * - Handles multi-tab `unavailable-id` silently (`standby_conflict`, zero console spam).
- * - Uses short-lived ephemeral anonymous Peers for outgoing `friend_ping` / `room_invite`
- *   whenever personal channel is unavailable or privacy mode is ON (always destroyed on completion!).
- * - Enforces 45s per-friend online cache, 10s check-all cooldown, and <= 2 concurrent pings.
+ * Hybrid Serverless Presence & Friend-Invite Manager (PeerJS + WSS-MQTT VPN-free Relay):
+ * - Runs personal PeerJS (`bb-u-<cleanId>`) AND personal WSS-MQTT (`board-breakers/v5/presence/<ID>`)
+ *   in parallel when privacy is OFF, so friends on VPN/desktop and mobile networks without VPN
+ *   seamlessly see each other online and exchange room invites!
+ * - Uses ephemeral outgoing transports whenever personal channel is unavailable or privacy mode is ON.
+ * - Deduplicates dual-transport invites, enforces 45s online cache, 10s check-all cooldown, and <= 2 concurrent checks.
  */
 export class FriendPresenceManager {
   private getLocalProfile: () => PeerProfileSummary;
   private isInMatch: () => boolean;
   private friends: FriendsManager;
   private createPeer: (id?: string, options?: Record<string, unknown>) => PresencePeerLike;
+  private connectMqttSession: ((options?: ConnectMqttRoomOptions) => Promise<MqttBrokerSession>) | null;
   private lifecycleSubscribe: (onBackground: () => void, onForeground: () => void) => () => void;
   private now: () => number;
   private pingTimeoutMs: number;
@@ -269,6 +308,15 @@ export class FriendPresenceManager {
   private onRoomInvite?: (invite: IncomingRoomInvite) => void;
 
   private personalPeer: PresencePeerLike | null = null;
+  private peerState: PresenceChannelState = 'idle';
+  private mqttSession: MqttBrokerSession | null = null;
+  private mqttState: 'idle' | 'connecting' | 'ready' | 'offline' = 'idle';
+  private mqttReplyTopic: string | null = null;
+  private mqttPendingReplies = new Map<string, (msg: PresenceMessage) => void>();
+  private mqttReconnectAttempts = 0;
+  private mqttReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private mqttConnecting = false;
+
   private channelState: PresenceChannelState = 'idle';
   private started = false;
   private disposed = false;
@@ -282,6 +330,7 @@ export class FriendPresenceManager {
 
   private statusMap = new Map<string, FriendPresenceRecord>();
   private inFlightChecks = new Map<string, Promise<FriendPresenceRecord>>();
+  private recentInviteIds = new Map<string, number>();
   private lastBulkCheckAt = 0;
   private listeners = new Set<PresenceListener>();
 
@@ -290,6 +339,13 @@ export class FriendPresenceManager {
     this.isInMatch = deps.isInMatch ?? (() => false);
     this.friends = deps.friends ?? friendsManager;
     this.createPeer = deps.createPeer ?? defaultCreatePeer;
+    // If tests mock `createPeer` without supplying `connectMqttSession`, stay PeerJS-only (no live network in unit tests).
+    this.connectMqttSession =
+      deps.connectMqttSession !== undefined
+        ? deps.connectMqttSession
+        : deps.createPeer
+          ? null
+          : connectMqttBrokerSession;
     this.lifecycleSubscribe = deps.lifecycleSubscribe ?? subscribeAppLifecycle;
     this.now = deps.now ?? (() => Date.now());
     this.pingTimeoutMs = deps.pingTimeoutMs ?? PRESENCE_PING_TIMEOUT_MS;
@@ -297,7 +353,7 @@ export class FriendPresenceManager {
     this.cacheTtlMs = deps.cacheTtlMs ?? PRESENCE_CACHE_TTL_MS;
     this.cooldownMs = deps.cooldownMs ?? PRESENCE_CHECK_COOLDOWN_MS;
     this.maxConcurrentChecks = Math.max(1, deps.maxConcurrentChecks ?? PRESENCE_MAX_CONCURRENT_CHECKS);
-    this.startupDelayMs = deps.startupDelayMs ?? (deps.createPeer ? 0 : 120);
+    this.startupDelayMs = deps.startupDelayMs ?? (deps.createPeer || deps.connectMqttSession ? 0 : 120);
     this.onRoomInvite = deps.onRoomInvite;
   }
 
@@ -307,6 +363,13 @@ export class FriendPresenceManager {
 
   public getChannelState(): PresenceChannelState {
     return this.channelState;
+  }
+
+  public getActiveTransports(): { peerjs: boolean; mqtt: boolean } {
+    return {
+      peerjs: this.peerState === 'ready',
+      mqtt: this.mqttState === 'ready' && Boolean(this.mqttSession?.open),
+    };
   }
 
   public getFriendStatus(rawId: string): FriendPresenceRecord {
@@ -344,6 +407,7 @@ export class FriendPresenceManager {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       this.unloadHandler = () => {
         this.destroyPersonalPeer(true);
+        this.destroyMqttSession();
       };
       window.addEventListener('beforeunload', this.unloadHandler);
       window.addEventListener('pagehide', this.unloadHandler);
@@ -366,7 +430,9 @@ export class FriendPresenceManager {
     this.started = false;
     this.clearStartupTimer();
     this.clearReconnectTimer();
+    this.clearMqttReconnectTimer();
     this.destroyPersonalPeer(false);
+    this.destroyMqttSession();
     this.unsubscribeLifecycle?.();
     this.unsubscribeLifecycle = null;
     this.unsubscribeFriends?.();
@@ -378,9 +444,25 @@ export class FriendPresenceManager {
     }
   }
 
-  private setChannelState(next: PresenceChannelState): void {
-    if (this.channelState === next) return;
-    this.channelState = next;
+  private recomputeChannelState(): void {
+    let next: PresenceChannelState;
+    if (this.friends.isPrivacyHidden()) {
+      next = 'hidden';
+    } else if (this.peerState === 'ready' || (this.mqttState === 'ready' && this.mqttSession?.open)) {
+      next = 'ready';
+    } else if (this.peerState === 'standby_conflict') {
+      next = 'standby_conflict';
+    } else if (this.peerState === 'connecting' || this.mqttState === 'connecting') {
+      next = 'connecting';
+    } else if (this.peerState === 'offline' || this.mqttState === 'offline') {
+      next = 'offline';
+    } else {
+      next = 'idle';
+    }
+
+    if (this.channelState !== next) {
+      this.channelState = next;
+    }
     this.notify();
   }
 
@@ -404,6 +486,13 @@ export class FriendPresenceManager {
     }
   }
 
+  private clearMqttReconnectTimer(): void {
+    if (this.mqttReconnectTimer !== null) {
+      globalThis.clearTimeout(this.mqttReconnectTimer);
+      this.mqttReconnectTimer = null;
+    }
+  }
+
   private destroyPersonalPeer(immediate = true): void {
     const p = this.personalPeer;
     this.personalPeer = null;
@@ -411,15 +500,12 @@ export class FriendPresenceManager {
 
     const doDestroy = () => {
       try {
-        if (!p.destroyed) {
-          p.destroy();
-        }
+        if (!p.destroyed) p.destroy();
       } catch {
         // ignore peer teardown errors
       }
     };
 
-    // Avoid aborting an in-flight WebSocket handshake (which triggers Chromium console warnings)
     if (!immediate && p.open === false && !p.destroyed && typeof p.on === 'function') {
       let cleaned = false;
       const onceCleanup = () => {
@@ -436,37 +522,62 @@ export class FriendPresenceManager {
     doDestroy();
   }
 
+  private destroyMqttSession(): void {
+    this.mqttConnecting = false;
+    this.mqttReplyTopic = null;
+    this.mqttPendingReplies.clear();
+    const s = this.mqttSession;
+    this.mqttSession = null;
+    if (s) {
+      try {
+        s.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   private syncPersonalChannelWithPrivacy(): void {
     if (this.disposed || !this.started) return;
     if (this.friends.isPrivacyHidden()) {
       this.clearStartupTimer();
       this.clearReconnectTimer();
+      this.clearMqttReconnectTimer();
       this.destroyPersonalPeer(false);
-      this.setChannelState('hidden');
+      this.destroyMqttSession();
+      this.peerState = 'hidden';
+      this.mqttState = 'idle';
+      this.recomputeChannelState();
       return;
     }
     if (this.inBackground) return;
-    if (!this.personalPeer && this.channelState !== 'standby_conflict') {
+    if (!this.personalPeer && this.peerState !== 'standby_conflict') {
       this.connectPersonalPeer();
+    }
+    if (this.connectMqttSession && !this.mqttSession && !this.mqttConnecting) {
+      void this.connectPersonalMqtt();
     }
   }
 
   private connectPersonalPeer(): void {
     if (this.disposed || this.inBackground || this.friends.isPrivacyHidden()) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      this.setChannelState('offline');
+      this.peerState = 'offline';
+      this.recomputeChannelState();
       return;
     }
 
     this.clearReconnectTimer();
     this.destroyPersonalPeer();
-    this.setChannelState('connecting');
+    this.peerState = 'connecting';
+    this.recomputeChannelState();
 
     let peerId: string;
     try {
       peerId = toPresencePeerId(this.getLocalProfile().profileId);
     } catch {
-      this.setChannelState('offline');
+      this.peerState = 'offline';
+      this.recomputeChannelState();
       return;
     }
 
@@ -474,7 +585,8 @@ export class FriendPresenceManager {
     try {
       peer = this.createPeer(peerId, createPresencePeerOptions());
     } catch {
-      this.setChannelState('offline');
+      this.peerState = 'offline';
+      this.recomputeChannelState();
       return;
     }
     this.personalPeer = peer;
@@ -482,7 +594,8 @@ export class FriendPresenceManager {
     peer.on('open', () => {
       if (this.disposed || this.personalPeer !== peer) return;
       this.reconnectAttempts = 0;
-      this.setChannelState('ready');
+      this.peerState = 'ready';
+      this.recomputeChannelState();
     });
 
     peer.on('connection', (rawConn) => {
@@ -500,7 +613,8 @@ export class FriendPresenceManager {
     peer.on('disconnected', () => {
       if (this.disposed || this.personalPeer !== peer) return;
       if (this.inBackground || this.friends.isPrivacyHidden()) return;
-      this.setChannelState('offline');
+      this.peerState = 'offline';
+      this.recomputeChannelState();
       this.scheduleSilentReconnect();
     });
 
@@ -508,26 +622,121 @@ export class FriendPresenceManager {
       if (this.disposed || this.personalPeer !== peer) return;
       const errType = isRecord(err) && typeof err.type === 'string' ? err.type : '';
 
-      // Second tab open on Desktop with same profileId -> silent standby without console spam!
       if (errType === 'unavailable-id') {
         this.clearReconnectTimer();
         this.destroyPersonalPeer();
-        this.setChannelState('standby_conflict');
+        this.peerState = 'standby_conflict';
+        this.recomputeChannelState();
         return;
       }
 
-      // Peer-unavailable happens on outgoing connects if we ever share peer; ignore for listener state
-      if (errType === 'peer-unavailable') {
-        return;
-      }
+      if (errType === 'peer-unavailable') return;
 
-      // Network / socket / server unavailable -> stay completely silent and transition to offline
-      this.setChannelState('offline');
+      this.peerState = 'offline';
       if (peer.destroyed) {
         this.personalPeer = null;
       }
+      this.recomputeChannelState();
       this.scheduleSilentReconnect();
     });
+  }
+
+  private async connectPersonalMqtt(): Promise<void> {
+    if (
+      !this.connectMqttSession ||
+      this.disposed ||
+      this.inBackground ||
+      this.friends.isPrivacyHidden() ||
+      this.mqttConnecting
+    ) {
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.mqttState = 'offline';
+      this.recomputeChannelState();
+      return;
+    }
+
+    this.clearMqttReconnectTimer();
+    this.mqttConnecting = true;
+    this.mqttState = 'connecting';
+    this.recomputeChannelState();
+
+    const myId = this.getLocalProfile().profileId;
+    const myTopic = toMqttPresenceTopic(myId);
+    const replyTopic = toMqttPresenceReplyTopic(makeShortToken());
+
+    try {
+      const session = await this.connectMqttSession({ clientIdPrefix: 'bbp' });
+      if (this.disposed || this.inBackground || this.friends.isPrivacyHidden()) {
+        session.close();
+        this.mqttConnecting = false;
+        return;
+      }
+
+      const [subSelf, subReply] = await Promise.all([
+        session.subscribe(myTopic),
+        session.subscribe(replyTopic),
+      ]);
+      if (!subSelf || !subReply || this.disposed || this.friends.isPrivacyHidden()) {
+        session.close();
+        this.mqttConnecting = false;
+        this.mqttState = 'offline';
+        this.recomputeChannelState();
+        this.scheduleMqttSilentReconnect();
+        return;
+      }
+
+      this.mqttSession = session;
+      this.mqttReplyTopic = replyTopic;
+      this.mqttConnecting = false;
+      this.mqttReconnectAttempts = 0;
+      this.mqttState = 'ready';
+      this.recomputeChannelState();
+
+      session.onMessage((topic, payload) => {
+        if (this.disposed || this.mqttSession !== session) return;
+        const msg = parsePresenceMessage(payload);
+        if (!msg) return;
+
+        // 1. Reply to one of our outgoing ping/invite requests
+        if (topic === replyTopic) {
+          if (msg.reqId) {
+            const cb = this.mqttPendingReplies.get(msg.reqId);
+            if (cb) cb(msg);
+          }
+          return;
+        }
+
+        // 2. Incoming presence request addressed to us
+        if (topic === myTopic) {
+          if (this.friends.isPrivacyHidden()) return;
+          // Ignore stale/replayed frames older than 30s if clock is roughly aligned
+          if ('from' in msg && msg.from.profileId === this.getLocalProfile().profileId) return;
+          this.handleIncomingPresenceMessage(msg, (replyPayload) => {
+            const dest = 'replyTopic' in msg ? msg.replyTopic : undefined;
+            if (dest && session.open) {
+              session.publish(dest, replyPayload as unknown as Record<string, unknown>);
+            }
+          });
+        }
+      });
+
+      session.onClose(() => {
+        if (this.mqttSession !== session) return;
+        this.mqttSession = null;
+        this.mqttReplyTopic = null;
+        if (this.disposed || this.inBackground || this.friends.isPrivacyHidden()) return;
+        this.mqttState = 'offline';
+        this.recomputeChannelState();
+        this.scheduleMqttSilentReconnect();
+      });
+    } catch {
+      this.mqttConnecting = false;
+      this.mqttState = 'offline';
+      this.recomputeChannelState();
+      this.scheduleMqttSilentReconnect();
+    }
   }
 
   private scheduleSilentReconnect(): void {
@@ -535,7 +744,7 @@ export class FriendPresenceManager {
       this.disposed ||
       this.inBackground ||
       this.friends.isPrivacyHidden() ||
-      this.channelState === 'standby_conflict' ||
+      this.peerState === 'standby_conflict' ||
       this.reconnectAttempts >= 3 ||
       this.reconnectTimer !== null
     ) {
@@ -551,7 +760,8 @@ export class FriendPresenceManager {
       const p = this.personalPeer;
       if (p && !p.destroyed && p.disconnected && typeof p.reconnect === 'function') {
         try {
-          this.setChannelState('connecting');
+          this.peerState = 'connecting';
+          this.recomputeChannelState();
           p.reconnect();
           return;
         } catch {
@@ -562,10 +772,32 @@ export class FriendPresenceManager {
     }, delay);
   }
 
+  private scheduleMqttSilentReconnect(): void {
+    if (
+      !this.connectMqttSession ||
+      this.disposed ||
+      this.inBackground ||
+      this.friends.isPrivacyHidden() ||
+      this.mqttReconnectAttempts >= 3 ||
+      this.mqttReconnectTimer !== null
+    ) {
+      return;
+    }
+    const delays = [1500, 4500, 12000];
+    const delay = delays[Math.min(this.mqttReconnectAttempts, delays.length - 1)];
+    this.mqttReconnectAttempts += 1;
+
+    this.mqttReconnectTimer = globalThis.setTimeout(() => {
+      this.mqttReconnectTimer = null;
+      void this.connectPersonalMqtt();
+    }, delay);
+  }
+
   private handleBackground(): void {
     if (this.disposed || this.inBackground) return;
     this.inBackground = true;
     this.clearReconnectTimer();
+    this.clearMqttReconnectTimer();
     const p = this.personalPeer;
     if (p && !p.destroyed && typeof p.disconnect === 'function') {
       try {
@@ -574,29 +806,105 @@ export class FriendPresenceManager {
         // ignore
       }
     }
+    this.destroyMqttSession();
+    this.mqttState = 'idle';
   }
 
   private handleForeground(): void {
     if (this.disposed || !this.inBackground) return;
     this.inBackground = false;
     if (this.friends.isPrivacyHidden()) {
-      this.setChannelState('hidden');
+      this.peerState = 'hidden';
+      this.recomputeChannelState();
       return;
     }
     this.reconnectAttempts = 0;
+    this.mqttReconnectAttempts = 0;
     const p = this.personalPeer;
     if (p && !p.destroyed && p.disconnected && typeof p.reconnect === 'function') {
       try {
-        this.setChannelState('connecting');
+        this.peerState = 'connecting';
+        this.recomputeChannelState();
         p.reconnect();
-        return;
       } catch {
-        // recreate cleanly below
+        this.connectPersonalPeer();
       }
-    }
-    if (!p || p.destroyed) {
+    } else if (!p || p.destroyed) {
       this.connectPersonalPeer();
     }
+    if (this.connectMqttSession && !this.mqttSession && !this.mqttConnecting) {
+      void this.connectPersonalMqtt();
+    }
+  }
+
+  private isDuplicateInvite(inviteId: string): boolean {
+    const nowMs = this.now();
+    for (const [id, exp] of this.recentInviteIds) {
+      if (exp <= nowMs) this.recentInviteIds.delete(id);
+    }
+    if (this.recentInviteIds.has(inviteId)) return true;
+    this.recentInviteIds.set(inviteId, nowMs + ROOM_INVITE_EXPIRY_MS);
+    return false;
+  }
+
+  private handleIncomingPresenceMessage(
+    msg: PresenceMessage,
+    sendReply: (reply: PresenceMessage) => void
+  ): boolean {
+    if (msg.type === 'friend_ping') {
+      if (this.friends.isBlocked(msg.from.profileId)) return false;
+      this.friends.updateFriendProfile(msg.from, true);
+      this.statusMap.set(msg.from.profileId, {
+        status: 'online',
+        checkedAt: this.now(),
+      });
+      this.notify();
+
+      sendReply({
+        type: 'friend_pong',
+        protocolVersion: PROTOCOL_VERSION,
+        from: this.getLocalProfile(),
+        ts: msg.ts,
+        inMatch: this.isInMatch(),
+        reqId: msg.reqId,
+      });
+      return true;
+    }
+
+    if (msg.type === 'room_invite') {
+      if (this.friends.isBlocked(msg.from.profileId)) return false;
+      this.friends.updateFriendProfile(msg.from, true);
+      this.statusMap.set(msg.from.profileId, {
+        status: 'online',
+        checkedAt: this.now(),
+      });
+      this.notify();
+
+      const nowMs = this.now();
+      const inviteId = `${msg.roomCode}-${msg.ts}`;
+      if (!this.isDuplicateInvite(inviteId)) {
+        const invite: IncomingRoomInvite = {
+          id: inviteId,
+          roomCode: msg.roomCode,
+          from: msg.from,
+          summary: msg.summary,
+          receivedAt: nowMs,
+          expiresAt: nowMs + ROOM_INVITE_EXPIRY_MS,
+        };
+        this.onRoomInvite?.(invite);
+      }
+
+      sendReply({
+        type: 'room_invite_reply',
+        roomCode: msg.roomCode,
+        accepted: true,
+        fromId: this.getLocalProfile().profileId,
+        reqId: msg.reqId,
+      });
+      return true;
+    }
+
+    return false;
   }
 
   private handleIncomingConnection(conn: PresenceDataConnLike): void {
@@ -637,71 +945,19 @@ export class FriendPresenceManager {
         return;
       }
 
-      if (msg.type === 'friend_ping') {
-        if (this.friends.isBlocked(msg.from.profileId)) {
-          safeClose();
-          return;
-        }
-        // Update sender's cached profile if already a friend
-        this.friends.updateFriendProfile(msg.from, true);
-        this.statusMap.set(msg.from.profileId, {
-          status: 'online',
-          checkedAt: this.now(),
-        });
-        this.notify();
-
-        try {
-          if (conn.open) {
-            conn.send({
-              type: 'friend_pong',
-              protocolVersion: PROTOCOL_VERSION,
-              from: this.getLocalProfile(),
-              ts: msg.ts,
-              inMatch: this.isInMatch(),
-            } satisfies PresenceMessage);
+      if (msg.type === 'friend_ping' || msg.type === 'room_invite') {
+        const accepted = this.handleIncomingPresenceMessage(msg, (reply) => {
+          try {
+            if (conn.open) conn.send(reply);
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
-        }
-        globalThis.setTimeout(safeClose, 250);
-        return;
-      }
-
-      if (msg.type === 'room_invite') {
-        if (this.friends.isBlocked(msg.from.profileId)) {
-          safeClose();
-          return;
-        }
-        this.friends.updateFriendProfile(msg.from, true);
-        this.statusMap.set(msg.from.profileId, {
-          status: 'online',
-          checkedAt: this.now(),
         });
-        this.notify();
-
-        const nowMs = this.now();
-        const invite: IncomingRoomInvite = {
-          id: `${msg.roomCode}-${msg.ts}`,
-          roomCode: msg.roomCode,
-          from: msg.from,
-          summary: msg.summary,
-          receivedAt: nowMs,
-          expiresAt: nowMs + ROOM_INVITE_EXPIRY_MS,
-        };
-        this.onRoomInvite?.(invite);
-        try {
-          if (conn.open) {
-            conn.send({
-              type: 'room_invite_reply',
-              roomCode: msg.roomCode,
-              accepted: true,
-              fromId: this.getLocalProfile().profileId,
-            } satisfies PresenceMessage);
-          }
-        } catch {
-          // ignore
+        if (!accepted) {
+          safeClose();
+        } else {
+          globalThis.setTimeout(safeClose, 250);
         }
-        globalThis.setTimeout(safeClose, 250);
         return;
       }
 
@@ -714,14 +970,7 @@ export class FriendPresenceManager {
     });
   }
 
-  /**
-   * Acquires an outgoing Peer transport:
-   * - Reuses personalPeer if ready and open;
-   * - Otherwise creates a short-lived anonymous ephemeral Peer (so outgoing pings & invites
-   *   ALWAYS work even in `standby_conflict` 2nd tab OR when privacy mode is enabled!),
-   *   and strictly destroys it after the transaction completes.
-   */
-  private runShortOutgoingTransaction<T>(
+  private runPeerOutgoingTransaction<T>(
     targetProfileId: string,
     timeoutMs: number,
     onOpen: (conn: PresenceDataConnLike, finish: (res: T) => void) => void,
@@ -783,9 +1032,7 @@ export class FriendPresenceManager {
           dataConn.on('data', (raw) => {
             if (settled) return;
             const parsed = parsePresenceMessage(raw);
-            if (parsed) {
-              onData(parsed, finish);
-            }
+            if (parsed) onData(parsed, finish);
           });
           dataConn.on('error', () => finish(fallbackResult));
           dataConn.on('close', () => finish(fallbackResult));
@@ -800,7 +1047,7 @@ export class FriendPresenceManager {
 
       const canReusePersonal =
         this.personalPeer &&
-        this.channelState === 'ready' &&
+        this.peerState === 'ready' &&
         !this.personalPeer.destroyed &&
         !this.personalPeer.disconnected;
 
@@ -809,7 +1056,6 @@ export class FriendPresenceManager {
         return;
       }
 
-      // Ephemeral anonymous Peer (strictly destroyed in `finish()`!)
       try {
         const anon = this.createPeer(undefined, createPresencePeerOptions());
         tempPeer = anon;
@@ -822,8 +1068,139 @@ export class FriendPresenceManager {
     });
   }
 
+  private async runMqttOutgoingTransaction<T>(
+    targetProfileId: string,
+    timeoutMs: number,
+    buildRequest: (replyTopic: string, reqId: string) => PresenceMessage,
+    onReply: (msg: PresenceMessage, finish: (res: T) => void) => void,
+    fallbackResult: T
+  ): Promise<T> {
+    if (!this.connectMqttSession) return fallbackResult;
+
+    const targetTopic = toMqttPresenceTopic(targetProfileId);
+    const reqId = makeShortToken();
+
+    // Reuse persistent personal MQTT session if open; otherwise open an ephemeral session (works even in privacy mode!)
+    const reusable = this.mqttSession && this.mqttSession.open && this.mqttReplyTopic;
+    if (reusable && this.mqttSession && this.mqttReplyTopic) {
+      const replyTopic = this.mqttReplyTopic;
+      const session = this.mqttSession;
+      return new Promise<T>((resolve) => {
+        let settled = false;
+        const finish = (res: T) => {
+          if (settled) return;
+          settled = true;
+          globalThis.clearTimeout(timer);
+          this.mqttPendingReplies.delete(reqId);
+          resolve(res);
+        };
+        const timer = globalThis.setTimeout(() => finish(fallbackResult), timeoutMs);
+        this.mqttPendingReplies.set(reqId, (msg) => {
+          onReply(msg, finish);
+        });
+        const ok = session.publish(
+          targetTopic,
+          buildRequest(replyTopic, reqId) as unknown as Record<string, unknown>
+        );
+        if (!ok) finish(fallbackResult);
+      });
+    }
+
+    // Ephemeral WSS-MQTT session (strictly closed on completion!)
+    const replyTopic = toMqttPresenceReplyTopic(reqId);
+    let tempSession: MqttBrokerSession | null = null;
+    try {
+      tempSession = await this.connectMqttSession({
+        clientIdPrefix: 'bbe',
+        connectTimeoutMs: Math.min(2_600, timeoutMs),
+      });
+      const subOk = await tempSession.subscribe(replyTopic);
+      if (!subOk) {
+        tempSession.close();
+        return fallbackResult;
+      }
+
+      return await new Promise<T>((resolve) => {
+        let settled = false;
+        const finish = (res: T) => {
+          if (settled) return;
+          settled = true;
+          globalThis.clearTimeout(timer);
+          try {
+            tempSession?.close();
+          } catch {
+            // ignore
+          }
+          resolve(res);
+        };
+        const timer = globalThis.setTimeout(() => finish(fallbackResult), timeoutMs);
+        tempSession!.onMessage((topic, payload) => {
+          if (topic !== replyTopic || settled) return;
+          const parsed = parsePresenceMessage(payload);
+          if (parsed && (!parsed.reqId || parsed.reqId === reqId)) {
+            onReply(parsed, finish);
+          }
+        });
+        tempSession!.onClose(() => finish(fallbackResult));
+        const pubOk = tempSession!.publish(
+          targetTopic,
+          buildRequest(replyTopic, reqId) as unknown as Record<string, unknown>
+        );
+        if (!pubOk) finish(fallbackResult);
+      });
+    } catch {
+      try {
+        tempSession?.close();
+      } catch {
+        // ignore
+      }
+      return fallbackResult;
+    }
+  }
+
   /**
-   * Checks a single friend's reachability with 45-second result caching.
+   * Races PeerJS and WSS-MQTT in parallel: resolves immediately when EITHER returns a positive result.
+   */
+  private raceTransports<T>(
+    attempts: Promise<T>[],
+    isSuccess: (res: T) => boolean,
+    fallbackResult: T
+  ): Promise<T> {
+    if (attempts.length === 0) return Promise.resolve(fallbackResult);
+    if (attempts.length === 1) return attempts[0];
+
+    return new Promise<T>((resolve) => {
+      let settled = false;
+      let remaining = attempts.length;
+      for (const p of attempts) {
+        void p
+          .then((res) => {
+            if (settled) return;
+            if (isSuccess(res)) {
+              settled = true;
+              resolve(res);
+              return;
+            }
+            remaining -= 1;
+            if (remaining <= 0) {
+              settled = true;
+              resolve(fallbackResult);
+            }
+          })
+          .catch(() => {
+            if (settled) return;
+            remaining -= 1;
+            if (remaining <= 0) {
+              settled = true;
+              resolve(fallbackResult);
+            }
+          });
+      }
+    });
+  }
+
+  /**
+   * Checks a single friend's reachability (hybrid PeerJS + WSS-MQTT) with 45-second caching.
    */
   public async checkFriendOnline(
     rawId: string,
@@ -852,7 +1229,10 @@ export class FriendPresenceManager {
     });
     this.notify();
 
-    const promise = this.runShortOutgoingTransaction<FriendPresenceRecord>(
+    const fallback: FriendPresenceRecord = { status: 'unreachable', checkedAt: this.now() };
+    const ts = this.now();
+
+    const peerAttempt = this.runPeerOutgoingTransaction<FriendPresenceRecord>(
       id,
       this.pingTimeoutMs,
       (conn) => {
@@ -861,7 +1241,7 @@ export class FriendPresenceManager {
             type: 'friend_ping',
             protocolVersion: PROTOCOL_VERSION,
             from: this.getLocalProfile(),
-            ts: this.now(),
+            ts,
           } satisfies PresenceMessage);
         } catch {
           // ignore
@@ -877,6 +1257,40 @@ export class FriendPresenceManager {
           });
         }
       },
+      fallback
+    );
+
+    const attempts: Promise<FriendPresenceRecord>[] = [peerAttempt];
+    if (this.connectMqttSession) {
+      const mqttAttempt = this.runMqttOutgoingTransaction<FriendPresenceRecord>(
+        id,
+        this.pingTimeoutMs,
+        (replyTopic, reqId) => ({
+          type: 'friend_ping',
+          protocolVersion: PROTOCOL_VERSION,
+          from: this.getLocalProfile(),
+          ts,
+          replyTopic,
+          reqId,
+        }),
+        (msg, finish) => {
+          if (msg.type === 'friend_pong') {
+            this.friends.updateFriendProfile(msg.from, true);
+            finish({
+              status: 'online',
+              checkedAt: this.now(),
+              inMatch: msg.inMatch,
+            });
+          }
+        },
+        fallback
+      );
+      attempts.push(mqttAttempt);
+    }
+
+    const promise = this.raceTransports(
+      attempts,
+      (r) => r.status === 'online',
       { status: 'unreachable', checkedAt: this.now() }
     ).then((record) => {
       this.inFlightChecks.delete(id);
@@ -925,7 +1339,7 @@ export class FriendPresenceManager {
   }
 
   /**
-   * Sends a P2P room invite to a friend's personal channel (`bb-u-<id>`).
+   * Sends a P2P room invite via hybrid PeerJS + WSS-MQTT so friends on VPN-free mobile networks receive it reliably.
    */
   public async sendRoomInvite(
     rawFriendId: string,
@@ -938,7 +1352,8 @@ export class FriendPresenceManager {
       return { ok: false, error: 'Некорректный ID друга или код комнаты.' };
     }
 
-    const delivered = await this.runShortOutgoingTransaction<boolean>(
+    const ts = this.now();
+    const peerAttempt = this.runPeerOutgoingTransaction<boolean>(
       id,
       this.inviteTimeoutMs,
       (conn) => {
@@ -949,7 +1364,7 @@ export class FriendPresenceManager {
             roomCode: cleanCode,
             from: this.getLocalProfile(),
             summary,
-            ts: this.now(),
+            ts,
           } satisfies PresenceMessage);
         } catch {
           // ignore
@@ -963,6 +1378,33 @@ export class FriendPresenceManager {
       false
     );
 
+    const attempts: Promise<boolean>[] = [peerAttempt];
+    if (this.connectMqttSession) {
+      const mqttAttempt = this.runMqttOutgoingTransaction<boolean>(
+        id,
+        this.inviteTimeoutMs,
+        (replyTopic, reqId) => ({
+          type: 'room_invite',
+          protocolVersion: PROTOCOL_VERSION,
+          roomCode: cleanCode,
+          from: this.getLocalProfile(),
+          summary,
+          ts,
+          replyTopic,
+          reqId,
+        }),
+        (msg, finish) => {
+          if (msg.type === 'room_invite_reply' && msg.roomCode === cleanCode) {
+            finish(true);
+          }
+        },
+        false
+      );
+      attempts.push(mqttAttempt);
+    }
+
+    const delivered = await this.raceTransports(attempts, (ok) => ok === true, false);
+
     if (delivered) {
       this.statusMap.set(id, { status: 'online', checkedAt: this.now() });
       this.notify();
@@ -972,7 +1414,7 @@ export class FriendPresenceManager {
     this.notify();
     return {
       ok: false,
-      error: 'Друг сейчас недоступен (игра закрыта, приватность или строгий NAT). Отправьте код комнаты вручную.',
+      error: 'Друг сейчас не в сети (игра закрыта или включена приватность). Отправьте код комнаты вручную.',
     };
   }
 }

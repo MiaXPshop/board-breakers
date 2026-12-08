@@ -5,7 +5,6 @@ import { MODIFIER_TOOLTIPS, formatActiveCooldownBadge } from '../engine/statusMe
 import { BossDifficulty, BossId, FactionId, MatchModifiers, UnitId } from '../engine/types';
 import { hapticFeedback } from '../platform/device';
 import { APP_VERSION, playerStats } from '../stats/playerStats';
-import { achievementsManager, PLATINUM_ACHIEVEMENTS_TARGET } from '../stats/achievements';
 import {
   BarChart3,
   BookOpen,
@@ -16,7 +15,6 @@ import {
   Cpu,
   Flame,
   Grid3X3,
-  Lock,
   Pencil,
   ShieldAlert,
   Skull,
@@ -123,7 +121,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     (u) => !rosterMeta.rosterOrder.includes(u)
   );
   const allStats = playerStats.getStats();
-  const unlockedAchCount = achievementsManager.getUnlockedIds().length;
   const selectedBoss = getBossPreviewInfo(selectedBossId, bossDifficulty);
   const selectedBossStats = allStats.bosses[selectedBossId];
   const isNightmare = bossDifficulty === 'nightmare';
@@ -843,7 +840,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </div>
       </section>
 
-      {/* Secret Modes Section (Hidden until at least 1 secret mode is unlocked) */}
+      {/* Secret Modes Section (Strictly hidden until at least 1 secret mode is unlocked — ZERO spoilers!) */}
       {(classicChessUnlocked || optimusTitanUnlocked) && (
         <section
           data-testid="secret-modes-section"
@@ -856,15 +853,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 Секретные режимы
               </h2>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-200">
-              {optimusTitanUnlocked
-                ? `👑 Платина ${PLATINUM_ACHIEVEMENTS_TARGET}/${PLATINUM_ACHIEVEMENTS_TARGET}`
-                : `Путь к Титану: ${unlockedAchCount} / ${PLATINUM_ACHIEVEMENTS_TARGET}`}
-            </span>
+            {optimusTitanUnlocked && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-200">
+                👑 Платина 51/51
+              </span>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {classicChessUnlocked ? (
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              classicChessUnlocked && optimusTitanUnlocked ? 'sm:grid-cols-2' : ''
+            }`}
+          >
+            {classicChessUnlocked && (
               <button
                 type="button"
                 data-testid="open-classic-chess-btn"
@@ -896,21 +897,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   Играть →
                 </span>
               </button>
-            ) : (
-              <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-dashed border-bb-border bg-bb-inset/60 p-3 opacity-80 sm:p-3.5">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-bb-border bg-bb-card text-stone-400">
-                  <Lock className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-black text-bb-text">Обычные шахматы</div>
-                  <p className="mt-0.5 text-[10.5px] leading-snug text-bb-muted">
-                    Откройте достижение «Старая школа» (победа 8×8 без способностей).
-                  </p>
-                </div>
-              </div>
             )}
 
-            {optimusTitanUnlocked ? (
+            {optimusTitanUnlocked && (
               <button
                 type="button"
                 data-testid="open-optimus-titan-btn"
@@ -942,23 +931,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   Играть →
                 </span>
               </button>
-            ) : (
-              <div
-                data-testid="locked-optimus-titan-card"
-                className="flex min-w-0 items-center gap-3 rounded-2xl border border-dashed border-bb-border bg-bb-inset/60 p-3 opacity-80 sm:p-3.5"
-              >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-bb-border bg-bb-card text-amber-300/70 sm:h-12 sm:w-12">
-                  <Lock className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-black text-bb-text">
-                    Оптимус Прайм (Режим Титана)
-                  </div>
-                  <p className="mt-0.5 text-[10.5px] leading-snug text-bb-muted">
-                    Соберите все {PLATINUM_ACHIEVEMENTS_TARGET} достижений ({unlockedAchCount}/{PLATINUM_ACHIEVEMENTS_TARGET}), чтобы пробудить Титана и Корону чемпиона!
-                  </p>
-                </div>
-              </div>
             )}
           </div>
         </section>

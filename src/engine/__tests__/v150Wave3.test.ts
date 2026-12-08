@@ -17,7 +17,7 @@ describe('Board Breakers v1.5.0 Wave 3 — Avengers, Cybertron, Megatron + NPC O
     expect(BOSS_ORDER).toHaveLength(9);
     expect(BOSS_ORDER).toContain('megatron');
     expect(BOSS_ORDER).toContain('king_kong');
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(50);
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(51);
     expect(ALL_AVATAR_FRAME_IDS).toHaveLength(14);
     expect(AVATAR_FRAME_MAP.cybertron_matrix.unlockAchievementId).toBe('back_to_back');
     expect(UNIT_CATALOG.npc_optimus_prime.isNpcAlly).toBe(true);

@@ -57,7 +57,7 @@ describe('Board Breakers v1.5.0 Wave 4 — Final Titans & 50/50 Platinum', () =>
     expect(getBossPreviewInfo('godzilla', 'nightmare').hpLabel).toBe('240 HP');
     expect(getBossPreviewInfo('titan_cameraman', 'nightmare').hpLabel).toBe('235 HP');
 
-    expect(ACHIEVEMENT_CATALOG).toHaveLength(50);
+    expect(ACHIEVEMENT_CATALOG).toHaveLength(51);
     expect(PLATINUM_ACHIEVEMENTS_TARGET).toBe(50);
     expect(ALL_AVATAR_FRAME_IDS).toHaveLength(14);
     expect(AVATAR_FRAME_MAP.nightmare_crown_aura.unlockAchievementId).toBe('absolute_nightmare');

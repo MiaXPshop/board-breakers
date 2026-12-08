@@ -757,8 +757,180 @@ export function applyClassicMove(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Compact Classical AI (Michniewski Simplified Evaluation + Alpha-Beta)      */
+/* Compact Classical AI (Opening Book + Iterative Alpha-Beta + TT + Quiesc.)  */
+/* References: Michniewski PSTs, angela-engine, KnightFall, js-chess-engine   */
 /* -------------------------------------------------------------------------- */
+
+export type ClassicAiDifficulty = 'easy' | 'medium' | 'strong';
+
+interface OpeningBookChoice {
+  uci: string; // e.g. 'e2e4', 'g8f6'
+  weight: number;
+}
+
+/**
+ * Compact curated classical opening book keyed by `computePositionKey` (FEN board+turn+castling+ep).
+ * Gives the AI natural, varied master openings (Italian, Ruy Lopez, Sicilian, French, Caro-Kann,
+ * Queen's Gambit, Slav, King's Indian, English) instead of repeating one stiff pattern.
+ */
+const CLASSIC_OPENING_BOOK: Record<string, readonly OpeningBookChoice[]> = {
+  // Start position (White move 1)
+  'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -': [
+    { uci: 'e2e4', weight: 40 },
+    { uci: 'd2d4', weight: 32 },
+    { uci: 'g1f3', weight: 16 },
+    { uci: 'c2c4', weight: 12 },
+  ],
+  // Responses to 1. e4
+  'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3': [
+    { uci: 'e7e5', weight: 35 },
+    { uci: 'c7c5', weight: 30 },
+    { uci: 'e7e6', weight: 20 },
+    { uci: 'c7c6', weight: 15 },
+  ],
+  // Responses to 1. d4
+  'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3': [
+    { uci: 'd7d5', weight: 42 },
+    { uci: 'g8f6', weight: 38 },
+    { uci: 'e7e6', weight: 20 },
+  ],
+  // Responses to 1. Nf3
+  'rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq -': [
+    { uci: 'd7d5', weight: 45 },
+    { uci: 'g8f6', weight: 35 },
+    { uci: 'c7c5', weight: 20 },
+  ],
+  // Responses to 1. c4
+  'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq c3': [
+    { uci: 'e7e5', weight: 40 },
+    { uci: 'g8f6', weight: 35 },
+    { uci: 'c7c5', weight: 25 },
+  ],
+  // 1. e4 e5 -> 2. Nf3 / Nc3 / Bc4
+  'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6': [
+    { uci: 'g1f3', weight: 65 },
+    { uci: 'b1c3', weight: 20 },
+    { uci: 'f1c4', weight: 15 },
+  ],
+  // 1. e4 e5 2. Nf3 -> 2... Nc6 / Nf6
+  'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -': [
+    { uci: 'b8c6', weight: 70 },
+    { uci: 'g8f6', weight: 30 },
+  ],
+  // 1. e4 e5 2. Nf3 Nc6 -> 3. Bb5 (Ruy Lopez) / 3. Bc4 (Italian) / 3. d4 (Scotch)
+  'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -': [
+    { uci: 'f1c4', weight: 40 },
+    { uci: 'f1b5', weight: 40 },
+    { uci: 'd2d4', weight: 20 },
+  ],
+  // 1. e4 e5 2. Nf3 Nc6 3. Bc4 -> 3... Bc5 / Nf6
+  'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq -': [
+    { uci: 'f8c5', weight: 55 },
+    { uci: 'g8f6', weight: 45 },
+  ],
+  // 1. e4 e5 2. Nf3 Nc6 3. Bb5 -> 3... a6 / Nf6
+  'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -': [
+    { uci: 'a7a6', weight: 65 },
+    { uci: 'g8f6', weight: 35 },
+  ],
+  // 1. e4 c5 -> 2. Nf3 / Nc3
+  'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6': [
+    { uci: 'g1f3', weight: 70 },
+    { uci: 'b1c3', weight: 30 },
+  ],
+  // 1. e4 c5 2. Nf3 -> 2... d6 / Nc6 / e6
+  'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -': [
+    { uci: 'd7d6', weight: 45 },
+    { uci: 'b8c6', weight: 35 },
+    { uci: 'e7e6', weight: 20 },
+  ],
+  // 1. e4 c5 2. Nf3 d6 -> 3. d4
+  'rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -': [
+    { uci: 'd2d4', weight: 75 },
+    { uci: 'f1b5', weight: 25 },
+  ],
+  // 1. e4 e6 -> 2. d4
+  'rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -': [
+    { uci: 'd2d4', weight: 80 },
+    { uci: 'g1f3', weight: 20 },
+  ],
+  // 1. e4 e6 2. d4 -> 2... d5
+  'rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3': [
+    { uci: 'd7d5', weight: 100 },
+  ],
+  // 1. e4 c6 -> 2. d4
+  'rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -': [
+    { uci: 'd2d4', weight: 80 },
+    { uci: 'b1c3', weight: 20 },
+  ],
+  // 1. e4 c6 2. d4 -> 2... d5
+  'rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3': [
+    { uci: 'd7d5', weight: 100 },
+  ],
+  // 1. d4 d5 -> 2. c4 (Queen's Gambit) / 2. Nf3 / 2. Bf4 (London)
+  'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq d6': [
+    { uci: 'c2c4', weight: 55 },
+    { uci: 'g1f3', weight: 25 },
+    { uci: 'c1f4', weight: 20 },
+  ],
+  // 1. d4 d5 2. c4 -> 2... e6 (QGD) / c6 (Slav)
+  'rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3': [
+    { uci: 'e7e6', weight: 55 },
+    { uci: 'c7c6', weight: 45 },
+  ],
+  // 1. d4 Nf6 -> 2. c4 / 2. Nf3 / 2. Bf4
+  'rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq -': [
+    { uci: 'c2c4', weight: 55 },
+    { uci: 'g1f3', weight: 25 },
+    { uci: 'c1f4', weight: 20 },
+  ],
+  // 1. d4 Nf6 2. c4 -> 2... e6 / g6 (King's Indian)
+  'rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3': [
+    { uci: 'e7e6', weight: 50 },
+    { uci: 'g7g6', weight: 50 },
+  ],
+  // 1. d4 Nf6 2. c4 g6 -> 3. Nc3
+  'rnbqkb1r/pppppp1p/5np1/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -': [
+    { uci: 'b1c3', weight: 75 },
+    { uci: 'g1f3', weight: 25 },
+  ],
+  // 1. d4 Nf6 2. c4 g6 3. Nc3 -> 3... Bg7 / d5
+  'rnbqkb1r/pppppp1p/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR b KQkq -': [
+    { uci: 'f8g7', weight: 65 },
+    { uci: 'd7d5', weight: 35 },
+  ],
+};
+
+function moveToUci(m: ClassicMove): string {
+  const promo = m.promotion ? (m.promotion === 'knight' ? 'n' : m.promotion[0]) : '';
+  return `${formatClassicSquare(m.from)}${formatClassicSquare(m.to)}${promo}`;
+}
+
+export function lookupClassicOpeningBookMove(
+  state: ClassicChessState,
+  legalMoves: readonly ClassicMove[],
+  rng: () => number = Math.random
+): ClassicMove | null {
+  if (state.moveHistory.length > 10) return null;
+  const key = computePositionKey(state.board, state.turn, state.castling, state.enPassantTarget);
+  const entries = CLASSIC_OPENING_BOOK[key];
+  if (!entries || entries.length === 0) return null;
+
+  const matched: Array<{ move: ClassicMove; weight: number }> = [];
+  for (const entry of entries) {
+    const mv = legalMoves.find((m) => moveToUci(m) === entry.uci);
+    if (mv) matched.push({ move: mv, weight: entry.weight });
+  }
+  if (matched.length === 0) return null;
+
+  const totalWeight = matched.reduce((acc, x) => acc + x.weight, 0);
+  let pick = rng() * totalWeight;
+  for (const item of matched) {
+    pick -= item.weight;
+    if (pick <= 0) return item.move;
+  }
+  return matched[matched.length - 1].move;
+}
 
 const PIECE_VALUES: Record<ClassicPieceKind, number> = {
   pawn: 100,
@@ -969,27 +1141,97 @@ function applyFastSearchMove(state: ClassicChessState, move: ClassicMove): Class
   };
 }
 
+interface SearchTTEntry {
+  depth: number;
+  score: number;
+  flag: 'exact' | 'lower' | 'upper';
+  bestUci?: string;
+}
+
+interface SearchContext {
+  nodes: number;
+  maxNodes: number;
+  deadlineMs: number;
+  aborted: boolean;
+  qMaxDepth: number;
+  tt: Map<string, SearchTTEntry>;
+  killers: Map<number, [string | null, string | null]>;
+  pathCounts: Map<string, number>;
+}
+
+function scoreMoveWithHints(
+  m: ClassicMove,
+  ply: number,
+  ttBestUci: string | undefined,
+  ctx: SearchContext
+): number {
+  const uci = moveToUci(m);
+  if (ttBestUci && uci === ttBestUci) return 1_000_000;
+  let s = moveOrderScore(m);
+  if (!m.captured) {
+    const k = ctx.killers.get(ply);
+    if (k) {
+      if (k[0] === uci) s += 8500;
+      else if (k[1] === uci) s += 7500;
+    }
+  }
+  return s;
+}
+
+function recordKillerMove(ctx: SearchContext, ply: number, uci: string): void {
+  const prev = ctx.killers.get(ply) ?? [null, null];
+  if (prev[0] !== uci) {
+    ctx.killers.set(ply, [uci, prev[0]]);
+  }
+}
+
+function isSearchBudgetExceeded(ctx: SearchContext): boolean {
+  if (ctx.aborted) return true;
+  if (ctx.nodes >= ctx.maxNodes) {
+    ctx.aborted = true;
+    return true;
+  }
+  if ((ctx.nodes & 255) === 0 && Date.now() >= ctx.deadlineMs) {
+    ctx.aborted = true;
+    return true;
+  }
+  return false;
+}
+
 function quiescence(
   state: ClassicChessState,
   alpha: number,
   beta: number,
   qDepth: number,
-  budget: { nodes: number }
+  ply: number,
+  ctx: SearchContext
 ): number {
-  budget.nodes += 1;
+  ctx.nodes += 1;
+  // Always recognize terminal checkmate / stalemate at leaf nodes (even at depth 1!)
+  if (isColorInCheck(state.board, state.turn)) {
+    const evasions = getLegalClassicMoves(state);
+    if (evasions.length === 0) {
+      return -(90000 - ply * 10);
+    }
+  }
   const sideSign = state.turn === 'white' ? 1 : -1;
   const standPat = sideSign * evaluateClassicPosition(state);
   if (standPat >= beta) return beta;
   if (standPat > alpha) alpha = standPat;
-  if (qDepth <= 0 || budget.nodes > 18_000) return alpha;
+  if (qDepth <= 0 || isSearchBudgetExceeded(ctx)) return alpha;
 
   const captures = getLegalClassicMoves(state)
     .filter((m) => Boolean(m.captured || m.promotion))
     .sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
 
   for (const m of captures) {
+    // Delta pruning for hopeless under-captures
+    const gain = (m.captured ? PIECE_VALUES[m.captured] : 0) + (m.promotion ? 800 : 0);
+    if (standPat + gain + 180 < alpha) continue;
+
     const child = applyFastSearchMove(state, m);
-    const score = -quiescence(child, -beta, -alpha, qDepth - 1, budget);
+    const score = -quiescence(child, -beta, -alpha, qDepth - 1, ply + 1, ctx);
+    if (ctx.aborted) return alpha;
     if (score >= beta) return beta;
     if (score > alpha) alpha = score;
   }
@@ -1002,11 +1244,34 @@ function negamax(
   alpha: number,
   beta: number,
   ply: number,
-  budget: { nodes: number }
+  ctx: SearchContext
 ): number {
-  budget.nodes += 1;
-  if (depth <= 0 || budget.nodes > 18_000) {
-    return quiescence(state, alpha, beta, 2, budget);
+  ctx.nodes += 1;
+
+  // Repetition & 50-move draw detection inside search tree (avoids repeating when winning!)
+  const posKey = computePositionKey(state.board, state.turn, state.castling, state.enPassantTarget);
+  if (ply > 0) {
+    if (state.halfMoveClock >= 100 || isInsufficientMaterial(state.board)) {
+      return 0;
+    }
+    const priorGameCount = state.positionCounts[posKey] ?? 0;
+    const inPathCount = ctx.pathCounts.get(posKey) ?? 0;
+    if (priorGameCount + inPathCount >= 2) {
+      return 0;
+    }
+  }
+
+  if (depth <= 0 || isSearchBudgetExceeded(ctx)) {
+    return quiescence(state, alpha, beta, ctx.qMaxDepth, ply, ctx);
+  }
+
+  const origAlpha = alpha;
+  const ttEntry = ctx.tt.get(posKey);
+  if (ttEntry && ttEntry.depth >= depth) {
+    if (ttEntry.flag === 'exact') return ttEntry.score;
+    if (ttEntry.flag === 'lower') alpha = Math.max(alpha, ttEntry.score);
+    else if (ttEntry.flag === 'upper') beta = Math.min(beta, ttEntry.score);
+    if (alpha >= beta) return ttEntry.score;
   }
 
   const moves = getLegalClassicMoves(state);
@@ -1017,27 +1282,54 @@ function negamax(
     return 0; // Stalemate
   }
 
-  if (isInsufficientMaterial(state.board)) return 0;
+  moves.sort(
+    (a, b) =>
+      scoreMoveWithHints(b, ply, ttEntry?.bestUci, ctx) -
+      scoreMoveWithHints(a, ply, ttEntry?.bestUci, ctx)
+  );
 
-  moves.sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
-
+  ctx.pathCounts.set(posKey, (ctx.pathCounts.get(posKey) ?? 0) + 1);
   let best = -Infinity;
+  let bestUci: string | undefined;
+
   for (const m of moves) {
     const child = applyFastSearchMove(state, m);
-    const score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, budget);
-    if (score > best) best = score;
+    const score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, ctx);
+    if (ctx.aborted) break;
+    if (score > best) {
+      best = score;
+      bestUci = moveToUci(m);
+    }
     if (score > alpha) alpha = score;
-    if (alpha >= beta) break;
+    if (alpha >= beta) {
+      if (!m.captured) {
+        recordKillerMove(ctx, ply, moveToUci(m));
+      }
+      break;
+    }
   }
-  return best;
+
+  const nextPathCount = (ctx.pathCounts.get(posKey) ?? 1) - 1;
+  if (nextPathCount <= 0) ctx.pathCounts.delete(posKey);
+  else ctx.pathCounts.set(posKey, nextPathCount);
+
+  if (!ctx.aborted && best > -Infinity) {
+    const flag: SearchTTEntry['flag'] =
+      best <= origAlpha ? 'upper' : best >= beta ? 'lower' : 'exact';
+    ctx.tt.set(posKey, { depth, score: best, flag, bestUci });
+  }
+  return best > -Infinity ? best : alpha;
 }
 
 /**
- * Selects a strong, responsive move for the active side using Negamax + Alpha-Beta + PSTs.
+ * Selects a responsive classical chess move for the active side:
+ * - Supports named difficulties (`'easy' | 'medium' | 'strong'`) AND numeric depth for backward compatibility.
+ * - Uses the curated opening book on `'medium'` and `'strong'`.
+ * - Uses Iterative Deepening + TT + MVV-LVA + Killer Moves + Quiescence + Repetition detection.
  */
 export function chooseClassicAiMove(
   state: ClassicChessState,
-  depth = 3,
+  difficultyOrDepth: ClassicAiDifficulty | number = 'medium',
   rng: () => number = Math.random
 ): ClassicMove | null {
   if (state.winner !== null) return null;
@@ -1045,21 +1337,80 @@ export function chooseClassicAiMove(
   if (moves.length === 0) return null;
   if (moves.length === 1) return moves[0];
 
-  moves.sort((a, b) => moveOrderScore(b) - moveOrderScore(a));
+  const difficulty: ClassicAiDifficulty =
+    typeof difficultyOrDepth === 'string'
+      ? difficultyOrDepth
+      : difficultyOrDepth <= 1
+        ? 'easy'
+        : difficultyOrDepth === 2
+          ? 'medium'
+          : 'strong';
 
-  const budget = { nodes: 0 };
-  let bestScore = -Infinity;
+  const maxDepth =
+    typeof difficultyOrDepth === 'number'
+      ? Math.max(1, Math.min(4, difficultyOrDepth))
+      : difficulty === 'easy'
+        ? 1
+        : difficulty === 'medium'
+          ? 2
+          : 4;
+
+  // Use curated classical opening book on medium & strong (and depth >= 2)
+  if (difficulty !== 'easy') {
+    const bookMove = lookupClassicOpeningBookMove(state, moves, rng);
+    if (bookMove) return bookMove;
+  }
+
+  const maxNodes = difficulty === 'easy' ? 4_000 : difficulty === 'medium' ? 16_000 : 45_000;
+  const timeBudgetMs = difficulty === 'easy' ? 35 : difficulty === 'medium' ? 80 : 145;
+  const qMaxDepth = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 2 : 4;
+  const tieWindow = difficulty === 'easy' ? 38 : difficulty === 'medium' ? 10 : 4;
+
+  const ctx: SearchContext = {
+    nodes: 0,
+    maxNodes,
+    deadlineMs: Date.now() + timeBudgetMs,
+    aborted: false,
+    qMaxDepth,
+    tt: new Map(),
+    killers: new Map(),
+    pathCounts: new Map(),
+  };
+
   let bestMoves: ClassicMove[] = [moves[0]];
+  let pvMoveUci: string | undefined;
 
-  for (const m of moves) {
-    const child = applyFastSearchMove(state, m);
-    const score = -negamax(child, Math.max(1, depth - 1), -100000, 100000, 1, budget);
-    if (score > bestScore + 4) {
-      bestScore = score;
-      bestMoves = [m];
-    } else if (Math.abs(score - bestScore) <= 4) {
-      bestMoves.push(m);
+  for (let iterDepth = 1; iterDepth <= maxDepth; iterDepth++) {
+    const ordered = [...moves].sort(
+      (a, b) =>
+        scoreMoveWithHints(b, 0, pvMoveUci, ctx) - scoreMoveWithHints(a, 0, pvMoveUci, ctx)
+    );
+    let iterBestScore = -Infinity;
+    let iterBestMoves: ClassicMove[] = [ordered[0]];
+    let completedIter = true;
+
+    for (const m of ordered) {
+      const child = applyFastSearchMove(state, m);
+      const score = -negamax(child, Math.max(0, iterDepth - 1), -100000, 100000, 1, ctx);
+      if (ctx.aborted && iterDepth > 1) {
+        completedIter = false;
+        break;
+      }
+      if (score > iterBestScore + tieWindow) {
+        iterBestScore = score;
+        iterBestMoves = [m];
+      } else if (Math.abs(score - iterBestScore) <= tieWindow) {
+        iterBestMoves.push(m);
+      }
     }
+
+    if (completedIter && iterBestMoves.length > 0) {
+      bestMoves = iterBestMoves;
+      pvMoveUci = moveToUci(iterBestMoves[0]);
+      // Forced mate found -> no need to spend extra depth
+      if (iterBestScore >= 85000) break;
+    }
+    if (ctx.aborted) break;
   }
 
   const pickIdx = Math.floor(rng() * bestMoves.length);

@@ -16,7 +16,7 @@ import {
   playerProfile,
   utf8ByteLength,
 } from '../profile/playerProfile';
-import { achievementsManager, PLATINUM_ACHIEVEMENTS_TARGET } from '../stats/achievements';
+import { PLATINUM_ACHIEVEMENT_ID, achievementsManager } from '../stats/achievements';
 import { playerStats } from '../stats/playerStats';
 import {
   AlertCircle,
@@ -159,7 +159,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
       ? Math.max(1, Math.round(utf8ByteLength(profile.avatar.dataUrl) / 1024))
       : null;
 
-  const championCrownUnlocked = unlockedAchievements.size >= PLATINUM_ACHIEVEMENTS_TARGET;
+  const championCrownUnlocked = unlockedAchievements.has(PLATINUM_ACHIEVEMENT_ID);
   const effectiveCrownVisible = championCrownUnlocked && showChampionCrown;
 
   const handleToggleChampionCrown = () => {
@@ -297,52 +297,41 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
                 </div>
               )}
 
-              {/* 50/50 Platinum Reward: Champion Crown Overlay Toggle */}
-              <div
-                data-testid="champion-crown-row"
-                className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
-                  championCrownUnlocked
-                    ? 'border-amber-400/50 bg-amber-950/20'
-                    : 'border-bb-border bg-bb-card/70 opacity-85'
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <Crown
-                    className={`h-4 w-4 shrink-0 ${
-                      championCrownUnlocked ? 'text-amber-300' : 'text-bb-muted'
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <div className="text-[11.5px] font-black text-bb-text">Корона чемпиона</div>
-                    <div className="text-[10px] leading-snug text-bb-muted">
-                      {championCrownUnlocked
-                        ? 'Поверх любой рамки и загруженного фото (50/50 Платина!)'
-                        : `Откройте все ${PLATINUM_ACHIEVEMENTS_TARGET} достижений (${unlockedAchievements.size}/${PLATINUM_ACHIEVEMENTS_TARGET})`}
+              {/* Secret 51st Platinum Reward: Champion Crown Toggle — COMPLETELY HIDDEN until unlocked (zero spoilers!) */}
+              {championCrownUnlocked && (
+                <div
+                  data-testid="champion-crown-row"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-950/20 px-2.5 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Crown className="h-4 w-4 shrink-0 text-amber-300" />
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-black text-bb-text">Корона чемпиона</div>
+                      <div className="text-[10px] leading-snug text-bb-muted">
+                        Поверх любой рамки и загруженного фото (Платина 51/51!)
+                      </div>
                     </div>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={effectiveCrownVisible}
-                  data-testid="champion-crown-toggle"
-                  disabled={!championCrownUnlocked}
-                  onClick={handleToggleChampionCrown}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
-                    !championCrownUnlocked
-                      ? 'cursor-not-allowed border-bb-border bg-bb-inset'
-                      : effectiveCrownVisible
-                        ? 'cursor-pointer border-amber-300 bg-amber-500 shadow-[0_0_10px_rgba(251,191,36,0.55)]'
-                        : 'cursor-pointer border-bb-border bg-bb-inset'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
-                      effectiveCrownVisible ? 'translate-x-5' : 'translate-x-1'
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={effectiveCrownVisible}
+                    data-testid="champion-crown-toggle"
+                    onClick={handleToggleChampionCrown}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
+                      effectiveCrownVisible
+                        ? 'border-amber-300 bg-amber-500 shadow-[0_0_10px_rgba(251,191,36,0.55)]'
+                        : 'border-bb-border bg-bb-inset'
                     }`}
-                  />
-                </button>
-              </div>
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                        effectiveCrownVisible ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

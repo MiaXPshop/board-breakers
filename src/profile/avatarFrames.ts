@@ -78,7 +78,7 @@ export const AVATAR_FRAMES: readonly AvatarFrameDef[] = [
     description: 'Золотой ореол победителя с короной над аватаром.',
     rarity: 'legendary',
     unlockAchievementId: 'boss_slayer_all',
-    unlockHint: 'Достижение «Покоритель боссов» (победить всех 3 боссов)',
+    unlockHint: 'Достижение «Покоритель боссов» (победить всех 9 боссов)',
     animated: true,
   },
   {
