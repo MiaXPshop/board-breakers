@@ -44,16 +44,13 @@ import {
   ActiveBeamVfx,
   ActiveBurstVfx,
 } from './components/VfxOverlay';
-import { getAbilityAvailability } from './engine/abilities';
+import { getAbilityAvailability, getSecondaryAbilityTargets } from './engine/abilities';
 import { chooseAiAction } from './engine/ai';
 import {
-  ALL_EIGHT_DIRS,
-  getBoardSize,
   getMinionAt,
   getNeutralAt,
   getObstacleAt,
   getPieceAt,
-  inBounds,
   isBossAt,
   samePos,
 } from './engine/board';
@@ -779,7 +776,12 @@ export const App: React.FC = () => {
     for (const ev of events) {
       switch (ev.type) {
         case 'sound':
-          soundEngine.play(ev.sfx);
+          soundEngine.play(ev.sfx, {
+            unitId: ev.unitId,
+            abilityId: ev.abilityId,
+            bossId: ev.bossId,
+            cue: ev.cue,
+          });
           if (
             ev.sfx === 'sandevistan' ||
             ev.sfx === 'victory' ||
@@ -885,7 +887,12 @@ export const App: React.FC = () => {
             ev.kind === 'eye_dash' ||
             ev.kind === 'laser' ||
             ev.kind === 'minigun_burst' ||
-            ev.kind === 'chain_lightning'
+            ev.kind === 'chain_lightning' ||
+            ev.kind === 'ironman_unibeam' ||
+            ev.kind === 'thor_chain_lightning' ||
+            ev.kind === 'shockwave_orbital' ||
+            ev.kind === 'gman_dual_laser' ||
+            ev.kind === 'airstrike_run'
           ) {
             setBoardShake(true);
             window.setTimeout(() => setBoardShake(false), 340);
@@ -1733,16 +1740,7 @@ export const App: React.FC = () => {
     }
     if (!activeAbilityId || !selectedPiece) return [];
     if (abilityFirstTarget && activeAbilityInfo.twoStepTarget) {
-      if (activeAbilityId === 'tf2_swap') {
-        return activeAbilityInfo.targets.filter((t) => !samePos(t, abilityFirstTarget));
-      }
-      if (activeAbilityId === 'mc_hypnosis') {
-        const size = getBoardSize(gameState);
-        return ALL_EIGHT_DIRS.map((d) => ({
-          row: abilityFirstTarget.row + d.row,
-          col: abilityFirstTarget.col + d.col,
-        })).filter((p) => inBounds(p, size));
-      }
+      return getSecondaryAbilityTargets(gameState, selectedPiece, activeAbilityId, abilityFirstTarget);
     }
     return activeAbilityInfo.targets;
   }, [gameState, selectedCorpse, activeAbilityId, selectedPiece, abilityFirstTarget, activeAbilityInfo]);
@@ -1851,6 +1849,24 @@ export const App: React.FC = () => {
         if (activeAbilityId && selectedPiece) {
           if (displayedAbilityTargets.some((t) => samePos(t, pos))) {
             if (activeAbilityInfo.twoStepTarget && !abilityFirstTarget) {
+              const step2Targets = getSecondaryAbilityTargets(
+                gameState,
+                selectedPiece,
+                activeAbilityId,
+                pos
+              );
+              if (step2Targets.length <= 1) {
+                setInspectedEntity(null);
+                dispatchAction({
+                  type: 'USE_ABILITY',
+                  pieceId: selectedPiece.id,
+                  abilityId: activeAbilityId,
+                  target: pos,
+                  secondaryTarget: step2Targets[0],
+                });
+                setAbilityFirstTarget(null);
+                return;
+              }
               soundEngine.play('uiClick');
               hapticFeedback('tap');
               setAbilityFirstTarget(pos);

@@ -14,6 +14,7 @@ import {
   isBossAt,
   isCellFree,
   manhattanDist,
+  nextUid,
   posKey,
   samePos,
 } from '../board';
@@ -31,22 +32,61 @@ import {
 import { AbilityDefinition, isKingUnit } from './index';
 import { GameEvent, GameState, Piece, Pos } from '../types';
 
-function triggerThorChainSpark(state: GameState, thor: Piece, hitPos: Pos, events: GameEvent[]): void {
-  if (state.mode !== 'boss_raid' || state.winner) return;
-  const enemy =
-    state.minions.find((m) => chebyshevDist(m.pos, hitPos) <= 2 && !samePos(m.pos, hitPos)) ??
-    state.pieces.find(
-      (p) => p.isBossAlly && chebyshevDist(p.pos, hitPos) <= 2 && !samePos(p.pos, hitPos)
-    );
-  if (!enemy) return;
-  if ('kind' in enemy) {
-    events.push({ type: 'vfx_beam', kind: 'chain_lightning', from: hitPos, to: enemy.pos });
-    damageMinion(state, enemy, 8, 'Разряд Бога грома (Тор)', events);
+function triggerThorChainLightning(
+  state: GameState,
+  thor: Piece,
+  startPos: Pos,
+  events: GameEvent[],
+  maxHops = 3
+): void {
+  if (state.winner) return;
+  const visitedIds = new Set<string>();
+  let currPos = { ...startPos };
+
+  if (state.mode === 'boss_raid') {
+    for (let hop = 0; hop < maxHops; hop++) {
+      if (state.winner) break;
+      const nextMinion = state.minions.find(
+        (m) => !visitedIds.has(m.id) && chebyshevDist(m.pos, currPos) <= 2 && !samePos(m.pos, currPos)
+      );
+      if (nextMinion) {
+        visitedIds.add(nextMinion.id);
+        events.push({ type: 'vfx_beam', kind: 'thor_chain_lightning', from: { ...currPos }, to: { ...nextMinion.pos } });
+        currPos = { ...nextMinion.pos };
+        damageMinion(state, nextMinion, 12, 'Цепная молния Тора', events);
+        continue;
+      }
+      const nextAlly = state.pieces.find(
+        (p) => p.isBossAlly && !visitedIds.has(p.id) && chebyshevDist(p.pos, currPos) <= 2 && !samePos(p.pos, currPos)
+      );
+      if (nextAlly) {
+        visitedIds.add(nextAlly.id);
+        events.push({ type: 'vfx_beam', kind: 'thor_chain_lightning', from: { ...currPos }, to: { ...nextAlly.pos } });
+        currPos = { ...nextAlly.pos };
+        damageBossAlly(state, nextAlly, 12, 'Цепная молния Тора', events);
+        continue;
+      }
+      break;
+    }
   } else {
-    events.push({ type: 'vfx_beam', kind: 'chain_lightning', from: hitPos, to: enemy.pos });
-    damageBossAlly(state, enemy, 8, 'Разряд Бога грома (Тор)', events);
+    for (let hop = 0; hop < Math.min(2, maxHops); hop++) {
+      const nextEnemy = state.pieces.find(
+        (p) =>
+          p.team !== thor.team &&
+          !visitedIds.has(p.id) &&
+          !samePos(p.pos, currPos) &&
+          chebyshevDist(p.pos, currPos) <= 2
+      );
+      if (!nextEnemy) break;
+      visitedIds.add(nextEnemy.id);
+      events.push({ type: 'vfx_beam', kind: 'thor_chain_lightning', from: { ...currPos }, to: { ...nextEnemy.pos } });
+      currPos = { ...nextEnemy.pos };
+      if (!tryBlockControlWithKrypton(state, nextEnemy, events)) {
+        nextEnemy.stunnedTurns = Math.max(nextEnemy.stunnedTurns ?? 0, 1);
+        events.push({ type: 'floating_text', pos: { ...nextEnemy.pos }, text: '⚡ ЦЕПЬ!', color: 'cyan' });
+      }
+    }
   }
-  void thor;
 }
 
 export function avengersAbilityTargetProvider(
@@ -61,6 +101,8 @@ export function avengersAbilityTargetProvider(
 
   switch (abilityDef.id) {
     case 'av_micro_strike': {
+      // Quantum Realm: self-cast to enter Quantum Phase OR strike an enemy in range 2 & vanish into Quantum Realm!
+      targets.push({ ...piece.pos });
       for (const dir of ALL_EIGHT_DIRS) {
         for (let step = 1; step <= abilityDef.range; step++) {
           const p = { row: piece.pos.row + dir.row * step, col: piece.pos.col + dir.col * step };
@@ -242,13 +284,13 @@ export function avengersAbilityExecutor(
   piece: Piece,
   abilityDef: AbilityDefinition,
   target: Pos | undefined,
-  _secondaryTarget: Pos | undefined,
+  secondaryTarget: Pos | undefined,
   events: GameEvent[]
 ): { handled: boolean; ok: boolean; consumedTurnAction: boolean } {
   if (!abilityDef.id.startsWith('av_')) {
     return { handled: false, ok: false, consumedTurnAction: false };
   }
-  const inner = runAvengersAbility(state, piece, abilityDef, target, events);
+  const inner = runAvengersAbility(state, piece, abilityDef, target, secondaryTarget, events);
   if (!inner.executed) {
     return { handled: true, ok: false, consumedTurnAction: false };
   }
@@ -262,6 +304,7 @@ function runAvengersAbility(
   piece: Piece,
   abilityDef: AbilityDefinition,
   target: Pos | undefined,
+  secondaryTarget: Pos | undefined,
   events: GameEvent[]
 ): { handled: boolean; executed: boolean } {
   const boardSize = getBoardSize(state);
@@ -270,20 +313,39 @@ function runAvengersAbility(
   switch (abilityDef.id) {
     case 'av_micro_strike': {
       if (!target) return { handled: true, executed: false };
+      if (samePos(target, piece.pos)) {
+        // Pure Quantum Realm shift: untargetable/invulnerable 1 turn -> empowered on emergence!
+        piece.quantumRealmTurns = 2;
+        events.push(
+          { type: 'vfx_burst', kind: 'quantum_shrink', pos: { ...piece.pos } },
+          { type: 'floating_text', pos: { ...piece.pos }, text: 'КВАНТОВЫЙ МИР!', color: 'cyan' },
+          { type: 'sound', sfx: 'shadowStep', unitId: 'av_antman', abilityId: 'av_micro_strike', cue: 'av_antman_quantum' }
+        );
+        addLog(state, 'Человек-муравей уменьшился в Квантовый мир (неуязвим 1 ход, усиление на выходе)!', 'ability');
+        return { handled: true, executed: true };
+      }
+      const empowered = Boolean(piece.quantumEmpowered);
+      const dmg = empowered ? 34 : 18;
+      if (empowered) piece.quantumEmpowered = false;
       events.push(
         { type: 'vfx_beam', kind: 'speed_dash', from: { ...piece.pos }, to: target },
-        { type: 'vfx_burst', kind: 'hit', pos: target },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_burst', kind: 'quantum_shrink', pos: target },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'av_antman', abilityId: 'av_micro_strike', cue: 'av_antman_quantum' }
       );
       if (isBossMode) {
         if (isBossAt(state.boss, target)) {
-          damageBoss(state, 18, target, 'Микро-удар Человека-муравья', events);
+          damageBoss(state, dmg, target, empowered ? 'Квантовый удар Человека-муравья' : 'Микро-удар Человека-муравья', events, {
+            pierceShield: empowered,
+          });
         } else {
           const m = getMinionAt(state, target);
           const ba = getBossAllyAt(state, target);
-          if (m) damageMinion(state, m, 18, 'Микро-удар Человека-муравья', events);
-          else if (ba) damageBossAlly(state, ba, 18, 'Микро-удар Человека-муравья', events);
+          if (m) damageMinion(state, m, dmg, 'Микро-удар Человека-муравья', events);
+          else if (ba) damageBossAlly(state, ba, dmg, 'Микро-удар Человека-муравья', events);
         }
+        // Vanish into Quantum Realm after striking!
+        piece.quantumRealmTurns = 2;
+        events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'КВАНТОВЫЙ УХОД!', color: 'cyan' });
       } else {
         const occ = getPieceAt(state, target);
         if (!occ || occ.team === piece.team) return { handled: true, executed: false };
@@ -294,33 +356,43 @@ function runAvengersAbility(
             addLog(state, `Микро-удар оглушил Короля ${getPieceDef(occ).name}!`, 'ability');
           }
         } else {
-          const killed = eliminateChessPiece(state, occ, piece, events, 'Микро-удар Человека-муравья', {
+          const killed = eliminateChessPiece(state, occ, piece, events, 'Квантовый удар Человека-муравья', {
             attackerOccupiesDeathPos: true,
+            pierceArmor: empowered,
           });
           if (killed && isCellFree(state, target)) {
             piece.pos = { ...target };
           }
         }
+        piece.quantumRealmTurns = 2;
       }
       return { handled: true, executed: true };
     }
 
     case 'av_giant_push': {
       if (!target) return { handled: true, executed: false };
+      const empowered = Boolean(piece.quantumEmpowered);
+      const dmg = empowered ? 32 : 16;
+      if (empowered) piece.quantumEmpowered = false;
       const obs = getObstacleAt(state, target);
       if (obs) {
-        destroyObstacleWithShrapnel(state, obs, 'Гигантский толчок Человека-муравья', events);
+        events.push(
+          { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: target },
+          { type: 'sound', sfx: 'explosion', unitId: 'av_antman', abilityId: 'av_giant_push', cue: 'av_antman_quantum' }
+        );
+        destroyObstacleWithShrapnel(state, obs, 'Удар Великана (Человек-муравей)', events);
         return { handled: true, executed: true };
       }
       const dr = Math.sign(target.row - piece.pos.row);
       const dc = Math.sign(target.col - piece.pos.col);
       events.push(
-        { type: 'vfx_burst', kind: 'gamma_smash', pos: target },
-        { type: 'sound', sfx: 'explosion' }
+        { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: target },
+        { type: 'floating_text', pos: target, text: empowered ? 'ВЕЛИКАН +16!' : 'ВЕЛИКАН!', color: 'cyan' },
+        { type: 'sound', sfx: 'explosion', unitId: 'av_antman', abilityId: 'av_giant_push', cue: 'av_antman_quantum' }
       );
       if (isBossMode) {
         if (isBossAt(state.boss, target)) {
-          damageBoss(state, 16, target, 'Гигантский толчок Человека-муравья', events);
+          damageBoss(state, dmg, target, 'Удар Великана (Человек-муравей)', events, { pierceShield: empowered });
         } else {
           const m = getMinionAt(state, target);
           const ba = getBossAllyAt(state, target);
@@ -333,7 +405,7 @@ function runAvengersAbility(
               }
             }
             m.frozenTurns = Math.max(m.frozenTurns, 1);
-            damageMinion(state, m, 16, 'Гигантский толчок Человека-муравья', events);
+            damageMinion(state, m, dmg, 'Удар Великана (Человек-муравей)', events);
           } else if (ba) {
             if (!isImmuneToKnockback(ba, state)) {
               for (let s = 2; s >= 1; s--) {
@@ -345,13 +417,15 @@ function runAvengersAbility(
               }
             }
             ba.stunnedTurns = Math.max(ba.stunnedTurns ?? 0, 1);
-            damageBossAlly(state, ba, 16, 'Гигантский толчок Человека-муравья', events);
+            damageBossAlly(state, ba, dmg, 'Удар Великана (Человек-муравей)', events);
           }
         }
       } else {
         const occ = getPieceAt(state, target);
         if (!occ || occ.team === piece.team) return { handled: true, executed: false };
-        if (!isImmuneToKnockback(occ, state)) {
+        if (empowered && !isKingUnit(occ)) {
+          eliminateChessPiece(state, occ, piece, events, 'Удар Великана (Квантовый разгон)', { pierceArmor: true });
+        } else if (!isImmuneToKnockback(occ, state)) {
           let moved = false;
           for (let s = 1; s <= 2; s++) {
             const nextPos = { row: occ.pos.row + dr, col: occ.pos.col + dc };
@@ -370,7 +444,7 @@ function runAvengersAbility(
             events.push({ type: 'floating_text', pos: { ...occ.pos }, text: 'ОТБРОШЕН!', color: 'cyan' });
           }
         }
-        addLog(state, `Человек-муравей вырос и оттолкнул ${getPieceDef(occ).name}!`, 'ability');
+        addLog(state, `Человек-муравей вырос в Великана и ударил ${getPieceDef(occ).name}!`, 'ability');
       }
       return { handled: true, executed: true };
     }
@@ -379,11 +453,12 @@ function runAvengersAbility(
       const rage = getHulkGammaRageBonus(piece);
       const raidDmg = 24 + rage;
       events.push(
-        { type: 'vfx_burst', kind: 'gamma_smash', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'ХАЛК КРУШИТЬ!', color: 'lime' },
-        { type: 'sound', sfx: 'explosion' }
+        { type: 'sound', sfx: 'explosion', unitId: 'av_hulk', abilityId: 'av_hulk_smash', cue: 'av_hulk_smash' }
       );
       let bossHit = false;
+      let fissures = 0;
       for (const dir of ALL_EIGHT_DIRS) {
         const p = { row: piece.pos.row + dir.row, col: piece.pos.col + dir.col };
         if (!inBounds(p, boardSize)) continue;
@@ -416,6 +491,21 @@ function runAvengersAbility(
             }
           }
         }
+        // Leave up to 3 Shattered Ground fissure zones on empty adjacent tiles (lasts 2 turns!)
+        if (
+          fissures < 3 &&
+          isCellFree(state, p) &&
+          !state.zones.some((z) => z.kind === 'shattered_ground' && samePos(z.pos, p))
+        ) {
+          fissures += 1;
+          state.zones.push({
+            id: nextUid(state, 'shatter'),
+            kind: 'shattered_ground',
+            pos: { ...p },
+            owner: piece.team,
+            turnsRemaining: 2,
+          });
+        }
       }
       return { handled: true, executed: true };
     }
@@ -428,10 +518,11 @@ function runAvengersAbility(
       const dmg = 16 + rage;
       events.push(
         { type: 'move', pieceId: piece.id, from, to: target, teleport: true },
-        { type: 'vfx_burst', kind: 'gamma_smash', pos: target },
-        { type: 'sound', sfx: 'explosion' }
+        { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: target },
+        { type: 'sound', sfx: 'explosion', unitId: 'av_hulk', abilityId: 'av_gamma_leap', cue: 'av_hulk_smash' }
       );
       let bossHit = false;
+      let fissures = 0;
       for (const dir of ALL_EIGHT_DIRS) {
         const p = { row: target.row + dir.row, col: target.col + dir.col };
         if (!inBounds(p, boardSize)) continue;
@@ -455,6 +546,20 @@ function runAvengersAbility(
             }
           }
         }
+        if (
+          fissures < 2 &&
+          isCellFree(state, p) &&
+          !state.zones.some((z) => z.kind === 'shattered_ground' && samePos(z.pos, p))
+        ) {
+          fissures += 1;
+          state.zones.push({
+            id: nextUid(state, 'shatter'),
+            kind: 'shattered_ground',
+            pos: { ...p },
+            owner: piece.team,
+            turnsRemaining: 2,
+          });
+        }
       }
       addLog(state, `Халк совершил Гамма-прыжок на ${formatCoord(target, boardSize)}!`, 'ability');
       return { handled: true, executed: true };
@@ -463,22 +568,23 @@ function runAvengersAbility(
     case 'av_web_yank': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'web_strand', from: { ...piece.pos }, to: target },
-        { type: 'sound', sfx: 'webSnap' }
+        { type: 'vfx_beam', kind: 'spider_web_line', from: { ...piece.pos }, to: target },
+        { type: 'vfx_burst', kind: 'web_collapse', pos: target },
+        { type: 'sound', sfx: 'webSnap', unitId: 'av_spiderman', abilityId: 'av_web_yank', cue: 'av_spider_thwip' }
       );
       if (isBossMode) {
         if (isBossAt(state.boss, target)) {
-          damageBoss(state, 18, target, 'Паутинный захват Человека-паука', events);
+          damageBoss(state, 18, target, 'Липкая паутина Человека-паука', events);
         } else {
           const m = getMinionAt(state, target);
           const ba = getBossAllyAt(state, target);
           if (m) {
             m.frozenTurns = Math.max(m.frozenTurns, 1);
-            damageMinion(state, m, 18, 'Паутинный захват Человека-паука', events);
+            damageMinion(state, m, 18, 'Липкая паутина Человека-паука', events);
           } else if (ba) {
             ba.frozenTurns = Math.max(ba.frozenTurns, 1);
             ba.noAttackTurns = Math.max(ba.noAttackTurns ?? 0, 1);
-            damageBossAlly(state, ba, 18, 'Паутинный захват Человека-паука', events);
+            damageBossAlly(state, ba, 18, 'Липкая паутина Человека-паука', events);
           }
         }
       } else {
@@ -496,7 +602,25 @@ function runAvengersAbility(
           occ.stunnedTurns = Math.max(occ.stunnedTurns ?? 0, 1);
           events.push({ type: 'floating_text', pos: { ...occ.pos }, text: 'В ПАУТИНЕ!', color: 'white' });
         }
-        addLog(state, `Человек-паук захватил паутиной ${getPieceDef(occ).name}!`, 'ability');
+        addLog(state, `Человек-паук захватил паутиной ${getPieceDef(occ).name} и расстелил сеть!`, 'ability');
+      }
+      // Lay up to 3 persistent Sticky Spider Web traps around target for 3 turns!
+      const webCandidates = [target, ...ALL_EIGHT_DIRS.map((d) => ({ row: target.row + d.row, col: target.col + d.col }))];
+      let websPlaced = 0;
+      for (const wc of webCandidates) {
+        if (websPlaced >= 3) break;
+        if (!inBounds(wc, boardSize) || samePos(wc, piece.pos)) continue;
+        if (isBossMode && isBossAt(state.boss, wc)) continue;
+        if (!state.zones.some((z) => z.kind === 'spider_web' && samePos(z.pos, wc))) {
+          websPlaced += 1;
+          state.zones.push({
+            id: nextUid(state, 'sweb'),
+            kind: 'spider_web',
+            pos: { ...wc },
+            owner: piece.team,
+            turnsRemaining: 3,
+          });
+        }
       }
       return { handled: true, executed: true };
     }
@@ -505,12 +629,22 @@ function runAvengersAbility(
       if (!target || !isCellFree(state, target)) return { handled: true, executed: false };
       const from = { ...piece.pos };
       piece.pos = { ...target };
+      // Leave 1 sticky spider web trap on departure tile!
+      if (!state.zones.some((z) => z.kind === 'spider_web' && samePos(z.pos, from))) {
+        state.zones.push({
+          id: nextUid(state, 'sweb'),
+          kind: 'spider_web',
+          pos: { ...from },
+          owner: piece.team,
+          turnsRemaining: 3,
+        });
+      }
       events.push(
-        { type: 'vfx_beam', kind: 'web_strand', from, to: target },
+        { type: 'vfx_beam', kind: 'spider_web_line', from, to: target },
         { type: 'move', pieceId: piece.id, from, to: target, teleport: true },
-        { type: 'sound', sfx: 'webSnap' }
+        { type: 'sound', sfx: 'webSnap', unitId: 'av_spiderman', abilityId: 'av_web_swing', cue: 'av_spider_thwip' }
       );
-      addLog(state, `Человек-паук перелетел на паутине на ${formatCoord(target, boardSize)}.`, 'ability');
+      addLog(state, `Человек-паук перелетел на паутине на ${formatCoord(target, boardSize)} (оставив паутину позади).`, 'ability');
       return { handled: true, executed: true };
     }
 
@@ -520,26 +654,44 @@ function runAvengersAbility(
       if (!ally || ally.team !== piece.team || ally.id === piece.id) {
         return { handled: true, executed: false };
       }
-      const teleKeys = getTelegraphedCellKeys(state);
       const oldPos = { ...ally.pos };
-      // Pick the safest free cell outside boss telegraphs, preferring near Strange or safe backline
-      const freeCells: Pos[] = [];
-      for (let r = 0; r < boardSize; r++) {
-        for (let c = 0; c < boardSize; c++) {
-          const p = { row: r, col: c };
-          if (isCellFree(state, p)) freeCells.push(p);
+      const isMultiTileAlly = (ally.width ?? 1) > 1 || (ally.height ?? 1) > 1;
+      if (secondaryTarget && !samePos(secondaryTarget, ally.pos) && !isMultiTileAlly && isCellFree(state, secondaryTarget)) {
+        // Explicit 2-step destination chosen by player!
+        ally.pos = { ...secondaryTarget };
+      } else if (!secondaryTarget && !isMultiTileAlly) {
+        // 1-step fallback (backward compat with v150Wave3.test.ts): pick safest free cell outside boss telegraphs nearest to Strange
+        const teleKeys = getTelegraphedCellKeys(state);
+        const freeCells: Pos[] = [];
+        for (let r = 0; r < boardSize; r++) {
+          for (let c = 0; c < boardSize; c++) {
+            const p = { row: r, col: c };
+            if (isCellFree(state, p)) freeCells.push(p);
+          }
+        }
+        const safeCells = freeCells.filter((p) => !teleKeys.has(posKey(p)));
+        const pool = safeCells.length > 0 ? safeCells : freeCells;
+        pool.sort((a, b) => manhattanDist(a, piece.pos) - manhattanDist(b, piece.pos));
+
+        if (pool.length > 0) {
+          ally.pos = { ...pool[0] };
+        } else {
+          ally.pos = { ...piece.pos };
+          piece.pos = oldPos;
         }
       }
-      const safeCells = freeCells.filter((p) => !teleKeys.has(posKey(p)));
-      const pool = safeCells.length > 0 ? safeCells : freeCells;
-      pool.sort((a, b) => manhattanDist(a, piece.pos) - manhattanDist(b, piece.pos));
 
-      if (pool.length > 0) {
-        ally.pos = { ...pool[0] };
-      } else {
-        // Fallback: swap places with Strange
-        ally.pos = { ...piece.pos };
-        piece.pos = oldPos;
+      // Place visible glowing orange Strange Portal rune zones at entry & exit for 2 turns!
+      for (const pz of [oldPos, ally.pos]) {
+        if (!state.zones.some((z) => z.kind === 'strange_portal' && samePos(z.pos, pz))) {
+          state.zones.push({
+            id: nextUid(state, 'sportal'),
+            kind: 'strange_portal',
+            pos: { ...pz },
+            owner: piece.team,
+            turnsRemaining: 2,
+          });
+        }
       }
 
       if (isBossMode) {
@@ -553,16 +705,17 @@ function runAvengersAbility(
           color: 'amber',
         });
       } else {
-        events.push({ type: 'floating_text', pos: { ...ally.pos }, text: 'ПОРТАЛ!', color: 'amber' });
+        events.push({ type: 'floating_text', pos: { ...ally.pos }, text: 'РУНИЧЕСКИЙ ПОРТАЛ!', color: 'amber' });
       }
       events.push(
-        { type: 'vfx_burst', kind: 'portal_warp', pos: oldPos },
-        { type: 'vfx_burst', kind: 'portal_warp', pos: { ...ally.pos } },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'move', pieceId: ally.id, from: oldPos, to: { ...ally.pos }, teleport: true },
+        { type: 'vfx_burst', kind: 'strange_portal_rune', pos: oldPos },
+        { type: 'vfx_burst', kind: 'strange_portal_rune', pos: { ...ally.pos } },
+        { type: 'sound', sfx: 'shadowStep', unitId: 'av_strange', abilityId: 'av_sling_portal', cue: 'av_strange_portal' }
       );
       addLog(
         state,
-        `Доктор Стрэндж перенёс ${getPieceDef(ally).name} через портал на ${formatCoord(ally.pos, boardSize)}!`,
+        `Доктор Стрэндж перенёс ${getPieceDef(ally).name} через рунический портал на ${formatCoord(ally.pos, boardSize)}!`,
         'ability'
       );
       return { handled: true, executed: true };
@@ -571,9 +724,9 @@ function runAvengersAbility(
     case 'av_mirror_strike': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'dark_tether', from: { ...piece.pos }, to: target },
-        { type: 'vfx_burst', kind: 'reality_warp', pos: target },
-        { type: 'sound', sfx: 'choke' }
+        { type: 'vfx_beam', kind: 'psychic_beam', from: { ...piece.pos }, to: target },
+        { type: 'vfx_burst', kind: 'strange_portal_rune', pos: target },
+        { type: 'sound', sfx: 'choke', unitId: 'av_strange', abilityId: 'av_mirror_strike', cue: 'av_strange_portal' }
       );
       if (isBossMode) {
         if (isBossAt(state.boss, target)) {
@@ -606,20 +759,12 @@ function runAvengersAbility(
       return { handled: true, executed: true };
     }
 
-    case 'av_mjolnir_throw':
-    case 'av_unibeam': {
+    case 'av_mjolnir_throw': {
       if (!target) return { handled: true, executed: false };
-      const isMjolnir = abilityDef.id === 'av_mjolnir_throw';
-      const label = isMjolnir ? 'Бросок Мьёльнира (Тор)' : 'Унилуч Железного человека';
-      const raidDmg = isMjolnir ? 26 : 28;
+      const label = 'Цепная молния Мьёльнира (Тор)';
       events.push(
-        {
-          type: 'vfx_beam',
-          kind: isMjolnir ? 'mjolnir_throw' : 'unibeam',
-          from: { ...piece.pos },
-          to: target,
-        },
-        { type: 'sound', sfx: isMjolnir ? 'lightning' : 'laser' }
+        { type: 'vfx_beam', kind: 'thor_chain_lightning', from: { ...piece.pos }, to: target },
+        { type: 'sound', sfx: 'lightning', unitId: 'av_thor', abilityId: 'av_mjolnir_throw', cue: 'av_thor_thunder' }
       );
       const obs = getObstacleAt(state, target);
       if (obs) {
@@ -628,17 +773,17 @@ function runAvengersAbility(
       }
       if (isBossMode) {
         if (isBossAt(state.boss, target)) {
-          damageBoss(state, raidDmg, target, label, events, { pierceShield: true });
-          if (isMjolnir) triggerThorChainSpark(state, piece, target, events);
+          damageBoss(state, 26, target, label, events, { pierceShield: true });
+          triggerThorChainLightning(state, piece, target, events, 3);
         } else {
           const m = getMinionAt(state, target);
           const ba = getBossAllyAt(state, target);
           if (m) {
-            damageMinion(state, m, raidDmg, label, events);
-            if (isMjolnir) triggerThorChainSpark(state, piece, target, events);
+            damageMinion(state, m, 26, label, events);
+            triggerThorChainLightning(state, piece, target, events, 3);
           } else if (ba) {
-            damageBossAlly(state, ba, raidDmg, label, events);
-            if (isMjolnir) triggerThorChainSpark(state, piece, target, events);
+            damageBossAlly(state, ba, 26, label, events);
+            triggerThorChainLightning(state, piece, target, events, 3);
           }
         }
       } else {
@@ -646,19 +791,72 @@ function runAvengersAbility(
         if (!occ || occ.team === piece.team) return { handled: true, executed: false };
         if (isKingUnit(occ)) {
           if (occ.lives && occ.lives > 1) {
-            eliminateChessPiece(state, occ, piece, events, label, {
-              isIndirect: true,
-              pierceArmor: true,
-            });
+            eliminateChessPiece(state, occ, piece, events, label, { isIndirect: true, pierceArmor: true });
           } else if (!tryBlockControlWithKrypton(state, occ, events)) {
             occ.stunnedTurns = Math.max(occ.stunnedTurns ?? 0, 1);
             events.push({ type: 'floating_text', pos: target, text: 'ОГЛУШЁН!', color: 'cyan' });
           }
         } else {
-          eliminateChessPiece(state, occ, piece, events, label, {
-            isIndirect: true,
-            pierceArmor: true,
-          });
+          eliminateChessPiece(state, occ, piece, events, label, { isIndirect: true, pierceArmor: true });
+        }
+        triggerThorChainLightning(state, piece, target, events, 2);
+      }
+      return { handled: true, executed: true };
+    }
+
+    case 'av_unibeam': {
+      if (!target) return { handled: true, executed: false };
+      const label = 'Пробивной Унилуч (Железный человек)';
+      const dr = Math.sign(target.row - piece.pos.row);
+      const dc = Math.sign(target.col - piece.pos.col);
+      // True 6-tile line-piercing Unibeam!
+      const rayCells: Pos[] = [];
+      for (let step = 1; step <= abilityDef.range; step++) {
+        const p = { row: piece.pos.row + dr * step, col: piece.pos.col + dc * step };
+        if (!inBounds(p, boardSize)) break;
+        rayCells.push(p);
+      }
+      const rayEnd = rayCells[rayCells.length - 1] ?? target;
+      events.push(
+        { type: 'vfx_beam', kind: 'ironman_unibeam', from: { ...piece.pos }, to: rayEnd, width: 1.5 },
+        { type: 'sound', sfx: 'laser', unitId: 'av_ironman', abilityId: 'av_unibeam', cue: 'av_unibeam' }
+      );
+      let bossHit = false;
+      let chessKills = 0;
+      const hitAllyIds = new Set<string>();
+      for (const cell of rayCells) {
+        if (state.winner) break;
+        const obs = getObstacleAt(state, cell);
+        if (obs && (!isBossMode || obs.owner !== piece.team)) {
+          destroyObstacleWithShrapnel(state, obs, label, events);
+        }
+        if (isBossMode) {
+          if (!bossHit && isBossAt(state.boss, cell)) {
+            bossHit = true;
+            damageBoss(state, 28, cell, label, events, { pierceShield: true });
+          }
+          const m = getMinionAt(state, cell);
+          if (m) damageMinion(state, m, 22, label, events);
+          const ba = getBossAllyAt(state, cell);
+          if (ba && !hitAllyIds.has(ba.id)) {
+            hitAllyIds.add(ba.id);
+            damageBossAlly(state, ba, 22, label, events);
+          }
+        } else {
+          const occ = getPieceAt(state, cell);
+          if (occ && occ.team !== piece.team && chessKills < 2) {
+            if (isKingUnit(occ)) {
+              if (occ.lives && occ.lives > 1) {
+                eliminateChessPiece(state, occ, piece, events, label, { isIndirect: true, pierceArmor: true });
+              } else if (!tryBlockControlWithKrypton(state, occ, events)) {
+                occ.stunnedTurns = Math.max(occ.stunnedTurns ?? 0, 1);
+                events.push({ type: 'floating_text', pos: cell, text: 'ОГЛУШЁН!', color: 'cyan' });
+              }
+            } else {
+              chessKills += 1;
+              eliminateChessPiece(state, occ, piece, events, label, { isIndirect: true, pierceArmor: true });
+            }
+          }
         }
       }
       return { handled: true, executed: true };
@@ -667,10 +865,10 @@ function runAvengersAbility(
     case 'av_stormbreaker': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'chain_lightning', from: { ...piece.pos }, to: target },
-        { type: 'vfx_burst', kind: 'explosion', pos: target },
+        { type: 'vfx_beam', kind: 'thor_chain_lightning', from: { ...piece.pos }, to: target, width: 1.4 },
+        { type: 'vfx_burst', kind: 'bifrost_strike', pos: target },
         { type: 'floating_text', pos: target, text: 'ГРОМСЕКИРА!', color: 'cyan' },
-        { type: 'sound', sfx: 'lightning' }
+        { type: 'sound', sfx: 'lightning', unitId: 'av_thor', abilityId: 'av_stormbreaker', cue: 'av_thor_thunder' }
       );
       let bossHit = false;
       for (let dr = -1; dr <= 1; dr++) {
@@ -711,8 +909,8 @@ function runAvengersAbility(
     case 'av_repulsor_volley': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'blaster_bolt', from: { ...piece.pos }, to: target },
-        { type: 'sound', sfx: 'armCannon' }
+        { type: 'vfx_beam', kind: 'ironman_unibeam', from: { ...piece.pos }, to: target, width: 0.75 },
+        { type: 'sound', sfx: 'armCannon', unitId: 'av_ironman', abilityId: 'av_repulsor_volley', cue: 'av_repulsor' }
       );
       const dr = Math.sign(target.row - piece.pos.row);
       const dc = Math.sign(target.col - piece.pos.col);

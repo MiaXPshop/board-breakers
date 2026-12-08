@@ -13,6 +13,7 @@ import {
   inBounds,
   isBossAt,
   isCellFree,
+  nextUid,
   samePos,
 } from '../board';
 import { getPieceDef } from '../characters';
@@ -125,7 +126,25 @@ export function starWarsAbilityTargetProvider(
       return { handled: true, targets };
     }
 
-    case 'sw_suppressing_fire':
+    case 'sw_suppressing_fire': {
+      // Overwatch Sector: can target an enemy/Boss OR any empty square within range 3 to lay a 3-cell killzone!
+      for (let r = 0; r < boardSize; r++) {
+        for (let c = 0; c < boardSize; c++) {
+          const p = { row: r, col: c };
+          if (samePos(p, piece.pos) || chebyshevDist(piece.pos, p) > abilityDef.range) continue;
+          if (isBossMode) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p) || isCellFree(state, p)) {
+              targets.push(p);
+            }
+          } else {
+            const occ = getPieceAt(state, p);
+            if ((occ && occ.team !== piece.team) || isCellFree(state, p)) targets.push(p);
+          }
+        }
+      }
+      return { handled: true, targets };
+    }
+
     case 'sw_dark_rage': {
       for (let r = 0; r < boardSize; r++) {
         for (let c = 0; c < boardSize; c++) {
@@ -180,7 +199,17 @@ export function starWarsAbilityTargetProvider(
     }
 
     case 'sw_force_meditation': {
-      return { handled: true, canUse: true, targets: [{ ...piece.pos }] };
+      // 2-step Force Tempo Control: pick Yoda or any friendly non-NPC ally within range 4
+      const allies = isBossMode
+        ? getRaidHeroes(state)
+        : state.pieces.filter((p) => p.team === piece.team && !p.isPlayerAlly);
+      for (const ally of allies) {
+        if (chebyshevDist(piece.pos, ally.pos) <= abilityDef.range) {
+          targets.push({ ...ally.pos });
+        }
+      }
+      if (targets.length === 0) targets.push({ ...piece.pos });
+      return { handled: true, canUse: true, targets };
     }
 
     default:
@@ -193,7 +222,7 @@ export function starWarsAbilityExecutor(
   piece: Piece,
   abilityDef: AbilityDefinition,
   targetPos: Pos | undefined,
-  _secondaryTarget: Pos | undefined,
+  secondaryTarget: Pos | undefined,
   events: GameEvent[]
 ): { handled: boolean; ok: boolean; consumedTurnAction: boolean } {
   if (!abilityDef.id.startsWith('sw_')) {
@@ -203,24 +232,72 @@ export function starWarsAbilityExecutor(
   const boardSize = getBoardSize(state);
   const isBossMode = state.mode === 'boss_raid';
 
-  // Self-cast: Yoda Force Meditation
+  // 2-step (with 1-step & self fallback): Yoda Force Tempo Control
   if (abilityDef.id === 'sw_force_meditation') {
+    const focusAlly = targetPos
+      ? (getPieceAt(state, targetPos) ?? piece)
+      : piece;
+    if (focusAlly.team !== piece.team || focusAlly.isPlayerAlly) {
+      return { handled: true, ok: false, consumedTurnAction: false };
+    }
+
     piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
     state.stats.abilitiesUsed += 1;
 
-    let affectedCount = 0;
+    // Optional Force Reposition if secondaryTarget is a valid free tile within Chebyshev 2 of focusAlly
+    if (
+      secondaryTarget &&
+      !samePos(secondaryTarget, focusAlly.pos) &&
+      chebyshevDist(focusAlly.pos, secondaryTarget) <= 2 &&
+      isCellFree(state, secondaryTarget)
+    ) {
+      const prev = { ...focusAlly.pos };
+      focusAlly.pos = { ...secondaryTarget };
+      focusAlly.hasMoved = true;
+      state.lastMove = { from: prev, to: { ...secondaryTarget }, kind: 'teleport', pieceId: focusAlly.id };
+      events.push(
+        { type: 'move', pieceId: focusAlly.id, from: prev, to: { ...secondaryTarget }, teleport: true },
+        { type: 'vfx_beam', kind: 'saber_green_arc', from: prev, to: { ...secondaryTarget } },
+        { type: 'vfx_burst', kind: 'force_push_wave', pos: { ...secondaryTarget } }
+      );
+    }
+
+    // Focus ally gets -2 CD, full cleanse, and +14 HP in Raid
+    focusAlly.frozenTurns = 0;
+    focusAlly.stunnedTurns = 0;
+    focusAlly.noAttackTurns = 0;
+    if (focusAlly.karmaDamage && focusAlly.karmaDamage > 0) focusAlly.karmaDamage = 0;
+    if (focusAlly.id !== piece.id) {
+      for (const k of Object.keys(focusAlly.cooldowns) as Array<keyof Piece['cooldowns']>) {
+        const cdVal = focusAlly.cooldowns[k];
+        if (typeof cdVal === 'number' && cdVal > 0) {
+          if (cdVal <= 2) delete focusAlly.cooldowns[k];
+          else focusAlly.cooldowns[k] = cdVal - 2;
+        }
+      }
+      events.push({ type: 'floating_text', pos: { ...focusAlly.pos }, text: 'ТЕМП СИЛЫ -2 КД!', color: 'lime' });
+    }
+    if (isBossMode) {
+      const focusHeal = Math.min(abilityDef.raidHeal ?? 14, focusAlly.maxHp - focusAlly.hp);
+      if (focusHeal > 0) {
+        focusAlly.hp += focusHeal;
+        events.push({ type: 'floating_text', pos: { ...focusAlly.pos }, text: `+${focusHeal} HP`, color: 'lime' });
+      }
+    }
+
+    // Nearby allies within radius 2 of Yoda still receive -1 CD, cleanse, and +10 HP aura!
+    let affectedCount = 1;
     const allies = isBossMode
       ? getRaidHeroes(state)
       : state.pieces.filter((p) => p.team === piece.team);
 
     for (const ally of allies) {
-      if (chebyshevDist(piece.pos, ally.pos) > abilityDef.range) continue;
+      if (ally.id === focusAlly.id) continue;
+      if (chebyshevDist(piece.pos, ally.pos) > 2) continue;
       affectedCount += 1;
       ally.frozenTurns = 0;
       ally.stunnedTurns = 0;
-      if (ally.karmaDamage && ally.karmaDamage > 0) {
-        ally.karmaDamage = 0;
-      }
+      if (ally.karmaDamage && ally.karmaDamage > 0) ally.karmaDamage = 0;
       if (ally.id !== piece.id) {
         for (const k of Object.keys(ally.cooldowns) as Array<keyof Piece['cooldowns']>) {
           const cdVal = ally.cooldowns[k];
@@ -231,7 +308,7 @@ export function starWarsAbilityExecutor(
         }
       }
       if (isBossMode) {
-        const healAmt = Math.min(abilityDef.raidHeal ?? 12, ally.maxHp - ally.hp);
+        const healAmt = Math.min(10, ally.maxHp - ally.hp);
         if (healAmt > 0) {
           ally.hp += healAmt;
           events.push({
@@ -246,15 +323,13 @@ export function starWarsAbilityExecutor(
     }
 
     events.push(
-      { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...piece.pos } },
-      { type: 'floating_text', pos: { ...piece.pos }, text: 'МЕДИТАЦИЯ СИЛЫ!', color: 'lime' },
-      { type: 'sound', sfx: 'buffFestive' }
+      { type: 'vfx_burst', kind: 'force_push_wave', pos: { ...piece.pos } },
+      { type: 'floating_text', pos: { ...piece.pos }, text: 'КОНТРОЛЬ СИЛЫ!', color: 'lime' },
+      { type: 'sound', sfx: 'buffFestive', unitId: 'sw_yoda', abilityId: 'sw_force_meditation', cue: 'sw_force' }
     );
     addLog(
       state,
-      isBossMode
-        ? `Йода провёл Медитацию Силы: +12 HP, снятие эффектов и -1 КД для ${affectedCount} союзников!`
-        : `Йода провёл Медитацию Силы: -1 КД и снятие контроля для ${affectedCount} союзников!`,
+      `Йода применил Контроль темпа Силы на ${getPieceDef(focusAlly).name} (усилено союзников: ${affectedCount})!`,
       'ability'
     );
     return { handled: true, ok: true, consumedTurnAction: true };
@@ -268,8 +343,8 @@ export function starWarsAbilityExecutor(
   switch (abilityDef.id) {
     case 'sw_blaster_shot': {
       events.push(
-        { type: 'vfx_beam', kind: 'blaster_bolt', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'armCannon' }
+        { type: 'vfx_beam', kind: 'blaster_red', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: 'armCannon', unitId: 'sw_stormtrooper', abilityId: 'sw_blaster_shot', cue: 'sw_blaster' }
       );
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
@@ -294,20 +369,43 @@ export function starWarsAbilityExecutor(
 
     case 'sw_suppressing_fire': {
       events.push(
-        { type: 'vfx_beam', kind: 'blaster_bolt', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'minigun' }
+        { type: 'vfx_beam', kind: 'blaster_red', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: 'armCannon', unitId: 'sw_stormtrooper', abilityId: 'sw_suppressing_fire', cue: 'sw_blaster' }
       );
+      // Place a 3-cell Overwatch Sector perpendicular to shot direction (lasts 2 turns!)
+      const dRow = Math.sign(targetPos.row - piece.pos.row);
+      const dCol = Math.sign(targetPos.col - piece.pos.col);
+      const perpA = dRow === 0 ? { row: -1, col: 0 } : dCol === 0 ? { row: 0, col: -1 } : { row: -dRow, col: dCol };
+      const perpB = { row: -perpA.row, col: -perpA.col };
+      const sectorCells = [
+        targetPos,
+        { row: targetPos.row + perpA.row, col: targetPos.col + perpA.col },
+        { row: targetPos.row + perpB.row, col: targetPos.col + perpB.col },
+      ].filter((c) => inBounds(c, boardSize) && !samePos(c, piece.pos));
+      for (const sc of sectorCells) {
+        if (!state.zones.some((z) => z.kind === 'overwatch_sector' && z.owner === piece.team && samePos(z.pos, sc))) {
+          state.zones.push({
+            id: nextUid(state, 'overwatch'),
+            kind: 'overwatch_sector',
+            pos: { ...sc },
+            owner: piece.team,
+            turnsRemaining: 2,
+            sourcePieceId: piece.id,
+          });
+        }
+      }
+      events.push({ type: 'floating_text', pos: { ...targetPos }, text: 'СЕКТОР ПЕРЕХВАТА!', color: 'red' });
       if (isBossMode) {
         const minion = getMinionAt(state, targetPos);
         const bossAlly = getBossAllyAt(state, targetPos);
         if (minion) {
           minion.frozenTurns = Math.max(minion.frozenTurns, 1);
-          damageMinion(state, minion, abilityDef.bossDamage, 'Подавляющий залп', events);
+          damageMinion(state, minion, abilityDef.bossDamage, 'Сектор перехвата', events);
         } else if (bossAlly) {
           bossAlly.stunnedTurns = Math.max(bossAlly.stunnedTurns ?? 0, 1);
-          damageBossAlly(state, bossAlly, abilityDef.bossDamage, 'Подавляющий залп', events);
+          damageBossAlly(state, bossAlly, abilityDef.bossDamage, 'Сектор перехвата', events);
         } else if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, abilityDef.bossDamage, targetPos, 'Подавляющий залп', events);
+          damageBoss(state, abilityDef.bossDamage, targetPos, 'Сектор перехвата', events);
           stripBossTelegraphCells(state, targetPos, 1, events);
         }
       } else {
@@ -321,22 +419,22 @@ export function starWarsAbilityExecutor(
               text: 'ПОДАВЛЕН!',
               color: 'amber',
             });
-            addLog(
-              state,
-              `Штурмовик подавил ${getPieceDef(victim).name} на 1 ход (не может атаковать)!`,
-              'ability'
-            );
           }
         }
       }
+      addLog(
+        state,
+        `Штурмовик выставил Сектор перехвата (${sectorCells.length} кл.) у ${formatCoord(targetPos, boardSize)}!`,
+        'ability'
+      );
       return { handled: true, ok: true, consumedTurnAction: true };
     }
 
     case 'sw_bowcaster': {
       const dmg = abilityDef.bossDamage + (isBossMode ? getChewbaccaBonus(piece) : 0);
       events.push(
-        { type: 'vfx_beam', kind: 'arm_cannon', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'sniperShot' }
+        { type: 'vfx_beam', kind: 'bowcaster_bolt', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: 'sniperShot', unitId: 'sw_chewbacca', abilityId: 'sw_bowcaster', cue: 'sw_chewbacca' }
       );
       const obs = getObstacleAt(state, targetPos);
       if (obs) {
@@ -396,7 +494,7 @@ export function starWarsAbilityExecutor(
         { type: 'move', pieceId: piece.id, from, to: { ...targetPos } },
         { type: 'vfx_burst', kind: 'explosion', pos: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'РЁВ ВУКИ!', color: 'amber' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'bossRoar', unitId: 'sw_chewbacca', abilityId: 'sw_wookiee_roar', cue: 'sw_chewbacca' }
       );
 
       if (isBossMode) {
@@ -453,9 +551,10 @@ export function starWarsAbilityExecutor(
       state.lastMove = { from, to: { ...targetPos }, kind: 'teleport', pieceId: piece.id };
       events.push(
         { type: 'move', pieceId: piece.id, from, to: { ...targetPos }, teleport: true },
-        { type: 'vfx_burst', kind: 'silent_slash', pos: { ...targetPos } },
-        { type: 'floating_text', pos: { ...targetPos }, text: 'ПРОРЫВ СИТХА!', color: 'red' },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'saber_red_arc', from, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'saber_whirl_red', pos: { ...targetPos } },
+        { type: 'floating_text', pos: { ...targetPos }, text: 'ВИХРЬ КЛИНКОВ!', color: 'red' },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'sw_maul', abilityId: 'sw_saber_spin', cue: 'sw_saber_red' }
       );
       if (isBossMode) {
         let hitBoss = false;
@@ -466,23 +565,36 @@ export function starWarsAbilityExecutor(
           const m = getMinionAt(state, adj);
           const ba = getBossAllyAt(state, adj);
           if (m) {
-            damageMinion(state, m, 18, 'Акробатический прорыв Мола', events);
+            damageMinion(state, m, 18, 'Вихрь двойного клинка Мола', events);
           } else if (ba) {
-            damageBossAlly(state, ba, 18, 'Акробатический прорыв Мола', events);
+            damageBossAlly(state, ba, 18, 'Вихрь двойного клинка Мола', events);
           } else if (!hitBoss && isBossAt(state.boss, adj)) {
             hitBoss = true;
-            damageBoss(state, abilityDef.bossDamage, adj, 'Акробатический прорыв Мола', events);
+            // Dual crimson slash: 14 + 14 (strips 2 Sans dodges!)
+            damageBoss(state, 14, adj, 'Вихрь Мола (лезвие 1/2)', events);
+            if (state.boss && state.boss.hp > 0 && !state.winner) {
+              damageBoss(state, 14, { ...state.boss.pos }, 'Вихрь Мола (лезвие 2/2)', events);
+            }
           }
         }
       } else {
         let hits = 0;
         for (const d of ALL_EIGHT_DIRS) {
-          if (state.winner || hits >= 2) break;
+          if (state.winner) break;
           const adj = { row: piece.pos.row + d.row, col: piece.pos.col + d.col };
           const enemy = getPieceAt(state, adj);
           if (enemy && enemy.team !== piece.team) {
-            hits += 1;
-            eliminateChessPiece(state, enemy, piece, events, 'Акробатический прорыв Мола');
+            if (hits < 2) {
+              hits += 1;
+              eliminateChessPiece(state, enemy, piece, events, 'Вихрь двойного клинка Мола');
+            } else if (!isImmuneToKnockback(enemy, state)) {
+              const pushTo = { row: adj.row + d.row, col: adj.col + d.col };
+              if (isCellFree(state, pushTo)) {
+                const prev = { ...enemy.pos };
+                enemy.pos = pushTo;
+                events.push({ type: 'move', pieceId: enemy.id, from: prev, to: pushTo });
+              }
+            }
           }
         }
       }
@@ -491,9 +603,9 @@ export function starWarsAbilityExecutor(
 
     case 'sw_dark_rage': {
       events.push(
-        { type: 'vfx_beam', kind: 'saber_throw', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'vfx_burst', kind: 'silent_slash', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'saber_red_arc', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'saber_whirl_red', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'sw_maul', abilityId: 'sw_dark_rage', cue: 'sw_saber_red' }
       );
       const spinCd = piece.cooldowns.sw_saber_spin ?? 0;
       if (spinCd > 0) {
@@ -531,7 +643,8 @@ export function starWarsAbilityExecutor(
     case 'sw_force_push': {
       events.push(
         { type: 'vfx_beam', kind: 'force_push', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'waterWind' }
+        { type: 'vfx_burst', kind: 'force_push_wave', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'waterWind', unitId: 'sw_obiwan', abilityId: 'sw_force_push', cue: 'sw_force' }
       );
       const obs = getObstacleAt(state, targetPos);
       if (obs) {
@@ -616,10 +729,12 @@ export function starWarsAbilityExecutor(
       if (!ally || ally.team !== piece.team) {
         return { handled: true, ok: false, consumedTurnAction: false };
       }
+      ally.forceReflectTurns = 2;
       events.push(
-        { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...ally.pos } },
-        { type: 'floating_text', pos: { ...ally.pos }, text: 'ЗАЩИТНАЯ СТОЙКА!', color: 'cyan' },
-        { type: 'sound', sfx: 'buffFestive' }
+        { type: 'vfx_beam', kind: 'saber_blue_arc', from: { ...piece.pos }, to: { ...ally.pos } },
+        { type: 'vfx_burst', kind: 'force_reflect', pos: { ...ally.pos } },
+        { type: 'floating_text', pos: { ...ally.pos }, text: 'ОТРАЖЕНИЕ СИЛЫ!', color: 'cyan' },
+        { type: 'sound', sfx: 'buffFestive', unitId: 'sw_obiwan', abilityId: 'sw_jedi_guard', cue: 'sw_saber_blue' }
       );
       if (isBossMode) {
         const heal = Math.min(abilityDef.raidHeal ?? 12, ally.maxHp - ally.hp);
@@ -627,14 +742,14 @@ export function starWarsAbilityExecutor(
         ally.damageShieldTurns = 2; // lasts through upcoming Boss turn!
         addLog(
           state,
-          `Оби-Ван укрыл ${getPieceDef(ally).name} Защитной стойкой (+${heal} HP и щит -70% урона)!`,
+          `Оби-Ван укрыл ${getPieceDef(ally).name} Отражением Силы (+${heal} HP, щит -70% и рикошет 22 ур. в босса)!`,
           'ability'
         );
       } else {
         ally.invulnerableTurns = Math.max(ally.invulnerableTurns ?? 0, 2);
         addLog(
           state,
-          `Оби-Ван наложил на ${getPieceDef(ally).name} щит неуязвимости на 1 ход!`,
+          `Оби-Ван наложил на ${getPieceDef(ally).name} Отражение Силы (неуязвимость + рикошет дальнего удара)!`,
           'ability'
         );
       }
@@ -648,9 +763,10 @@ export function starWarsAbilityExecutor(
       state.lastMove = { from, to: { ...targetPos }, kind: 'teleport', pieceId: piece.id };
       events.push(
         { type: 'move', pieceId: piece.id, from, to: { ...targetPos }, teleport: true },
+        { type: 'vfx_beam', kind: 'saber_green_arc', from, to: { ...targetPos } },
         { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'АТАРУ!', color: 'lime' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'sound', sfx: 'shadowStep', unitId: 'sw_yoda', abilityId: 'sw_ataru_leap', cue: 'sw_saber_green' }
       );
       if (isBossMode) {
         for (const d of ALL_EIGHT_DIRS) {

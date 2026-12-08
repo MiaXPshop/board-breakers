@@ -1,5 +1,7 @@
 import {
   ALL_EIGHT_DIRS,
+  KNIGHT_DELTAS,
+  ORTHO_DIRS,
   addLog,
   chebyshevDist,
   formatCoord,
@@ -12,6 +14,7 @@ import {
   inBounds,
   isBossAt,
   isCellFree,
+  nextUid,
   samePos,
 } from '../board';
 import { getPieceDef } from '../characters';
@@ -138,6 +141,14 @@ export function cybertronAbilityTargetProvider(
     }
 
     case 'cyb_afterburner': {
+      const seen = new Set<string>();
+      const pushUnique = (p: Pos) => {
+        const k = `${p.row},${p.col}`;
+        if (!seen.has(k)) {
+          seen.add(k);
+          targets.push(p);
+        }
+      };
       const fwd = piece.team === 'white' ? -1 : 1;
       const dirs: Pos[] = isBossMode
         ? [...ALL_EIGHT_DIRS]
@@ -151,22 +162,33 @@ export function cybertronAbilityTargetProvider(
           const p = { row: piece.pos.row + dir.row * step, col: piece.pos.col + dir.col * step };
           if (!inBounds(p, boardSize)) break;
           if (isCellFree(state, p)) {
-            targets.push(p);
+            pushUnique(p);
           } else if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p))) {
-            targets.push(p);
+            pushUnique(p);
             break;
           } else if (!isBossMode) {
             const occ = getPieceAt(state, p);
             if (occ && occ.team !== piece.team) {
-              targets.push(p);
+              pushUnique(p);
               break;
             }
-            // Can pass through friendly unit at step 1!
             if (occ && occ.team === piece.team && step === 1) continue;
             break;
           } else {
             break;
           }
+        }
+      }
+      // L-drift lane-change around blockers (2 forward/ortho + 1 sideways!)
+      for (const kd of KNIGHT_DELTAS) {
+        if (!isBossMode && Math.sign(kd.row) !== fwd) continue;
+        const p = { row: piece.pos.row + kd.row, col: piece.pos.col + kd.col };
+        if (!inBounds(p, boardSize)) continue;
+        if (isCellFree(state, p)) pushUnique(p);
+        else if (isBossMode && (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p))) pushUnique(p);
+        else if (!isBossMode) {
+          const occ = getPieceAt(state, p);
+          if (occ && occ.team !== piece.team) pushUnique(p);
         }
       }
       return { handled: true, targets };
@@ -197,11 +219,31 @@ export function cybertronAbilityTargetProvider(
     }
 
     case 'cyb_transform_shift': {
+      const seen = new Set<string>();
+      const pushUnique = (p: Pos) => {
+        const k = `${p.row},${p.col}`;
+        if (!seen.has(k)) {
+          seen.add(k);
+          targets.push(p);
+        }
+      };
       for (const dir of ALL_EIGHT_DIRS) {
         for (let step = 1; step <= abilityDef.range; step++) {
           const p = { row: piece.pos.row + dir.row * step, col: piece.pos.col + dir.col * step };
           if (!isCellFree(state, p)) break;
-          targets.push(p);
+          pushUnique(p);
+        }
+      }
+      // Signature Transform L-Drift lane-change (2..3 ortho + 1 sideways around blockers!)
+      for (const dir of ORTHO_DIRS) {
+        for (const dist of [2, 3]) {
+          for (const side of [-1, 1]) {
+            const p = {
+              row: piece.pos.row + dir.row * dist + (dir.row === 0 ? side : 0),
+              col: piece.pos.col + dir.col * dist + (dir.col === 0 ? side : 0),
+            };
+            if (inBounds(p, boardSize) && isCellFree(state, p)) pushUnique(p);
+          }
         }
       }
       return { handled: true, targets };
@@ -245,17 +287,18 @@ export function cybertronAbilityTargetProvider(
     }
 
     case 'cyb_airstrike': {
+      // Carpet Bombing: can lock onto any enemy/Boss OR strategic tile within range 4!
       for (let r = 0; r < boardSize; r++) {
         for (let c = 0; c < boardSize; c++) {
           const p = { row: r, col: c };
           if (samePos(p, piece.pos) || chebyshevDist(piece.pos, p) > abilityDef.range) continue;
           if (isBossMode) {
-            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
+            if (isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p) || isCellFree(state, p)) {
               targets.push(p);
             }
           } else {
             const occ = getPieceAt(state, p);
-            if (occ && occ.team !== piece.team) targets.push(p);
+            if ((occ && occ.team !== piece.team) || isCellFree(state, p)) targets.push(p);
           }
         }
       }
@@ -370,11 +413,17 @@ function runCybertronAbility(
       events.push(
         {
           type: 'vfx_beam',
-          kind: isTwin ? 'arm_cannon' : 'blaster_bolt',
+          kind: isTwin ? 'twin_cannons' : 'blaster_purple',
           from: { ...piece.pos },
           to: target,
         },
-        { type: 'sound', sfx: isTwin ? 'armCannon' : 'laser' }
+        {
+          type: 'sound',
+          sfx: isTwin ? 'armCannon' : 'laser',
+          unitId: isTwin ? 'cyb_ironhide' : 'cyb_vehicon',
+          abilityId: abilityDef.id,
+          cue: isTwin ? 'cyb_ironhide' : 'cyb_shockwave',
+        }
       );
       const obs = getObstacleAt(state, target);
       if (obs && isTwin) {
@@ -412,8 +461,8 @@ function runCybertronAbility(
       if (!target) return { handled: true, executed: false };
       const from = { ...piece.pos };
       events.push(
-        { type: 'vfx_beam', kind: 'speed_dash', from, to: target },
-        { type: 'sound', sfx: 'sandevistan' }
+        { type: 'vfx_beam', kind: 'transform_drift', from, to: target },
+        { type: 'sound', sfx: 'sandevistan', unitId: 'cyb_vehicon', abilityId: 'cyb_afterburner', cue: 'cyb_transform' }
       );
       if (isCellFree(state, target)) {
         piece.pos = { ...target };
@@ -451,9 +500,9 @@ function runCybertronAbility(
 
     case 'cyb_bastion_guard': {
       events.push(
-        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'cyber_shield', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'БАСТИОН!', color: 'cyan' },
-        { type: 'sound', sfx: 'obsidian' }
+        { type: 'sound', sfx: 'obsidian', unitId: 'cyb_ironhide', abilityId: 'cyb_bastion_guard', cue: 'cyb_ironhide' }
       );
       if (isBossMode) {
         const friendlies = getAllFriendlyRaidUnits(state).filter(
@@ -491,9 +540,9 @@ function runCybertronAbility(
     case 'cyb_stinger_dash': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'speed_dash', from: { ...piece.pos }, to: target },
-        { type: 'vfx_burst', kind: 'hit', pos: target },
-        { type: 'sound', sfx: 'lightning' }
+        { type: 'vfx_beam', kind: 'transform_drift', from: { ...piece.pos }, to: target },
+        { type: 'vfx_burst', kind: 'emp_pulse', pos: target },
+        { type: 'sound', sfx: 'lightning', unitId: 'cyb_bumblebee', abilityId: 'cyb_stinger_dash', cue: 'cyb_transform' }
       );
       if (isBossMode) {
         if (isBossAt(state.boss, target)) {
@@ -536,19 +585,34 @@ function runCybertronAbility(
       const from = { ...piece.pos };
       piece.pos = { ...target };
       events.push(
-        { type: 'vfx_beam', kind: 'speed_dash', from, to: target },
+        { type: 'vfx_beam', kind: 'transform_drift', from, to: target },
         { type: 'move', pieceId: piece.id, from, to: target },
-        { type: 'sound', sfx: 'waterWind' }
+        { type: 'floating_text', pos: target, text: 'ДРИФТ!', color: 'amber' },
+        { type: 'sound', sfx: 'waterWind', unitId: 'cyb_bumblebee', abilityId: 'cyb_transform_shift', cue: 'cyb_transform' }
       );
-      addLog(state, `Бамблби трансформировался и переехал на ${formatCoord(target, boardSize)}.`, 'ability');
+      // Drift braking sparks stun 1 adjacent enemy/minion on stop!
+      if (isBossMode) {
+        const adjM = state.minions.find((m) => chebyshevDist(m.pos, target) === 1);
+        if (adjM) {
+          adjM.frozenTurns = Math.max(adjM.frozenTurns, 1);
+          events.push({ type: 'floating_text', pos: { ...adjM.pos }, text: 'ИСКРЫ!', color: 'amber' });
+        }
+      } else {
+        const adjEnemy = state.pieces.find((p) => p.team !== piece.team && chebyshevDist(p.pos, target) === 1);
+        if (adjEnemy && !tryBlockControlWithKrypton(state, adjEnemy, events)) {
+          adjEnemy.stunnedTurns = Math.max(adjEnemy.stunnedTurns ?? 0, 1);
+          events.push({ type: 'floating_text', pos: { ...adjEnemy.pos }, text: 'ОГЛУШЁН!', color: 'amber' });
+        }
+      }
+      addLog(state, `Бамблби выполнил дрифт-трансформацию на ${formatCoord(target, boardSize)}.`, 'ability');
       return { handled: true, executed: true };
     }
 
     case 'cyb_null_ray': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'laser', from: { ...piece.pos }, to: target },
-        { type: 'sound', sfx: 'laser' }
+        { type: 'vfx_beam', kind: 'blaster_purple', from: { ...piece.pos }, to: target },
+        { type: 'sound', sfx: 'laser', unitId: 'cyb_starscream', abilityId: 'cyb_null_ray', cue: 'cyb_starscream' }
       );
       if (isBossMode) {
         const mult = getStarscreamBonusMultiplier(state, target);
@@ -600,43 +664,52 @@ function runCybertronAbility(
         if (inBounds(nextCell, boardSize)) lineCells.push(nextCell);
       }
       events.push(
-        { type: 'vfx_beam', kind: 'arm_cannon', from: { ...piece.pos }, to: lineCells[lineCells.length - 1] },
-        { type: 'vfx_burst', kind: 'explosion', pos: target },
-        { type: 'sound', sfx: 'explosion' }
+        { type: 'vfx_beam', kind: 'airstrike_run', from: { ...piece.pos }, to: lineCells[lineCells.length - 1] },
+        { type: 'floating_text', pos: target, text: 'ПРИЦЕЛ АВИАУДАРА!', color: 'amber' },
+        { type: 'sound', sfx: 'explosion', unitId: 'cyb_starscream', abilityId: 'cyb_airstrike', cue: 'cyb_starscream' }
       );
-      let bossHit = false;
-      for (let i = 0; i < lineCells.length; i++) {
-        const cell = lineCells[i];
-        if (isBossMode) {
-          const mult = getStarscreamBonusMultiplier(state, cell);
-          if (!bossHit && isBossAt(state.boss, cell)) {
-            bossHit = true;
-            damageBoss(state, Math.round(22 * mult), cell, 'Авиаудар Старскрима', events);
-          }
-          const m = getMinionAt(state, cell);
-          if (m) damageMinion(state, m, Math.round(18 * mult), 'Авиаудар Старскрима', events);
-          const ba = getBossAllyAt(state, cell);
-          if (ba) damageBossAlly(state, ba, Math.round(18 * mult), 'Авиаудар Старскрима', events);
-        } else {
-          const occ = getPieceAt(state, cell);
-          if (occ && occ.team !== piece.team) {
-            if (i === 0 && !isKingUnit(occ)) {
-              eliminateChessPiece(state, occ, piece, events, 'Авиаудар Старскрима', { isExplosion: true });
-            } else if (!tryBlockControlWithKrypton(state, occ, events)) {
-              occ.stunnedTurns = Math.max(occ.stunnedTurns ?? 0, 1);
-            }
-          }
+      // Plant 3 delayed Carpet Bombing telegraph crosshairs that detonate at start of owner's next turn for 34 piercing dmg!
+      const mult = getStarscreamBonusMultiplier(state, target);
+      const delayedDmg = Math.round(34 * mult);
+      for (const cell of lineCells) {
+        if (!state.zones.some((z) => z.kind === 'airstrike_telegraph' && z.owner === piece.team && samePos(z.pos, cell))) {
+          state.zones.push({
+            id: nextUid(state, 'airstrike'),
+            kind: 'airstrike_telegraph',
+            pos: { ...cell },
+            owner: piece.team,
+            turnsRemaining: 1,
+            damage: delayedDmg,
+            sourcePieceId: piece.id,
+          });
         }
       }
+      // Immediate light strafing pass on target in Raid so Starscream keeps steady DPS tempo
+      if (isBossMode) {
+        const strafeDmg = Math.round(12 * mult);
+        if (isBossAt(state.boss, target)) {
+          damageBoss(state, strafeDmg, target, 'Наводка авиаудара Старскрима', events);
+        } else {
+          const m = getMinionAt(state, target);
+          if (m) damageMinion(state, m, strafeDmg, 'Наводка авиаудара Старскрима', events);
+          const ba = getBossAllyAt(state, target);
+          if (ba) damageBossAlly(state, ba, strafeDmg, 'Наводка авиаудара Старскрима', events);
+        }
+      }
+      addLog(
+        state,
+        `Старскрим навёл Ковровую бомбардировку на ${lineCells.length} кл. (удар в начале следующего хода)!`,
+        'ability'
+      );
       return { handled: true, executed: true };
     }
 
     case 'cyb_orbital_beam': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'orbital_beam', from: { ...piece.pos }, to: target },
-        { type: 'vfx_burst', kind: 'explosion', pos: target },
-        { type: 'sound', sfx: 'bossLaser' }
+        { type: 'vfx_beam', kind: 'shockwave_orbital', from: { ...piece.pos }, to: target, width: 1.4 },
+        { type: 'vfx_burst', kind: 'emp_pulse', pos: target },
+        { type: 'sound', sfx: 'bossLaser', unitId: 'cyb_shockwave', abilityId: 'cyb_orbital_beam', cue: 'cyb_shockwave' }
       );
       const obs = getObstacleAt(state, target);
       if (obs) {
@@ -674,14 +747,30 @@ function runCybertronAbility(
     case 'cyb_logic_disrupt': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'dark_tether', from: { ...piece.pos }, to: target },
+        { type: 'vfx_beam', kind: 'blaster_purple', from: { ...piece.pos }, to: target },
         { type: 'vfx_burst', kind: 'emp_pulse', pos: target },
-        { type: 'sound', sfx: 'hypnosis' }
+        { type: 'sound', sfx: 'hypnosis', unitId: 'cyb_shockwave', abilityId: 'cyb_logic_disrupt', cue: 'cyb_shockwave' }
       );
+      // Plant a 3-turn Logic Mine on target (or nearest adjacent free tile if targeting Boss)!
+      const mineCell =
+        isBossMode && isBossAt(state.boss, target)
+          ? ALL_EIGHT_DIRS.map((d) => ({ row: target.row + d.row, col: target.col + d.col })).find((p) =>
+              isCellFree(state, p)
+            )
+          : target;
+      if (mineCell && !state.zones.some((z) => z.kind === 'logic_mine' && samePos(z.pos, mineCell))) {
+        state.zones.push({
+          id: nextUid(state, 'lmine'),
+          kind: 'logic_mine',
+          pos: { ...mineCell },
+          owner: piece.team,
+          turnsRemaining: 3,
+        });
+      }
       if (isBossMode) {
         if (isBossAt(state.boss, target)) {
           // Cold Logic +25% Boss damage (18 * 1.25 = 22) + SHREDS Megatron Cyber-Shield!
-          damageBoss(state, 22, target, 'Логический сбой Шоквейва', events, {
+          damageBoss(state, 22, target, 'Логическая мина Шоквейва', events, {
             pierceShield: true,
             shredCyberShield: true,
           });
@@ -690,10 +779,10 @@ function runCybertronAbility(
           const ba = getBossAllyAt(state, target);
           if (m) {
             m.frozenTurns = Math.max(m.frozenTurns, 1);
-            damageMinion(state, m, 18, 'Логический сбой Шоквейва', events);
+            damageMinion(state, m, 18, 'Логическая мина Шоквейва', events);
           } else if (ba) {
             ba.stunnedTurns = Math.max(ba.stunnedTurns ?? 0, 1);
-            damageBossAlly(state, ba, 18, 'Логический сбой Шоквейва', events);
+            damageBossAlly(state, ba, 18, 'Логическая мина Шоквейва', events);
           }
         }
       } else {
@@ -707,8 +796,8 @@ function runCybertronAbility(
               occ.cooldowns[ab.id] = (occ.cooldowns[ab.id] ?? 0) + 1;
             }
           }
-          events.push({ type: 'floating_text', pos: target, text: 'СБОЙ +1 КД!', color: 'violet' });
-          addLog(state, `Логический сбой оглушил ${def.name} и увеличил КД способностей на +1!`, 'ability');
+          events.push({ type: 'floating_text', pos: target, text: 'МИНА +1 КД!', color: 'violet' });
+          addLog(state, `Шоквейв оглушил ${def.name} и установил Логическую мину на 3 хода!`, 'ability');
         }
       }
       return { handled: true, executed: true };
@@ -718,7 +807,7 @@ function runCybertronAbility(
       events.push(
         { type: 'vfx_burst', kind: 'sonic_pulse', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'ЗВУКОВАЯ ВОЛНА!', color: 'cyan' },
-        { type: 'sound', sfx: 'waterWind' }
+        { type: 'sound', sfx: 'waterWind', unitId: 'cyb_soundwave', abilityId: 'cyb_sonic_wave', cue: 'cyb_soundwave' }
       );
       if (isBossMode) {
         stripNearestTelegraphCells(state, piece.pos, 2, events);
@@ -773,9 +862,30 @@ function runCybertronAbility(
     case 'cyb_cassette_deploy': {
       if (!target) return { handled: true, executed: false };
       events.push(
-        { type: 'vfx_beam', kind: 'sonic_wave', from: { ...piece.pos }, to: target },
-        { type: 'sound', sfx: 'buffFestive' }
+        { type: 'vfx_beam', kind: 'soundwave_sonic', from: { ...piece.pos }, to: target },
+        { type: 'sound', sfx: 'buffFestive', unitId: 'cyb_soundwave', abilityId: 'cyb_cassette_deploy', cue: 'cyb_soundwave' }
       );
+      // Deploy autonomous Laserbeak Drone zone for 2 turns near target/Soundwave!
+      const droneSpot =
+        ALL_EIGHT_DIRS.map((d) => ({ row: target.row + d.row, col: target.col + d.col })).find((p) =>
+          isCellFree(state, p)
+        ) ??
+        ALL_EIGHT_DIRS.map((d) => ({ row: piece.pos.row + d.row, col: piece.pos.col + d.col })).find((p) =>
+          isCellFree(state, p)
+        );
+      if (droneSpot) {
+        // Max 1 active Laserbeak per team at a time
+        state.zones = state.zones.filter((z) => !(z.kind === 'laserbeak_drone' && z.owner === piece.team));
+        state.zones.push({
+          id: nextUid(state, 'laserbeak'),
+          kind: 'laserbeak_drone',
+          pos: { ...droneSpot },
+          owner: piece.team,
+          turnsRemaining: 2,
+          sourcePieceId: piece.id,
+        });
+        events.push({ type: 'floating_text', pos: droneSpot, text: 'ЛАЗЕРБИК!', color: 'cyan' });
+      }
       if (isBossMode) {
         if (isBossAt(state.boss, target)) {
           damageBoss(state, 18, target, 'Мини-кассетник Саундвейва', events);

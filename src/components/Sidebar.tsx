@@ -43,7 +43,7 @@ import {
 import { HowToPlayGuide } from './HowToPlayGuide';
 import { InfoTooltip } from './InfoTooltip';
 import { PlayerAvatar } from './PlayerAvatar';
-import { BossSprite } from './svg/BossIcons';
+import { BossSprite, OptimusTitanSprite } from './svg/BossIcons';
 import { CharacterIcon } from './svg/CharacterIcons';
 
 export interface OnlineHudInfo {
@@ -585,27 +585,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               {(() => {
                 const optimus = state.pieces.find((p) => p.isPlayerAlly);
+                const optPct = optimus ? Math.max(0, Math.min(100, (optimus.hp / optimus.maxHp) * 100)) : 0;
+                const charge = optimus?.matrixCharge ?? 0;
                 return optimus ? (
                   <div
                     data-testid="sidebar-npc-optimus"
-                    className="rounded-xl border border-sky-400/50 bg-sky-950/35 px-2.5 py-2 text-[11px]"
+                    className="rounded-xl border border-sky-400/60 bg-gradient-to-r from-sky-950/55 via-blue-950/45 to-slate-950/70 p-2 text-[11px] shadow-[0_0_14px_rgba(56,189,248,0.18)]"
                   >
-                    <div className="flex items-center justify-between font-black text-amber-200">
-                      <span>🤖 Оптимус Прайм (СОЮЗНИК)</span>
-                      <span className="font-mono text-emerald-300">
-                        {optimus.hp}/{optimus.maxHp} HP
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-[10px] text-sky-200">
-                      <span>Авто-ИИ в конце хода (0 ОД)</span>
-                      <span className="font-bold text-amber-300">
-                        ⚡ Матрица: {optimus.matrixCharge ?? 0}/3
-                      </span>
+                    <div className="flex items-center gap-2">
+                      <div className="h-9 w-9 shrink-0 rounded-lg border border-amber-300/65 bg-slate-950/80 p-0.5">
+                        <OptimusTitanSprite matrixCharged={charge >= 2} className="h-full w-full" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1 font-black text-amber-200">
+                          <span className="truncate">Оптимус Прайм (2×2)</span>
+                          <span className="shrink-0 font-mono text-emerald-300">
+                            {optimus.hp}/{optimus.maxHp}
+                          </span>
+                        </div>
+                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-sky-400/40">
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              optPct > 50
+                                ? 'bg-gradient-to-r from-sky-400 to-emerald-400'
+                                : optPct > 25
+                                  ? 'bg-amber-400'
+                                  : 'bg-rose-500'
+                            }`}
+                            style={{ width: `${optPct}%` }}
+                          />
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[9.5px] text-sky-200">
+                          <span>Босс-союзник • 0 ОД</span>
+                          <span className="flex items-center gap-0.5 font-black text-amber-300">
+                            ⚡
+                            {[0, 1, 2].map((i) => (
+                              <span
+                                key={i}
+                                className={`inline-block h-1.5 w-2.5 rounded-sm ${
+                                  i < charge ? 'bg-amber-300 shadow-[0_0_6px_#fbbf24]' : 'bg-slate-700'
+                                }`}
+                              />
+                            ))}
+                            <span className="ml-0.5">{charge}/3</span>
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ) : (
                   <div className="rounded-lg border border-slate-700 bg-slate-900/60 px-2.5 py-1 text-[10.5px] text-slate-400">
-                    Оптимус Прайм (NPC) пал в бою
+                    Оптимус Прайм (2×2 союзник) пал в бою
                   </div>
                 );
               })()}

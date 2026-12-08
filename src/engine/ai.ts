@@ -1,4 +1,4 @@
-import { getAbilityAvailability } from './abilities';
+import { getAbilityAvailability, getSecondaryAbilityTargets } from './abilities';
 import { chebyshevDist, getBoardSize, getPieceAt, manhattanDist } from './board';
 import {
   getAbilityCooldown,
@@ -119,7 +119,7 @@ function generateCandidateActions(state: GameState, team: Team): GameAction[] {
           actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id });
         }
       } else if (abDef.twoStepTarget) {
-        // Two-step abilities (Medic Swap / Phobos Hypnosis): pick top 2 smart pairings
+        // Two-step abilities (Medic Swap, Phobos Hypnosis, Yoda Force Control, Ebony Maw TK Throw, Supergiant Domination, Strange Portal)
         if (abDef.id === 'tf2_swap') {
           const allies = state.pieces.filter((p) => p.team === team);
           if (allies.length >= 2) {
@@ -134,6 +134,42 @@ function generateCandidateActions(state: GameState, team: Team): GameAction[] {
         } else if (abDef.id === 'mc_hypnosis') {
           for (const t of ab.targets.slice(0, 2)) {
             actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t });
+          }
+        } else {
+          // Sample up to 2 smart (step1, best step2) pairs for 2-step abilities (keeps AI fast & sharp!)
+          const step1Pool = ab.targets.slice(0, 2);
+          for (const t1 of step1Pool) {
+            const step2s = getSecondaryAbilityTargets(state, piece, abDef.id, t1);
+            if (step2s.length === 0) {
+              actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t1 });
+            } else {
+              let bestS2 = step2s[0];
+              let bestPrio = -Infinity;
+              const limit = Math.min(step2s.length, 16);
+              for (let i = 0; i < limit; i++) {
+                const s2 = step2s[i];
+                let prio = 0;
+                const occ = getPieceAt(state, s2);
+                if (abDef.id === 'bo_tk_throw' || abDef.id === 'bo_telepathic_stun') {
+                  if (occ && occ.team !== team) prio += 45;
+                } else {
+                  const minDist =
+                    enemies.length === 0 ? 4 : Math.min(...enemies.map((e) => manhattanDist(s2, e.pos)));
+                  prio += minDist * 6;
+                }
+                if (prio > bestPrio) {
+                  bestPrio = prio;
+                  bestS2 = s2;
+                }
+              }
+              actions.push({
+                type: 'USE_ABILITY',
+                pieceId: piece.id,
+                abilityId: abDef.id,
+                target: t1,
+                secondaryTarget: bestS2,
+              });
+            }
           }
         }
       } else if (abDef.id === 'obsidian_block') {
@@ -209,9 +245,23 @@ function generateCandidateActions(state: GameState, team: Team): GameAction[] {
           actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t });
         }
       } else {
-        // Targeted offensive / utility abilities (bounded to keep AI snappy on large boards!)
-        const cap = isDense ? 3 : 5;
-        for (const t of ab.targets.slice(0, cap)) {
+        // Targeted offensive / utility abilities: prioritize enemy-occupied cells first & cap cleanly!
+        const isWideZoneSkill =
+          abDef.id === 'sw_suppressing_fire' ||
+          abDef.id === 'cyb_airstrike' ||
+          abDef.id === 'av_micro_strike' ||
+          abDef.id === 'cyb_transform_shift' ||
+          abDef.id === 'cyb_afterburner';
+        const cap = isWideZoneSkill ? 2 : isDense ? 3 : 4;
+        const prioritized =
+          ab.targets.length > cap
+            ? [...ab.targets].sort((a, b) => {
+                const aEnemy = getPieceAt(state, a)?.team !== team && getPieceAt(state, a) ? 1 : 0;
+                const bEnemy = getPieceAt(state, b)?.team !== team && getPieceAt(state, b) ? 1 : 0;
+                return bEnemy - aEnemy;
+              })
+            : ab.targets;
+        for (const t of prioritized.slice(0, cap)) {
           actions.push({ type: 'USE_ABILITY', pieceId: piece.id, abilityId: abDef.id, target: t });
         }
       }

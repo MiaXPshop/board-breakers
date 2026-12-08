@@ -13,6 +13,8 @@ import {
   getMinionAt,
   getObstacleAt,
   getPieceAt,
+  getPieceCenter,
+  getPieceDistanceToPos,
   getPlayerAllies,
   getRaidHeroes,
   getTelegraphedCellKeys,
@@ -20,6 +22,8 @@ import {
   inBounds,
   isBossAt,
   isCellFree,
+  isFootprintFree,
+  isPieceAt,
   manhattanDist,
   nextRandom,
   nextUid,
@@ -541,16 +545,19 @@ export function seedInitialBossTelegraphs(state: GameState): void {
       nightmare ? 12 : 11
     );
   } else if (state.boss.id === 'megatron') {
-    // Spawn Autonomous Player NPC Ally: Optimus Prime!
+    // Spawn Autonomous 2×2 Boss-Scale Player Ally: Optimus Prime!
+    // Placed centrally at (4,3) -> cells (4,3),(4,4),(5,3),(5,4), facing Megatron (1..2, 3..4) cleanly!
     const optPrefs: Pos[] = [
-      { row: 5, col: 4 },
-      { row: 5, col: 3 },
-      { row: 6, col: 4 },
-      { row: 5, col: 5 },
+      { row: 4, col: 3 },
+      { row: 4, col: 2 },
+      { row: 4, col: 4 },
+      { row: 4, col: 1 },
+      { row: 4, col: 5 },
+      { row: 3, col: 3 },
     ];
     let optPos: Pos | null = null;
     for (const p of optPrefs) {
-      if (isCellFree(state, p)) {
+      if (isFootprintFree(state, p, 2, 2)) {
         optPos = p;
         break;
       }
@@ -563,9 +570,11 @@ export function seedInitialBossTelegraphs(state: GameState): void {
         pos: optPos,
       });
       optimus.isPlayerAlly = true;
+      optimus.width = 2;
+      optimus.height = 2;
       optimus.matrixCharge = 1;
-      optimus.hp = 72;
-      optimus.maxHp = 72;
+      optimus.hp = 85;
+      optimus.maxHp = 85;
       optimus.attack = 22;
       state.pieces.push(optimus);
     }
@@ -614,71 +623,111 @@ export function executePlayerNpcAlliesTurn(state: GameState, events: GameEvent[]
       continue;
     }
 
+    const optW = Math.max(1, optimus.width ?? 1);
+    const optH = Math.max(1, optimus.height ?? 1);
+    const footprintFor = (tl: Pos): Pos[] => {
+      const cells: Pos[] = [];
+      for (let r = tl.row; r < tl.row + optH; r++) {
+        for (let c = tl.col; c < tl.col + optW; c++) {
+          cells.push({ row: r, col: c });
+        }
+      }
+      return cells;
+    };
+
     optimus.matrixCharge = (optimus.matrixCharge ?? 0) + 1;
     const teleKeys = getTelegraphedCellKeys(state);
     const king = getRaidHeroes(state).find((p) => isKingUnit(p));
+    const bossCells = getBossCells(boss);
 
-    const keepsKingEscapeOpen = (candidate: Pos): boolean => {
+    // Ensure 2×2 Optimus NEVER blocks the player King's escape exits (keeps >=2 free adjacent cells around King!)
+    const keepsKingEscapeOpen = (candidateTopLeft: Pos): boolean => {
       if (!king) return true;
-      if (chebyshevDist(candidate, king.pos) > 1) return true;
+      const candCells = footprintFor(candidateTopLeft);
+      const touchesKingAdj = candCells.some((c) => chebyshevDist(c, king.pos) <= 1);
+      if (!touchesKingAdj) return true;
+      const candKeys = new Set(candCells.map(posKey));
       let freeAroundKing = 0;
       for (const d of ALL_EIGHT_DIRS) {
         const adj = { row: king.pos.row + d.row, col: king.pos.col + d.col };
-        if (samePos(adj, candidate)) continue;
+        if (candKeys.has(posKey(adj))) continue;
         if (isCellFree(state, adj, optimus.id)) freeAroundKing += 1;
       }
       return freeAroundKing >= 2;
     };
 
-    const isSafeTile = (p: Pos): boolean =>
-      !teleKeys.has(posKey(p)) && !hasZoneKindAt(state, p, 'emp_zone');
+    const dangerScoreFor = (topLeft: Pos): number => {
+      let score = 0;
+      for (const c of footprintFor(topLeft)) {
+        if (teleKeys.has(posKey(c))) score += 2;
+        if (hasZoneKindAt(state, c, 'emp_zone')) score += 1;
+      }
+      return score;
+    };
+
+    const distToBossFor = (topLeft: Pos): number => {
+      const cells = footprintFor(topLeft);
+      let best = Infinity;
+      for (const c of cells) {
+        for (const bc of bossCells) {
+          const d = manhattanDist(c, bc);
+          if (d < best) best = d;
+        }
+      }
+      return best;
+    };
 
     let movedThisTurn = false;
-    const inDangerNow = !isSafeTile(optimus.pos);
+    const curDanger = dangerScoreFor(optimus.pos);
 
-    if (inDangerNow) {
-      const candidates: Pos[] = [];
-      for (let r = 0; r < BOARD_SIZE; r++) {
-        for (let c = 0; c < BOARD_SIZE; c++) {
+    if (curDanger > 0) {
+      const candidates: Array<{ pos: Pos; danger: number; bossDist: number }> = [];
+      for (let r = 0; r <= BOARD_SIZE - optH; r++) {
+        for (let c = 0; c <= BOARD_SIZE - optW; c++) {
           const p = { row: r, col: c };
           if (samePos(p, optimus.pos) || chebyshevDist(optimus.pos, p) > 2) continue;
-          if (!isCellFree(state, p)) continue;
+          if (!isFootprintFree(state, p, optW, optH, optimus.id)) continue;
           if (!keepsKingEscapeOpen(p)) continue;
-          if (isSafeTile(p)) candidates.push(p);
+          const dScore = dangerScoreFor(p);
+          if (dScore < curDanger) {
+            candidates.push({ pos: p, danger: dScore, bossDist: distToBossFor(p) });
+          }
         }
       }
       if (candidates.length > 0) {
         candidates.sort((a, b) => {
-          const dA = manhattanDist(a, boss.pos);
-          const dB = manhattanDist(b, boss.pos);
-          return Math.abs(dA - 2) - Math.abs(dB - 2);
+          if (a.danger !== b.danger) return a.danger - b.danger;
+          return Math.abs(a.bossDist - 2) - Math.abs(b.bossDist - 2);
         });
         const from = { ...optimus.pos };
-        optimus.pos = { ...candidates[0] };
+        optimus.pos = { ...candidates[0].pos };
         movedThisTurn = true;
         events.push(
           { type: 'move', pieceId: optimus.id, from, to: { ...optimus.pos } },
-          { type: 'floating_text', pos: { ...optimus.pos }, text: 'УКЛОНЕНИЕ!', color: 'cyan' }
+          { type: 'floating_text', pos: getPieceCenter(optimus), text: 'УКЛОНЕНИЕ!', color: 'cyan' },
+          { type: 'sound', sfx: 'move', unitId: 'npc_optimus_prime', cue: 'cyb_transform' }
         );
         addLog(
           state,
-          `Оптимус Прайм (союзник) ушёл из зоны обстрела на ${formatCoord(optimus.pos)}.`,
+          `Титан Оптимус Прайм (2×2) ушёл из зоны обстрела на ${formatCoord(optimus.pos)}.`,
           'info'
         );
       }
     }
 
+    const optCenter = getPieceCenter(optimus);
+
     // Matrix of Leadership Strike every 3 rounds!
     if ((optimus.matrixCharge ?? 0) >= 3) {
       optimus.matrixCharge = 0;
-      // Strip up to 2 most dangerous telegraph cells (preferring cells on player King / heroes)
+      // Strip up to 2 most dangerous telegraph cells (preferring cells on player King / heroes / Optimus)
       let stripped = 0;
       const friendlyUnits = getAllFriendlyRaidUnits(state);
       for (const tg of boss.telegraphs) {
         if (stripped >= 2) break;
         const ranked = tg.cells.map((c, idx) => {
           const hitKing = king && samePos(c, king.pos) ? 0 : 1;
-          const hitHero = friendlyUnits.some((u) => samePos(u.pos, c)) ? 0 : 1;
+          const hitHero = friendlyUnits.some((u) => isPieceAt(u, c)) ? 0 : 1;
           return { c, idx, prio: hitKing * 2 + hitHero };
         });
         ranked.sort((a, b) => a.prio - b.prio);
@@ -698,17 +747,20 @@ export function executePlayerNpcAlliesTurn(state: GameState, events: GameEvent[]
       }
       boss.telegraphs = boss.telegraphs.filter((tg) => tg.cells.length > 0);
 
-      const bossTarget = { row: boss.pos.row + Math.floor(boss.height / 2), col: boss.pos.col };
+      const bossTarget = {
+        row: boss.pos.row + Math.floor(boss.height / 2),
+        col: boss.pos.col + Math.floor(boss.width / 2),
+      };
       events.push(
-        { type: 'vfx_beam', kind: 'matrix_beam', from: { ...optimus.pos }, to: bossTarget },
-        { type: 'vfx_burst', kind: 'matrix_burst', pos: { ...optimus.pos } },
+        { type: 'vfx_beam', kind: 'matrix_beam', from: optCenter, to: bossTarget, width: 1.5 },
+        { type: 'vfx_burst', kind: 'matrix_burst', pos: optCenter },
         { type: 'vfx_burst', kind: 'matrix_burst', pos: bossTarget },
-        { type: 'floating_text', pos: { ...optimus.pos }, text: 'МАТРИЦА ЛИДЕРСТВА!', color: 'amber' },
-        { type: 'sound', sfx: 'bossLaser' }
+        { type: 'floating_text', pos: optCenter, text: 'МАТРИЦА ЛИДЕРСТВА!', color: 'amber' },
+        { type: 'sound', sfx: 'bossLaser', unitId: 'npc_optimus_prime', cue: 'optimus_matrix' }
       );
       addLog(
         state,
-        `Оптимус Прайм высвобождает УДАР МАТРИЦЫ ЛИДЕРСТВА (-30 ур., сбивает Кибер-щит и сорвал ${stripped} кл. телеграфа)!`,
+        `Оптимус Прайм (2×2) высвобождает УДАР МАТРИЦЫ ЛИДЕРСТВА (-30 ур., сбивает Кибер-щит и сорвал ${stripped} кл. телеграфа)!`,
         'ability'
       );
       damageBoss(state, 30, bossTarget, 'Удар Матрицы Лидерства (Оптимус Прайм)', events, {
@@ -723,35 +775,34 @@ export function executePlayerNpcAlliesTurn(state: GameState, events: GameEvent[]
       const killA = a.hp <= 22 ? 0 : 1;
       const killB = b.hp <= 22 ? 0 : 1;
       if (killA !== killB) return killA - killB;
-      return manhattanDist(optimus.pos, a.pos) - manhattanDist(optimus.pos, b.pos);
+      return getPieceDistanceToPos(optimus, a.pos).manhattan - getPieceDistanceToPos(optimus, b.pos).manhattan;
     });
 
-    const adjDecepticon = bossAllies.find((ba) => chebyshevDist(ba.pos, optimus.pos) === 1);
+    const adjDecepticon = bossAllies.find((ba) => getPieceDistanceToPos(optimus, ba.pos).chebyshev === 1);
     if (adjDecepticon) {
       events.push(
-        { type: 'vfx_beam', kind: 'glaive_slash', from: { ...optimus.pos }, to: { ...adjDecepticon.pos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'glaive_gold_arc', from: optCenter, to: { ...adjDecepticon.pos } },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'npc_optimus_prime', cue: 'optimus_axe' }
       );
       damageBossAlly(state, adjDecepticon, 22, 'Энерго-топор Оптимуса Прайма', events);
       continue;
     }
 
-    const rangedDecepticon = bossAllies.find((ba) => chebyshevDist(ba.pos, optimus.pos) <= 4);
+    const rangedDecepticon = bossAllies.find((ba) => getPieceDistanceToPos(optimus, ba.pos).chebyshev <= 4);
     if (rangedDecepticon && (rangedDecepticon.hp <= 16 || bossAllies.length >= 2)) {
       events.push(
-        { type: 'vfx_beam', kind: 'unibeam', from: { ...optimus.pos }, to: { ...rangedDecepticon.pos } },
-        { type: 'sound', sfx: 'armCannon' }
+        { type: 'vfx_beam', kind: 'ironman_unibeam', from: optCenter, to: { ...rangedDecepticon.pos } },
+        { type: 'sound', sfx: 'armCannon', unitId: 'npc_optimus_prime', cue: 'cyb_ironhide' }
       );
       damageBossAlly(state, rangedDecepticon, 16, 'Ионная пушка Оптимуса Прайма', events);
       continue;
     }
 
-    const bossCells = getBossCells(boss);
-    const adjBossCell = bossCells.find((bc) => chebyshevDist(bc, optimus.pos) === 1);
+    const adjBossCell = bossCells.find((bc) => getPieceDistanceToPos(optimus, bc).chebyshev === 1);
     if (adjBossCell) {
       events.push(
-        { type: 'vfx_beam', kind: 'glaive_slash', from: { ...optimus.pos }, to: adjBossCell },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'glaive_gold_arc', from: optCenter, to: adjBossCell },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'npc_optimus_prime', cue: 'optimus_axe' }
       );
       damageBoss(state, 22, adjBossCell, 'Энерго-топор Оптимуса Прайма', events, {
         pierceShield: true,
@@ -759,39 +810,43 @@ export function executePlayerNpcAlliesTurn(state: GameState, events: GameEvent[]
       continue;
     }
 
-    // Step closer to Megatron onto a safe cell if not yet moved, then fire Ion Blaster!
+    // Step closer to Megatron onto a safe 2×2 position if not yet moved, then fire Ion Blaster!
     if (!movedThisTurn) {
+      const curBossDist = distToBossFor(optimus.pos);
       const stepCands: Pos[] = [];
       for (const d of ALL_EIGHT_DIRS) {
         const p = { row: optimus.pos.row + d.row, col: optimus.pos.col + d.col };
-        if (isCellFree(state, p) && isSafeTile(p) && keepsKingEscapeOpen(p)) {
+        if (
+          isFootprintFree(state, p, optW, optH, optimus.id) &&
+          dangerScoreFor(p) === 0 &&
+          keepsKingEscapeOpen(p) &&
+          distToBossFor(p) < curBossDist
+        ) {
           stepCands.push(p);
         }
       }
-      stepCands.sort((a, b) => manhattanDist(a, boss.pos) - manhattanDist(b, boss.pos));
-      if (
-        stepCands.length > 0 &&
-        manhattanDist(stepCands[0], boss.pos) < manhattanDist(optimus.pos, boss.pos)
-      ) {
+      stepCands.sort((a, b) => distToBossFor(a) - distToBossFor(b));
+      if (stepCands.length > 0) {
         const from = { ...optimus.pos };
         optimus.pos = { ...stepCands[0] };
         events.push({ type: 'move', pieceId: optimus.id, from, to: { ...optimus.pos } });
       }
     }
 
+    const finalCenter = getPieceCenter(optimus);
     const nearestBossCell = [...bossCells].sort(
-      (a, b) => manhattanDist(optimus.pos, a) - manhattanDist(optimus.pos, b)
+      (a, b) => getPieceDistanceToPos(optimus, a).manhattan - getPieceDistanceToPos(optimus, b).manhattan
     )[0];
-    if (nearestBossCell && chebyshevDist(optimus.pos, nearestBossCell) <= 4) {
+    if (nearestBossCell && getPieceDistanceToPos(optimus, nearestBossCell).chebyshev <= 4) {
       events.push(
-        { type: 'vfx_beam', kind: 'unibeam', from: { ...optimus.pos }, to: nearestBossCell },
-        { type: 'sound', sfx: 'armCannon' }
+        { type: 'vfx_beam', kind: 'ironman_unibeam', from: finalCenter, to: nearestBossCell },
+        { type: 'sound', sfx: 'armCannon', unitId: 'npc_optimus_prime', cue: 'cyb_ironhide' }
       );
       damageBoss(state, 16, nearestBossCell, 'Ионная пушка Оптимуса Прайма', events);
     } else if (rangedDecepticon) {
       events.push(
-        { type: 'vfx_beam', kind: 'unibeam', from: { ...optimus.pos }, to: { ...rangedDecepticon.pos } },
-        { type: 'sound', sfx: 'armCannon' }
+        { type: 'vfx_beam', kind: 'ironman_unibeam', from: finalCenter, to: { ...rangedDecepticon.pos } },
+        { type: 'sound', sfx: 'armCannon', unitId: 'npc_optimus_prime', cue: 'cyb_ironhide' }
       );
       damageBossAlly(state, rangedDecepticon, 16, 'Ионная пушка Оптимуса Прайма', events);
     }
@@ -925,8 +980,79 @@ export function executeBossTurn(state: GameState, events: GameEvent[]): void {
 
   if (state.winner) return;
 
+  // Tick down Boss vulnerability debuffs (Eagle Mark & Glaive Curse) at end of Boss turn
+  if ((boss.eagleMarkTurns ?? 0) > 0) {
+    boss.eagleMarkTurns = Math.max(0, (boss.eagleMarkTurns ?? 0) - 1);
+  }
+  if ((boss.glaiveCurseTurns ?? 0) > 0) {
+    boss.glaiveCurseTurns = Math.max(0, (boss.glaiveCurseTurns ?? 0) - 1);
+  }
+
   // Step 4: Plan next turn's red telegraphs
   planNextBossTelegraphs(state);
+}
+
+/**
+ * Helper used across telegraph resolvers:
+ * 1. Deduplicates hits per piece ID so a 2×2 ally (Optimus Prime) takes damage AT MOST ONCE per salvo!
+ * 2. Triggers Glitch Skibidi Hologram decoys (absorbs hit & blasts Boss for 20 piercing dmg!).
+ * 3. Triggers Obi-Wan Force Reflection on ranged telegraphs (blocks hit & reflects 24 piercing dmg to Boss!).
+ */
+function applyBossTelegraphHitToCell(
+  state: GameState,
+  cell: Pos,
+  damage: number,
+  sourceLabel: string,
+  hitPieceIds: Set<string>,
+  events: GameEvent[],
+  opts?: { isRanged?: boolean; pierceShields?: boolean }
+): { hitPiece: Piece | null; reflected: boolean; absorbedByHologram: boolean } {
+  const holo = (state.zones ?? []).find((z) => z.kind === 'glitch_hologram' && samePos(z.pos, cell));
+  if (holo) {
+    state.zones = state.zones.filter((z) => z.id !== holo.id);
+    events.push(
+      { type: 'vfx_burst', kind: 'rgb_glitch_burst', pos: { ...cell } },
+      { type: 'floating_text', pos: { ...cell }, text: 'ГОЛОГРАММА: ВЗРЫВ!', color: 'violet' },
+      { type: 'sound', sfx: 'explosion', cue: 'sk_glitch' }
+    );
+    if (state.boss) {
+      const bPos = { row: state.boss.pos.row, col: state.boss.pos.col };
+      events.push({ type: 'vfx_beam', kind: 'rgb_glitch_beam', from: { ...cell }, to: bPos });
+      damageBoss(state, 20, bPos, 'Взрыв Глитч-голограммы', events, { pierceShield: true });
+    }
+    return { hitPiece: null, reflected: false, absorbedByHologram: true };
+  }
+
+  const unit = getPieceAt(state, cell);
+  if (!unit || unit.isBossAlly) {
+    return { hitPiece: null, reflected: false, absorbedByHologram: false };
+  }
+  if (hitPieceIds.has(unit.id)) {
+    // 2×2 Optimus Prime already hit once by this salvo — NEVER apply 4× damage!
+    return { hitPiece: null, reflected: false, absorbedByHologram: false };
+  }
+  hitPieceIds.add(unit.id);
+
+  // Obi-Wan Force Reflection stance reflects first ranged boss telegraph back at Boss!
+  if (opts?.isRanged && (unit.forceReflectTurns ?? 0) > 0) {
+    unit.forceReflectTurns = 0;
+    events.push(
+      { type: 'vfx_burst', kind: 'force_reflect', pos: { ...unit.pos } },
+      { type: 'floating_text', pos: { ...unit.pos }, text: 'ОТРАЖЕНИЕ СИЛЫ!', color: 'cyan' },
+      { type: 'sound', sfx: 'laser', unitId: unit.unitId, cue: 'sw_saber_blue' }
+    );
+    if (state.boss) {
+      const bPos = { row: state.boss.pos.row, col: state.boss.pos.col };
+      events.push({ type: 'vfx_beam', kind: 'saber_blue_arc', from: { ...unit.pos }, to: bPos });
+      damageBoss(state, 24, bPos, 'Отражение Силы Оби-Вана', events, { pierceShield: true });
+    }
+    return { hitPiece: unit, reflected: true, absorbedByHologram: false };
+  }
+
+  damageHeroInRaid(state, unit, damage, sourceLabel, events, false, {
+    pierceShields: opts?.pierceShields,
+  });
+  return { hitPiece: unit, reflected: false, absorbedByHologram: false };
 }
 
 function resolveTelegraphZone(
@@ -937,10 +1063,11 @@ function resolveTelegraphZone(
 ): void {
   const boss = state.boss;
   if (!boss) return;
+  const hitPieceIds = new Set<string>();
 
   switch (zone.kind) {
     case 'eye_lunge': {
-      events.push({ type: 'sound', sfx: 'bossRoar' });
+      events.push({ type: 'sound', sfx: 'bossRoar', bossId: 'eye_of_cthulhu', cue: 'boss_eye' });
       for (const cell of zone.cells) {
         const obs = getObstacleAt(state, cell);
         if (obs) {
@@ -948,11 +1075,8 @@ function resolveTelegraphZone(
           events.push({ type: 'floating_text', pos: cell, text: 'БЛОК!', color: 'violet' });
           continue;
         }
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Выпад Глаза Ктулху', events);
-          if (state.winner) return;
-        }
+        applyBossTelegraphHitToCell(state, cell, zone.damage, 'Выпад Глаза Ктулху', hitPieceIds, events);
+        if (state.winner) return;
       }
       break;
     }
@@ -963,7 +1087,7 @@ function resolveTelegraphZone(
     }
 
     case 'wall_laser': {
-      events.push({ type: 'sound', sfx: 'bossLaser' });
+      events.push({ type: 'sound', sfx: 'bossLaser', bossId: 'wall_of_flesh', cue: 'boss_wall' });
       const nightmare = isNightmareState(state);
       let lavaSpawnedCount = 0;
 
@@ -983,11 +1107,10 @@ function resolveTelegraphZone(
           addLog(state, `Обсидиан на ${formatCoord(cell)} поглотил лазер Стены Плоти!`, 'ability');
           continue;
         }
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Лазер Стены Плоти', events);
-          if (state.winner) return;
-        }
+        applyBossTelegraphHitToCell(state, cell, zone.damage, 'Лазер Стены Плоти', hitPieceIds, events, {
+          isRanged: true,
+        });
+        if (state.winner) return;
 
         // Nightmare Scorched Lava: empty laser cells become impassable lava for 1 full player turn!
         // Softlock safety guard: never seal the last free exit directly adjacent to the King.
@@ -1035,7 +1158,7 @@ function resolveTelegraphZone(
     }
 
     case 'gaster_beam': {
-      events.push({ type: 'sound', sfx: 'bossLaser' });
+      events.push({ type: 'sound', sfx: 'bossLaser', bossId: 'sans', cue: 'boss_sans' });
       if (zone.axis === 'row' && zone.lineIndex !== undefined) {
         events.push({
           type: 'vfx_beam',
@@ -1063,16 +1186,23 @@ function resolveTelegraphZone(
           events.push({ type: 'floating_text', pos: cell, text: 'ЩИТ!', color: 'violet' });
           continue;
         }
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
+        const res = applyBossTelegraphHitToCell(
+          state,
+          cell,
+          zone.damage,
+          'Гастер-бластер Санса',
+          hitPieceIds,
+          events,
+          { isRanged: true }
+        );
+        if (state.winner) return;
+        const hero = res.hitPiece;
+        if (hero && !res.reflected) {
           const heroId = hero.id;
-          damageHeroInRaid(state, hero, zone.damage, 'Гастер-бластер Санса', events);
-          if (state.winner) return;
-
           // Nightmare Sans Karma (KR): surviving hit target takes -6 HP at start of next squad turn!
           if (isNightmareState(state)) {
             const survivor = state.pieces.find((p) => p.id === heroId);
-            if (survivor && survivor.hp > 0) {
+            if (survivor && survivor.hp > 0 && !(survivor.quantumRealmTurns && survivor.quantumRealmTurns > 0)) {
               const krDmg = getBossDifficultyTuning('nightmare').sansKarmaDamage;
               survivor.karmaDamage = Math.max(survivor.karmaDamage ?? 0, krDmg);
               events.push({
@@ -1094,7 +1224,7 @@ function resolveTelegraphZone(
     }
 
     case 'sidious_lightning': {
-      events.push({ type: 'sound', sfx: 'lightning' });
+      events.push({ type: 'sound', sfx: 'lightning', bossId: 'sidious', cue: 'boss_sidious' });
       const nightmare = isNightmareState(state);
       const tuning = getBossDifficultyTuning(nightmare ? 'nightmare' : 'normal');
       let electrifiedSpawned = 0;
@@ -1115,15 +1245,21 @@ function resolveTelegraphZone(
           continue;
         }
 
-        const primaryHero = getPieceAt(state, cell);
-        const hitIds = new Set<string>();
+        const res = applyBossTelegraphHitToCell(
+          state,
+          cell,
+          zone.damage,
+          'Цепная молния Сидиуса',
+          hitPieceIds,
+          events,
+          { isRanged: true }
+        );
+        if (state.winner) return;
+        const primaryHero = res.hitPiece;
+        const hitIds = new Set<string>(primaryHero ? [primaryHero.id] : []);
         const shockCells: Pos[] = [cell];
 
-        if (primaryHero && !primaryHero.isBossAlly) {
-          hitIds.add(primaryHero.id);
-          damageHeroInRaid(state, primaryHero, zone.damage, 'Цепная молния Сидиуса', events);
-          if (state.winner) return;
-
+        if (primaryHero && !res.reflected) {
           // Chain lightning jumps across adjacent player heroes (1 hop Normal, 2 hops Nightmare)
           let currentOrigin: Pos = { ...cell };
           const hopDamages = [scaleBossDamage(16, state), scaleBossDamage(13, state)];
@@ -1184,7 +1320,7 @@ function resolveTelegraphZone(
     }
 
     case 'thanos_power': {
-      events.push({ type: 'sound', sfx: 'explosion' });
+      events.push({ type: 'sound', sfx: 'explosion', bossId: 'thanos', cue: 'boss_thanos_snap' });
       for (const cell of zone.cells) {
         if (state.winner) return;
         events.push({ type: 'vfx_burst', kind: 'explosion', pos: { ...cell } });
@@ -1193,26 +1329,32 @@ function resolveTelegraphZone(
           state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
           continue;
         }
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Камень Силы Таноса', events);
-        }
+        applyBossTelegraphHitToCell(state, cell, zone.damage, 'Камень Силы Таноса', hitPieceIds, events, {
+          isRanged: true,
+        });
       }
       break;
     }
 
     case 'thanos_space': {
-      events.push({ type: 'sound', sfx: 'waterWind' });
+      events.push({ type: 'sound', sfx: 'waterWind', bossId: 'thanos', cue: 'boss_thanos_snap' });
       const bossCenter = { row: boss.pos.row + 0.5, col: boss.pos.col + 0.5 };
       for (const cell of zone.cells) {
         if (state.winner) return;
         events.push({ type: 'vfx_burst', kind: 'portal_warp', pos: { ...cell } });
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          const heroId = hero.id;
-          damageHeroInRaid(state, hero, zone.damage, 'Камень Пространства Таноса', events);
-          if (state.winner) return;
-          const survivor = state.pieces.find((p) => p.id === heroId);
+        const res = applyBossTelegraphHitToCell(
+          state,
+          cell,
+          zone.damage,
+          'Камень Пространства Таноса',
+          hitPieceIds,
+          events,
+          { isRanged: true }
+        );
+        if (state.winner) return;
+        const hero = res.hitPiece;
+        if (hero && !res.reflected) {
+          const survivor = state.pieces.find((p) => p.id === hero.id);
           if (survivor && !isImmuneToKnockback(survivor, state)) {
             const dr = Math.sign(Math.round(bossCenter.row) - survivor.pos.row);
             const dc = Math.sign(Math.round(bossCenter.col) - survivor.pos.col);
@@ -1232,18 +1374,17 @@ function resolveTelegraphZone(
     }
 
     case 'thanos_reality': {
-      events.push({ type: 'sound', sfx: 'obsidian' });
+      events.push({ type: 'sound', sfx: 'obsidian', bossId: 'thanos', cue: 'boss_thanos_snap' });
       const existingDebris = state.obstacles.filter((o) => o.kind === 'reality_debris').length;
       let spawnedDebris = 0;
       const king = getRaidHeroes(state).find((p) => isKingUnit(p));
       for (const cell of zone.cells) {
         if (state.winner) return;
         events.push({ type: 'vfx_burst', kind: 'reality_warp', pos: { ...cell } });
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Камень Реальности Таноса', events);
-          if (state.winner) return;
-        }
+        applyBossTelegraphHitToCell(state, cell, zone.damage, 'Камень Реальности Таноса', hitPieceIds, events, {
+          isRanged: true,
+        });
+        if (state.winner) return;
         const blocksKingLastExit = Boolean(
           king &&
             chebyshevDist(cell, king.pos) === 1 &&
@@ -1279,7 +1420,7 @@ function resolveTelegraphZone(
     case 'megatron_fusion': {
       const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
       const nightmare = isNightmareState(state);
-      events.push({ type: 'sound', sfx: 'bossLaser' });
+      events.push({ type: 'sound', sfx: 'bossLaser', bossId: 'megatron', cue: 'boss_megatron' });
       let empPlaced = 0;
 
       for (const cell of zone.cells) {
@@ -1295,16 +1436,43 @@ function resolveTelegraphZone(
         }
         const unit = getPieceAt(state, cell);
         if (unit && !unit.isBossAlly) {
-          damageHeroInRaid(state, unit, zone.damage, 'Термоядерная пушка Мегатрона', events);
-        } else if (nightmare && empPlaced < 3 && isCellFree(state, cell) && !hasZoneKindAt(state, cell, 'emp_zone')) {
-          state.zones.push({
-            id: nextUid(state, 'emp'),
-            kind: 'emp_zone',
-            pos: { ...cell },
-            owner: 'neutral',
-            turnsRemaining: 2, // ticks 2 -> 1 at end of finishBossRaidRound so it lasts 1 full squad turn!
-          });
-          empPlaced += 1;
+          // Deduplicated via hitPieceIds: 2×2 Optimus Prime takes damage STRICTLY 1× per salvo!
+          applyBossTelegraphHitToCell(
+            state,
+            cell,
+            zone.damage,
+            'Термоядерная пушка Мегатрона',
+            hitPieceIds,
+            events,
+            { isRanged: true }
+          );
+        } else {
+          // Also check Glitch hologram on empty cell
+          const holoRes = applyBossTelegraphHitToCell(
+            state,
+            cell,
+            zone.damage,
+            'Термоядерная пушка Мегатрона',
+            hitPieceIds,
+            events,
+            { isRanged: true }
+          );
+          if (
+            !holoRes.absorbedByHologram &&
+            nightmare &&
+            empPlaced < 3 &&
+            isCellFree(state, cell) &&
+            !hasZoneKindAt(state, cell, 'emp_zone')
+          ) {
+            state.zones.push({
+              id: nextUid(state, 'emp'),
+              kind: 'emp_zone',
+              pos: { ...cell },
+              owner: 'neutral',
+              turnsRemaining: 2, // ticks 2 -> 1 at end of finishBossRaidRound so it lasts 1 full squad turn!
+            });
+            empPlaced += 1;
+          }
         }
       }
       if (nightmare && empPlaced > 0) {
@@ -1318,7 +1486,7 @@ function resolveTelegraphZone(
     }
 
     case 'kong_leap': {
-      events.push({ type: 'sound', sfx: 'bossRoar' });
+      events.push({ type: 'sound', sfx: 'bossRoar', bossId: 'king_kong', cue: 'boss_kong' });
       // Target 2x2 top-left is stored via axis/lineIndex or derived from first cell of landing
       const landRow = typeof zone.lineIndex === 'number' ? Math.floor(zone.lineIndex / 10) : boss.pos.row;
       const landCol = typeof zone.lineIndex === 'number' ? zone.lineIndex % 10 : boss.pos.col;
@@ -1375,7 +1543,7 @@ function resolveTelegraphZone(
     }
 
     case 'kong_boulder': {
-      events.push({ type: 'sound', sfx: 'explosion' });
+      events.push({ type: 'sound', sfx: 'explosion', bossId: 'king_kong', cue: 'boss_kong' });
       const king = getRaidHeroes(state).find((p) => isKingUnit(p));
       let spawned = 0;
       const existingBoulders = () => state.obstacles.filter((o) => o.kind === 'boulder').length;
@@ -1385,7 +1553,9 @@ function resolveTelegraphZone(
         events.push({ type: 'vfx_burst', kind: 'boulder_break', pos: cell });
         const hero = getPieceAt(state, cell);
         if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Бросок валуна Кинг Конга', events);
+          applyBossTelegraphHitToCell(state, cell, zone.damage, 'Бросок валуна Кинг Конга', hitPieceIds, events, {
+            isRanged: true,
+          });
         } else if (existingBoulders() < 3 && isCellFree(state, cell)) {
           // King-exit softlock guard: never drop a boulder if it leaves the King with <2 free adjacent squares!
           let blocksKingExit = false;
@@ -1422,7 +1592,7 @@ function resolveTelegraphZone(
     case 'kong_axe': {
       const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
       events.push(
-        { type: 'sound', sfx: 'bossRoar' },
+        { type: 'sound', sfx: 'bossRoar', bossId: 'king_kong', cue: 'boss_kong' },
         { type: 'floating_text', pos: origin, text: 'БОЕВОЙ ТОПОР!', color: 'amber' }
       );
       for (const cell of zone.cells) {
@@ -1435,13 +1605,9 @@ function resolveTelegraphZone(
         if (obs) {
           state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
         }
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          // Phase 2 Battle Axe pierces temporary shields!
-          damageHeroInRaid(state, hero, zone.damage, 'Боевой топор Кинг Конга', events, false, {
-            pierceShields: true,
-          });
-        }
+        applyBossTelegraphHitToCell(state, cell, zone.damage, 'Боевой топор Кинг Конга', hitPieceIds, events, {
+          pierceShields: true,
+        });
       }
       break;
     }
@@ -1452,7 +1618,7 @@ function resolveTelegraphZone(
       // Alpha Scales drop once the atomic breath discharges
       boss.alphaScalesActive = false;
       events.push(
-        { type: 'sound', sfx: 'bossLaser' },
+        { type: 'sound', sfx: 'bossLaser', bossId: 'godzilla', cue: 'boss_godzilla' },
         { type: 'floating_text', pos: origin, text: 'АТОМНОЕ ДЫХАНИЕ!', color: 'cyan' }
       );
       let spawnedRad = 0;
@@ -1469,9 +1635,15 @@ function resolveTelegraphZone(
         }
         const hero = getPieceAt(state, cell);
         if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Атомное дыхание Годзиллы', events, false, {
-            pierceShields: true,
-          });
+          applyBossTelegraphHitToCell(
+            state,
+            cell,
+            zone.damage,
+            'Атомное дыхание Годзиллы',
+            hitPieceIds,
+            events,
+            { isRanged: true, pierceShields: true }
+          );
         } else if (
           isCellFree(state, cell) &&
           !hasZoneKindAt(state, cell, 'radiation_zone') &&
@@ -1505,24 +1677,29 @@ function resolveTelegraphZone(
     case 'godzilla_tail_sweep': {
       const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
       events.push(
-        { type: 'sound', sfx: 'bossRoar' },
+        { type: 'sound', sfx: 'bossRoar', bossId: 'godzilla', cue: 'boss_godzilla' },
         { type: 'floating_text', pos: origin, text: 'УДАР ХВОСТОМ!', color: 'amber' }
       );
       for (const cell of zone.cells) {
         if (state.winner) break;
         events.push({ type: 'vfx_burst', kind: 'gamma_smash', pos: cell });
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Удар хвостом Годзиллы', events);
-          if (!state.winner && state.pieces.some((p) => p.id === hero.id) && !isImmuneToKnockback(hero, state)) {
-            const dr = Math.sign(hero.pos.row - (boss.pos.row + 0.5));
-            const dc = Math.sign(hero.pos.col - (boss.pos.col + 0.5));
-            const pushPos = { row: hero.pos.row + (dr || 1), col: hero.pos.col + dc };
-            if (inBounds(pushPos) && isCellFree(state, pushPos)) {
-              const oldP = { ...hero.pos };
-              hero.pos = pushPos;
-              events.push({ type: 'move', pieceId: hero.id, from: oldP, to: pushPos });
-            }
+        const res = applyBossTelegraphHitToCell(
+          state,
+          cell,
+          zone.damage,
+          'Удар хвостом Годзиллы',
+          hitPieceIds,
+          events
+        );
+        const hero = res.hitPiece;
+        if (hero && !state.winner && state.pieces.some((p) => p.id === hero.id) && !isImmuneToKnockback(hero, state)) {
+          const dr = Math.sign(hero.pos.row - (boss.pos.row + 0.5));
+          const dc = Math.sign(hero.pos.col - (boss.pos.col + 0.5));
+          const pushPos = { row: hero.pos.row + (dr || 1), col: hero.pos.col + dc };
+          if (inBounds(pushPos) && isCellFree(state, pushPos)) {
+            const oldP = { ...hero.pos };
+            hero.pos = pushPos;
+            events.push({ type: 'move', pieceId: hero.id, from: oldP, to: pushPos });
           }
         }
       }
@@ -1532,7 +1709,7 @@ function resolveTelegraphZone(
     case 'godzilla_thermonuclear': {
       const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
       events.push(
-        { type: 'sound', sfx: 'explosion' },
+        { type: 'sound', sfx: 'explosion', bossId: 'godzilla', cue: 'boss_godzilla' },
         { type: 'vfx_burst', kind: 'thermonuclear', pos: origin },
         { type: 'floating_text', pos: origin, text: 'ТЕРМОЯДЕРНЫЙ ИМПУЛЬС!', color: 'cyan' }
       );
@@ -1543,10 +1720,7 @@ function resolveTelegraphZone(
         if (obs) {
           state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
         }
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Термоядерный импульс Годзиллы', events);
-        }
+        applyBossTelegraphHitToCell(state, cell, zone.damage, 'Термоядерный импульс Годзиллы', hitPieceIds, events);
       }
       break;
     }
@@ -1554,7 +1728,7 @@ function resolveTelegraphZone(
     case 'cameraman_hammer': {
       const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
       events.push(
-        { type: 'sound', sfx: 'explosion' },
+        { type: 'sound', sfx: 'explosion', bossId: 'titan_cameraman', cue: 'boss_titan_cameraman' },
         { type: 'floating_text', pos: origin, text: 'ТИТАН-МОЛОТ!', color: 'amber' }
       );
       for (const cell of zone.cells) {
@@ -1565,16 +1739,21 @@ function resolveTelegraphZone(
           state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
           events.push({ type: 'floating_text', pos: cell, text: 'СНЕСЕНО!', color: 'amber' });
         }
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Удар Титан-молотом', events);
-          if (!state.winner && state.pieces.some((p) => p.id === hero.id) && !isImmuneToKnockback(hero, state)) {
-            const pushPos = { row: hero.pos.row + 1, col: hero.pos.col };
-            if (inBounds(pushPos) && isCellFree(state, pushPos)) {
-              const oldP = { ...hero.pos };
-              hero.pos = pushPos;
-              events.push({ type: 'move', pieceId: hero.id, from: oldP, to: pushPos });
-            }
+        const res = applyBossTelegraphHitToCell(
+          state,
+          cell,
+          zone.damage,
+          'Удар Титан-молотом',
+          hitPieceIds,
+          events
+        );
+        const hero = res.hitPiece;
+        if (hero && !state.winner && state.pieces.some((p) => p.id === hero.id) && !isImmuneToKnockback(hero, state)) {
+          const pushPos = { row: hero.pos.row + 1, col: hero.pos.col };
+          if (inBounds(pushPos) && isCellFree(state, pushPos)) {
+            const oldP = { ...hero.pos };
+            hero.pos = pushPos;
+            events.push({ type: 'move', pieceId: hero.id, from: oldP, to: pushPos });
           }
         }
       }
@@ -1585,7 +1764,7 @@ function resolveTelegraphZone(
       const origin = { row: boss.pos.row + 1, col: boss.pos.col };
       const nightmare = isNightmareState(state);
       events.push(
-        { type: 'sound', sfx: 'bossLaser' },
+        { type: 'sound', sfx: 'bossLaser', bossId: 'titan_cameraman', cue: 'boss_titan_cameraman' },
         { type: 'floating_text', pos: origin, text: 'ЛУЧ ИЗ ЯДРА!', color: 'cyan' }
       );
       let spawnedBurn = 0;
@@ -1601,7 +1780,15 @@ function resolveTelegraphZone(
         }
         const hero = getPieceAt(state, cell);
         if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Луч из ядра Титана Камерамена', events);
+          applyBossTelegraphHitToCell(
+            state,
+            cell,
+            zone.damage,
+            'Луч из ядра Титана Камерамена',
+            hitPieceIds,
+            events,
+            { isRanged: true }
+          );
         } else if (
           nightmare &&
           isCellFree(state, cell) &&
@@ -1632,20 +1819,32 @@ function resolveTelegraphZone(
     case 'cameraman_lens_flash': {
       const origin = { row: boss.pos.row + 1, col: boss.pos.col + 1 };
       events.push(
-        { type: 'sound', sfx: 'lightning' },
+        { type: 'sound', sfx: 'lightning', bossId: 'titan_cameraman', cue: 'boss_titan_cameraman' },
         { type: 'vfx_burst', kind: 'lens_flash', pos: origin },
         { type: 'floating_text', pos: origin, text: 'ВСПЫШКА ОБЪЕКТИВА!', color: 'cyan' }
       );
       for (const cell of zone.cells) {
         if (state.winner) break;
         events.push({ type: 'vfx_burst', kind: 'lens_flash', pos: cell });
-        const hero = getPieceAt(state, cell);
-        if (hero && !hero.isBossAlly) {
-          damageHeroInRaid(state, hero, zone.damage, 'Вспышка объектива Титана Камерамена', events);
-          if (!state.winner && state.pieces.some((p) => p.id === hero.id)) {
-            hero.stunnedTurns = Math.max(hero.stunnedTurns ?? 0, 2); // +1 so 1 full player turn after tick
-            events.push({ type: 'floating_text', pos: { ...hero.pos }, text: 'ОСЛЕПЛЁН!', color: 'cyan' });
-          }
+        const res = applyBossTelegraphHitToCell(
+          state,
+          cell,
+          zone.damage,
+          'Вспышка объектива Титана Камерамена',
+          hitPieceIds,
+          events,
+          { isRanged: true }
+        );
+        const hero = res.hitPiece;
+        if (
+          hero &&
+          !res.reflected &&
+          !state.winner &&
+          state.pieces.some((p) => p.id === hero.id) &&
+          !(hero.quantumRealmTurns && hero.quantumRealmTurns > 0)
+        ) {
+          hero.stunnedTurns = Math.max(hero.stunnedTurns ?? 0, 2); // +1 so 1 full player turn after tick
+          events.push({ type: 'floating_text', pos: { ...hero.pos }, text: 'ОСЛЕПЛЁН!', color: 'cyan' });
         }
       }
       break;
@@ -2089,12 +2288,14 @@ function resolveBossAlliesTurn(state: GameState, events: GameEvent[]): void {
     const focusOptimus =
       state.boss?.id === 'megatron' && isNightmareState(state);
     const sortedHeroes = [...heroes].sort((a, b) => {
+      const dA = getPieceDistanceToPos(a, ally.pos).manhattan;
+      const dB = getPieceDistanceToPos(b, ally.pos).manhattan;
       if (focusOptimus) {
-        const aOpt = a.isPlayerAlly && manhattanDist(ally.pos, a.pos) <= 5 ? 0 : 1;
-        const bOpt = b.isPlayerAlly && manhattanDist(ally.pos, b.pos) <= 5 ? 0 : 1;
+        const aOpt = a.isPlayerAlly && dA <= 5 ? 0 : 1;
+        const bOpt = b.isPlayerAlly && dB <= 5 ? 0 : 1;
         if (aOpt !== bOpt) return aOpt - bOpt;
       }
-      const dDiff = manhattanDist(ally.pos, a.pos) - manhattanDist(ally.pos, b.pos);
+      const dDiff = dA - dB;
       if (dDiff !== 0) return dDiff;
       return a.hp - b.hp;
     });

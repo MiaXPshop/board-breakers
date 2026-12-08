@@ -6,6 +6,7 @@ import {
   formatCoord,
   getAllFriendlyRaidUnits,
   getBoardSize,
+  getBossAllies,
   getBossAllyAt,
   getMinionAt,
   getNeutralAt,
@@ -466,6 +467,20 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
       } else if (unitId === 'cyb_starscream' && state.boss?.phase === 2) {
         raidDmg = Math.round(raidDmg * 1.4);
       }
+      if ((piece.packOnslaughtTurns ?? 0) > 0) {
+        raidDmg += 6;
+      }
+      let quantumPierce = false;
+      if (piece.quantumEmpowered) {
+        raidDmg += 16;
+        piece.quantumEmpowered = false;
+        quantumPierce = true;
+        events.push(
+          { type: 'vfx_burst', kind: 'quantum_shrink', pos: { ...action.to } },
+          { type: 'floating_text', pos: { ...action.to }, text: 'КВАНТОВЫЙ УДАР! +16', color: 'cyan' },
+          { type: 'sound', sfx: 'bossHit', unitId: 'av_antman', cue: 'av_antman_quantum' }
+        );
+      }
       if (unitId === 'tf2_sniper') {
         events.push(
           { type: 'vfx_beam', kind: 'sniper_shot', from, to: { ...action.to } },
@@ -498,7 +513,7 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         });
       }
       damageBoss(state, raidDmg, action.to, def.name, events, {
-        pierceShield: isArmorPiercingUnit(piece) || unitId === 'av_hulk' || unitId === 'cyb_ironhide',
+        pierceShield: isArmorPiercingUnit(piece) || unitId === 'av_hulk' || unitId === 'cyb_ironhide' || quantumPierce,
       });
       if (unitId === 'av_thor' && !state.winner) {
         const sparkTarget =
@@ -542,6 +557,18 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         (bossAlly.frozenTurns > 0 || (bossAlly.stunnedTurns ?? 0) > 0 || (bossAlly.noAttackTurns ?? 0) > 0)
       ) {
         raidDmg = Math.round(raidDmg * 1.4);
+      }
+      if ((piece.packOnslaughtTurns ?? 0) > 0) {
+        raidDmg += 6;
+      }
+      if (piece.quantumEmpowered) {
+        raidDmg += 16;
+        piece.quantumEmpowered = false;
+        events.push(
+          { type: 'vfx_burst', kind: 'quantum_shrink', pos: { ...action.to } },
+          { type: 'floating_text', pos: { ...action.to }, text: 'КВАНТОВЫЙ УДАР! +16', color: 'cyan' },
+          { type: 'sound', sfx: 'bossHit', unitId: 'av_antman', cue: 'av_antman_quantum' }
+        );
       }
       if (unitId === 'tf2_sniper') {
         events.push(
@@ -624,6 +651,18 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
         raidDmg = Math.round(raidDmg * 1.25);
       } else if (unitId === 'cyb_starscream' && state.boss?.phase === 2) {
         raidDmg = Math.round(raidDmg * 1.4);
+      }
+      if ((piece.packOnslaughtTurns ?? 0) > 0) {
+        raidDmg += 6;
+      }
+      if (piece.quantumEmpowered) {
+        raidDmg += 16;
+        piece.quantumEmpowered = false;
+        events.push(
+          { type: 'vfx_burst', kind: 'quantum_shrink', pos: { ...action.to } },
+          { type: 'floating_text', pos: { ...action.to }, text: 'КВАНТОВЫЙ УДАР! +16', color: 'cyan' },
+          { type: 'sound', sfx: 'bossHit', unitId: 'av_antman', cue: 'av_antman_quantum' }
+        );
       }
       if (unitId === 'tf2_sniper') {
         events.push(
@@ -853,9 +892,31 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
 
       // Faction post-move / post-capture passives:
       if (stillExists && !state.winner) {
-        // TF2 Heavy Spin-up: moved to empty tile -> spun up next turn; attacked -> clears spin-up
+        // TF2 Heavy Spin-up: moved to empty tile -> spun up next turn (with signature rotary spin-up SFX!); attacked -> clears spin-up
         if (unitId === 'tf2_heavy') {
           piece.heavySpunUp = !chosenMove.isAttack;
+          if (piece.heavySpunUp) {
+            events.push({
+              type: 'sound',
+              sfx: 'move',
+              unitId: 'tf2_heavy',
+              cue: 'heavy_spinup',
+            });
+          }
+        }
+        // Ant-Man Quantum Realm emergence: attacking after emerging from Quantum Realm deals bonus Giant-Man impact!
+        if (unitId === 'av_antman' && piece.quantumEmpowered && chosenMove.isAttack) {
+          piece.quantumEmpowered = false;
+          events.push(
+            { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: { ...action.to } },
+            { type: 'floating_text', pos: { ...action.to }, text: 'УДАР ВЕЛИКАНА!', color: 'cyan' },
+            { type: 'sound', sfx: 'explosion', unitId: 'av_antman', cue: 'av_antman_quantum' }
+          );
+          if (state.mode === 'boss_raid' && isBossAt(state.boss, action.to)) {
+            damageBoss(state, 16, action.to, 'Квантовый выход Человека-муравья', events, {
+              pierceShield: true,
+            });
+          }
         }
         // TF2 Sniper: anchored buff consumed after shooting/moving
         if (unitId === 'tf2_sniper' && piece.sniperAnchored) {
@@ -1076,6 +1137,9 @@ export function applyGameAction(prevState: GameState, action: GameAction): Actio
           if (steppedBlood && !isImmuneToSlowAndTraps(alivePiece)) {
             alivePiece.bloodTrappedTurns = 2; // lasts through their next turn
           }
+
+          // Polish Pass 5A: Step-in interactive faction zones (Overwatch, Spider Web, Logic Mine, Shattered Ground, Acid Pool, Saw Bleed Strip, Glitch Hologram)
+          triggerFactionStepInZones(state, alivePiece, events);
 
           zoneStepHook?.(state, alivePiece, alivePiece.pos, events);
         }
@@ -1425,13 +1489,293 @@ function tickPieceCooldowns(piece: Piece): void {
   if (piece.caesarRallyTurns && piece.caesarRallyTurns > 0) {
     piece.caesarRallyTurns -= 1;
   }
+  if (piece.forceReflectTurns && piece.forceReflectTurns > 0) {
+    piece.forceReflectTurns -= 1;
+  }
+  if (piece.glaiveCurseTurns && piece.glaiveCurseTurns > 0) {
+    piece.glaiveCurseTurns -= 1;
+  }
+  if (piece.quantumRealmTurns && piece.quantumRealmTurns > 0) {
+    piece.quantumRealmTurns -= 1;
+    if (piece.quantumRealmTurns === 0) {
+      piece.quantumEmpowered = true;
+    }
+  }
+  if (piece.eagleMarkTurns && piece.eagleMarkTurns > 0) {
+    piece.eagleMarkTurns -= 1;
+  }
+  if (piece.kobaCounterTurns && piece.kobaCounterTurns > 0) {
+    piece.kobaCounterTurns -= 1;
+  }
+  if (piece.packOnslaughtTurns && piece.packOnslaughtTurns > 0) {
+    piece.packOnslaughtTurns -= 1;
+  }
+}
+
+/**
+ * Triggers interactive Polish Pass 5A faction zones when any piece steps onto a tile.
+ */
+function triggerFactionStepInZones(state: GameState, stepper: Piece, events: GameEvent[]): void {
+  if (state.winner) return;
+  const pos = stepper.pos;
+  const stepperTeam = stepper.isBossAlly ? 'black' : stepper.team;
+  const enemyZones = (state.zones ?? []).filter(
+    (z) => samePos(z.pos, pos) && z.owner && z.owner !== 'neutral' && z.owner !== stepperTeam
+  );
+  if (enemyZones.length === 0) return;
+
+  for (const z of enemyZones) {
+    if (state.winner || !state.pieces.some((p) => p.id === stepper.id)) break;
+
+    if (z.kind === 'overwatch_sector') {
+      // Stormtrooper Overwatch auto-fires at the first enemy entering the sector!
+      const shooter = z.sourcePieceId ? state.pieces.find((p) => p.id === z.sourcePieceId) : null;
+      const origin = shooter ? { ...shooter.pos } : { ...pos };
+      // Consume the entire overwatch sector belonging to this shooter/cast
+      state.zones = state.zones.filter(
+        (oz) => !(oz.kind === 'overwatch_sector' && oz.owner === z.owner && oz.sourcePieceId === z.sourcePieceId)
+      );
+      events.push(
+        { type: 'vfx_beam', kind: 'blaster_red', from: origin, to: { ...pos } },
+        { type: 'floating_text', pos: { ...pos }, text: 'ПЕРЕХВАТ!', color: 'red' },
+        { type: 'sound', sfx: 'armCannon', unitId: 'sw_stormtrooper', cue: 'sw_blaster' }
+      );
+      if (state.mode === 'boss_raid') {
+        if (stepper.isBossAlly) {
+          damageBossAlly(state, stepper, 22, 'Сектор перехвата Штурмовика', events);
+        }
+      } else if (isKingUnit(stepper)) {
+        if (!tryBlockControlWithKrypton(state, stepper, events)) {
+          stepper.stunnedTurns = Math.max(stepper.stunnedTurns ?? 0, 1);
+        }
+      } else {
+        eliminateChessPiece(state, stepper, shooter ?? null, events, 'Сектор перехвата Штурмовика', {
+          isIndirect: true,
+        });
+      }
+    } else if (z.kind === 'spider_web') {
+      state.zones = state.zones.filter((oz) => oz.id !== z.id);
+      if (!isImmuneToSlowAndTraps(stepper) && !tryBlockControlWithKrypton(state, stepper, events)) {
+        stepper.stunnedTurns = Math.max(stepper.stunnedTurns ?? 0, 1);
+        events.push(
+          { type: 'vfx_burst', kind: 'web_collapse', pos: { ...pos } },
+          { type: 'floating_text', pos: { ...pos }, text: 'ЛИПКАЯ ПАУТИНА!', color: 'white' },
+          { type: 'sound', sfx: 'webSnap', unitId: 'av_spiderman', cue: 'av_spider_thwip' }
+        );
+        addLog(state, `${getPieceDef(stepper).name} угодил в липкую паутину Человека-паука (обездвижен на 1 ход)!`, 'warning');
+      }
+    } else if (z.kind === 'logic_mine') {
+      state.zones = state.zones.filter((oz) => oz.id !== z.id);
+      const def = getPieceDef(stepper);
+      for (const ab of def.abilities) {
+        if (ab.type === 'active') {
+          stepper.cooldowns[ab.id] = (stepper.cooldowns[ab.id] ?? 0) + 2;
+        }
+      }
+      events.push(
+        { type: 'vfx_burst', kind: 'emp_pulse', pos: { ...pos } },
+        { type: 'floating_text', pos: { ...pos }, text: 'МИНА: +2 КД!', color: 'violet' },
+        { type: 'sound', sfx: 'lightning', unitId: 'cyb_shockwave', cue: 'cyb_shockwave' }
+      );
+      if (state.mode === 'boss_raid' && stepper.isBossAlly) {
+        damageBossAlly(state, stepper, 18, 'Логическая мина Шоквейва', events);
+      }
+    } else if (z.kind === 'shattered_ground') {
+      if (!isImmuneToSlowAndTraps(stepper)) {
+        stepper.noAttackTurns = Math.max(stepper.noAttackTurns ?? 0, 1);
+        events.push(
+          { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: { ...pos } },
+          { type: 'floating_text', pos: { ...pos }, text: 'РАЗЛОМ!', color: 'lime' }
+        );
+        if (state.mode === 'boss_raid' && stepper.isBossAlly) {
+          damageBossAlly(state, stepper, 10, 'Расколотая земля Халка', events);
+        }
+      }
+    } else if (z.kind === 'acid_pool') {
+      stepper.damageShieldTurns = 0;
+      if (stepper.armorStacks && stepper.armorStacks > 0) stepper.armorStacks -= 1;
+      stepper.noAttackTurns = Math.max(stepper.noAttackTurns ?? 0, 1);
+      events.push(
+        { type: 'vfx_burst', kind: 'acid_splash', pos: { ...pos } },
+        { type: 'floating_text', pos: { ...pos }, text: 'КИСЛОТА!', color: 'lime' },
+        { type: 'sound', sfx: 'waterWind', unitId: 'sk_scientist', cue: 'sk_acid' }
+      );
+      if (state.mode === 'boss_raid' && stepper.isBossAlly) {
+        damageBossAlly(state, stepper, 10, 'Кислотная лужа Учёного', events);
+      }
+    } else if (z.kind === 'saw_bleed_strip') {
+      stepper.damageShieldTurns = 0;
+      events.push(
+        { type: 'vfx_burst', kind: 'saw_spark_burst', pos: { ...pos } },
+        { type: 'floating_text', pos: { ...pos }, text: 'ИСКРЫ ПИЛЫ!', color: 'amber' },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'sk_saw', cue: 'sk_saw' }
+      );
+      if (state.mode === 'boss_raid' && stepper.isBossAlly) {
+        damageBossAlly(state, stepper, 12, 'Полоса искр Скибиди-Пилы', events);
+      } else if (!isKingUnit(stepper) && !tryBlockControlWithKrypton(state, stepper, events)) {
+        stepper.stunnedTurns = Math.max(stepper.stunnedTurns ?? 0, 1);
+      }
+    } else if (z.kind === 'glitch_hologram') {
+      state.zones = state.zones.filter((oz) => oz.id !== z.id);
+      events.push(
+        { type: 'vfx_burst', kind: 'rgb_glitch_burst', pos: { ...pos } },
+        { type: 'floating_text', pos: { ...pos }, text: 'ГЛИТЧ-ЛОВУШКА!', color: 'violet' },
+        { type: 'sound', sfx: 'explosion', unitId: 'sk_glitch', cue: 'sk_glitch' }
+      );
+      if (state.mode === 'boss_raid' && stepper.isBossAlly) {
+        damageBossAlly(state, stepper, 20, 'Взрыв Глитч-голограммы', events);
+      } else if (!tryBlockControlWithKrypton(state, stepper, events)) {
+        stepper.stunnedTurns = Math.max(stepper.stunnedTurns ?? 0, 1);
+      }
+    }
+  }
+}
+
+/**
+ * Soundwave's autonomous flying Laserbeak mini-drone: fires at nearest enemy & heals wounded ally at end of owner turn!
+ */
+function tickLaserbeakDronesForTeam(state: GameState, team: Team, events: GameEvent[]): void {
+  const drones = (state.zones ?? []).filter((z) => z.kind === 'laserbeak_drone' && z.owner === team);
+  for (const drone of drones) {
+    if (state.winner) break;
+    if (state.mode === 'boss_raid') {
+      const bossAlly = getBossAllies(state).find((ba) => chebyshevDist(drone.pos, ba.pos) <= 3);
+      const minion = state.minions.find((m) => chebyshevDist(drone.pos, m.pos) <= 3);
+      const bossCell = state.boss
+        ? {
+            row: Math.max(state.boss.pos.row, Math.min(drone.pos.row, state.boss.pos.row + state.boss.height - 1)),
+            col: Math.max(state.boss.pos.col, Math.min(drone.pos.col, state.boss.pos.col + state.boss.width - 1)),
+          }
+        : null;
+      if (bossAlly) {
+        events.push(
+          { type: 'vfx_beam', kind: 'blaster_red', from: { ...drone.pos }, to: { ...bossAlly.pos } },
+          { type: 'sound', sfx: 'laser', unitId: 'cyb_soundwave', cue: 'cyb_soundwave' }
+        );
+        damageBossAlly(state, bossAlly, 12, 'Дрон Лазербик', events);
+      } else if (minion) {
+        events.push(
+          { type: 'vfx_beam', kind: 'blaster_red', from: { ...drone.pos }, to: { ...minion.pos } },
+          { type: 'sound', sfx: 'laser', unitId: 'cyb_soundwave', cue: 'cyb_soundwave' }
+        );
+        damageMinion(state, minion, 12, 'Дрон Лазербик', events);
+      } else if (bossCell && chebyshevDist(drone.pos, bossCell) <= 4) {
+        events.push(
+          { type: 'vfx_beam', kind: 'blaster_red', from: { ...drone.pos }, to: bossCell },
+          { type: 'sound', sfx: 'laser', unitId: 'cyb_soundwave', cue: 'cyb_soundwave' }
+        );
+        damageBoss(state, 12, bossCell, 'Дрон Лазербик', events);
+      }
+      // Heal most wounded friendly unit within range 3 (+6 HP, including 2×2 Optimus!)
+      const wounded = getAllFriendlyRaidUnits(state)
+        .filter((u) => u.hp < u.maxHp && chebyshevDist(drone.pos, u.pos) <= 4)
+        .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+      if (wounded) {
+        const gain = Math.min(6, wounded.maxHp - wounded.hp);
+        wounded.hp += gain;
+        events.push(
+          { type: 'vfx_burst', kind: 'medic_heal', pos: { ...wounded.pos } },
+          { type: 'floating_text', pos: { ...wounded.pos }, text: `🦅 +${gain} HP`, color: 'lime' }
+        );
+      }
+    } else {
+      const target = state.pieces
+        .filter((p) => p.team !== team && chebyshevDist(drone.pos, p.pos) <= 3)
+        .sort((a, b) => chebyshevDist(drone.pos, a.pos) - chebyshevDist(drone.pos, b.pos))[0];
+      if (target) {
+        events.push(
+          { type: 'vfx_beam', kind: 'blaster_red', from: { ...drone.pos }, to: { ...target.pos } },
+          { type: 'floating_text', pos: { ...target.pos }, text: 'ЛАЗЕРБИК!', color: 'red' },
+          { type: 'sound', sfx: 'laser', unitId: 'cyb_soundwave', cue: 'cyb_soundwave' }
+        );
+        const weakened = (target.stunnedTurns ?? 0) > 0 || (target.noAttackTurns ?? 0) > 0 || target.frozenTurns > 0;
+        if (weakened && !isKingUnit(target)) {
+          eliminateChessPiece(state, target, null, events, 'Дрон Лазербик', { isIndirect: true });
+        } else if (!tryBlockControlWithKrypton(state, target, events)) {
+          target.noAttackTurns = Math.max(target.noAttackTurns ?? 0, 1);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Starscream's 1-turn Delayed Carpet Bombing: detonates all owner `airstrike_telegraph` zones at the start of owner's turn!
+ */
+function detonateAirstrikesForTeam(state: GameState, team: Team, events: GameEvent[]): void {
+  const strikes = (state.zones ?? []).filter((z) => z.kind === 'airstrike_telegraph' && z.owner === team);
+  if (strikes.length === 0) return;
+  state.zones = state.zones.filter((z) => !(z.kind === 'airstrike_telegraph' && z.owner === team));
+
+  const first = strikes[0].pos;
+  const last = strikes[strikes.length - 1].pos;
+  events.push(
+    { type: 'vfx_beam', kind: 'airstrike_run', from: { ...first }, to: { ...last }, width: 1.4 },
+    { type: 'sound', sfx: 'explosion', unitId: 'cyb_starscream', cue: 'cyb_starscream' }
+  );
+
+  let bossHitOnce = false;
+  const hitPieceIds = new Set<string>();
+
+  for (const s of strikes) {
+    if (state.winner) break;
+    const dmg = s.damage ?? 34;
+    events.push(
+      { type: 'vfx_burst', kind: 'explosion', pos: { ...s.pos } },
+      { type: 'floating_text', pos: { ...s.pos }, text: 'АВИАУДАР!', color: 'amber' }
+    );
+    const obs = getObstacleAt(state, s.pos);
+    if (obs) {
+      state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
+    }
+    if (state.mode === 'boss_raid') {
+      if (state.boss && isBossAt(state.boss, s.pos) && !bossHitOnce) {
+        bossHitOnce = true;
+        damageBoss(state, dmg, s.pos, 'Ковровая бомбардировка Старскрима', events, {
+          pierceShield: true,
+        });
+      }
+      const m = getMinionAt(state, s.pos);
+      if (m) damageMinion(state, m, dmg, 'Ковровая бомбардировка Старскрима', events);
+      const ba = getBossAllyAt(state, s.pos);
+      if (ba && !hitPieceIds.has(ba.id)) {
+        hitPieceIds.add(ba.id);
+        damageBossAlly(state, ba, dmg, 'Ковровая бомбардировка Старскрима', events);
+      }
+    } else {
+      const victim = getPieceAt(state, s.pos);
+      if (victim && victim.team !== team && !hitPieceIds.has(victim.id)) {
+        hitPieceIds.add(victim.id);
+        if (isKingUnit(victim)) {
+          if (victim.lives && victim.lives > 1) {
+            eliminateChessPiece(state, victim, null, events, 'Ковровая бомбардировка Старскрима', {
+              isExplosion: true,
+              isIndirect: true,
+              pierceArmor: true,
+            });
+          } else if (!tryBlockControlWithKrypton(state, victim, events)) {
+            victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
+          }
+        } else {
+          eliminateChessPiece(state, victim, null, events, 'Ковровая бомбардировка Старскрима', {
+            isExplosion: true,
+            isIndirect: true,
+            pierceArmor: true,
+          });
+        }
+      }
+    }
+  }
+  addLog(state, `Ковровая бомбардировка Старскрима накрыла ${strikes.length} клетки!`, 'ability');
 }
 
 function finishChessTurn(state: GameState, events: GameEvent[]): void {
   const endingTeam = state.activeTeam;
 
-  // Run Engineer auto-turrets for endingTeam before switching turn!
+  // Run Engineer auto-turrets & Soundwave Laserbeak drones for endingTeam before switching turn!
   tickTurretsForTeam(state, endingTeam, events);
+  if (state.winner) return;
+  tickLaserbeakDronesForTeam(state, endingTeam, events);
   if (state.winner) return;
 
   // Handle "Double Turn" Random Event!
@@ -1514,7 +1858,11 @@ function finishChessTurn(state: GameState, events: GameEvent[]): void {
         ? { ...z, turnsRemaining: z.turnsRemaining - 1 }
         : z
     )
-    .filter((z) => z.turnsRemaining > 0 || z.kind === 'fire_telegraph');
+    .filter((z) => z.turnsRemaining > 0 || z.kind === 'fire_telegraph' || z.kind === 'airstrike_telegraph');
+
+  // Detonate any pending Starscream Carpet Bombing for nextTeam at start of their turn!
+  detonateAirstrikesForTeam(state, nextTeam, events);
+  if (state.winner) return;
 
   // Trigger deterministic Random Board Events hook (Phase 5!)
   boardEventTurnHook?.(state, endingTeam, nextTeam, events);
@@ -1530,9 +1878,26 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
       return { id: p.id, dmg };
     });
 
-  // Player TF2 Engineer Turrets auto-fire at Boss/Minions at end of squad round!
+  // Player TF2 Engineer Turrets & Soundwave Laserbeak drones auto-fire at end of squad round!
   tickTurretsForTeam(state, 'white', events);
   if (state.winner) return;
+  tickLaserbeakDronesForTeam(state, 'white', events);
+  if (state.winner) return;
+
+  // TF2 Heavy Boss-Raid Option A Sandvich bonus: wounded Heavy ending turn while spun-up without acting restores +8 HP!
+  const heavyKing = getRaidHeroes(state).find(
+    (h) => resolvePieceUnitId(h) === 'tf2_heavy' && h.heavySpunUp && !h.hasActedThisTurn && h.hp > 0 && h.hp < h.maxHp
+  );
+  if (heavyKing) {
+    const heal = Math.min(8, heavyKing.maxHp - heavyKing.hp);
+    heavyKing.hp += heal;
+    events.push(
+      { type: 'vfx_burst', kind: 'medic_heal', pos: { ...heavyKing.pos } },
+      { type: 'floating_text', pos: { ...heavyKing.pos }, text: `БУТЕРБРОД! +${heal} HP`, color: 'lime' },
+      { type: 'sound', sfx: 'buffFestive', unitId: 'tf2_heavy', cue: 'heavy_sandvich' }
+    );
+    addLog(state, `Пулемётчик перекусил Бутербродом в Раскрутке (+${heal} HP)!`, 'ability');
+  }
 
   // Autonomous Player NPC Ally (Optimus Prime in Megatron Boss Raid) acts before Boss turn!
   executePlayerNpcAlliesTurn(state, events);
@@ -1560,6 +1925,10 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
   state.obstacles = state.obstacles
     .map((o) => ({ ...o, turnsRemaining: o.turnsRemaining - 1 }))
     .filter((o) => o.turnsRemaining > 0);
+
+  // Detonate Starscream's 1-turn Delayed Carpet Bombing at the START of the squad's next turn BEFORE expiring!
+  detonateAirstrikesForTeam(state, 'white', events);
+  if (state.winner) return;
 
   state.zones = (state.zones ?? [])
     .map((z) => ({ ...z, turnsRemaining: z.turnsRemaining - 1 }))
@@ -1613,6 +1982,9 @@ function finishBossRaidRound(state: GameState, events: GameEvent[]): void {
           text: `+${gained} HP`,
           color: 'lime',
         });
+        if (resolvePieceUnitId(target) === 'tf2_heavy') {
+          events.push({ type: 'sound', sfx: 'buffFestive', unitId: 'tf2_heavy', cue: 'heavy_sandvich' });
+        }
       }
     }
   }

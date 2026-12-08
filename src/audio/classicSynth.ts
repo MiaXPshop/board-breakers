@@ -114,19 +114,19 @@ export function playClassicSfx(
       noiseBurst(ctx, destination, t + 0.09, 0.24, 0.14, 980);
       break;
     case 'minigun':
-      // 3-phase rotary minigun: spin-up (0..0.30s) -> continuous hum + 8 heavy shots (0.30..1.04s) -> spin-down (1.04..1.32s)
-      tone(ctx, destination, 'sawtooth', 52, 210, t, 0.3, 0.09);
-      tone(ctx, destination, 'triangle', 104, 420, t, 0.3, 0.06);
-      noiseBurst(ctx, destination, t + 0.04, 0.24, 0.06, 1300);
-      tone(ctx, destination, 'sawtooth', 210, 204, t + 0.3, 0.74, 0.085);
-      tone(ctx, destination, 'triangle', 420, 408, t + 0.3, 0.74, 0.05);
-      [0.3, 0.39, 0.48, 0.57, 0.66, 0.75, 0.84, 0.93].forEach((off) => {
-        noiseBurst(ctx, destination, t + off, 0.06, 0.18, 2500);
-        tone(ctx, destination, 'sawtooth', 300, 74, t + off, 0.065, 0.15);
-        tone(ctx, destination, 'sine', 155, 46, t + off, 0.06, 0.14);
+      // Clean 3-phase rotary minigun without digital overload clicks
+      tone(ctx, destination, 'sawtooth', 52, 200, t, 0.28, 0.07);
+      tone(ctx, destination, 'triangle', 104, 400, t, 0.28, 0.045);
+      noiseBurst(ctx, destination, t + 0.03, 0.23, 0.045, 1300);
+      tone(ctx, destination, 'sawtooth', 200, 195, t + 0.28, 0.7, 0.065);
+      tone(ctx, destination, 'triangle', 400, 390, t + 0.28, 0.7, 0.04);
+      [0.28, 0.37, 0.46, 0.55, 0.64, 0.73, 0.82, 0.91].forEach((off) => {
+        noiseBurst(ctx, destination, t + off, 0.055, 0.13, 2200);
+        tone(ctx, destination, 'sawtooth', 280, 74, t + off, 0.06, 0.11);
+        tone(ctx, destination, 'sine', 150, 46, t + off, 0.055, 0.11);
       });
-      tone(ctx, destination, 'sawtooth', 204, 46, t + 1.04, 0.28, 0.08);
-      tone(ctx, destination, 'triangle', 408, 92, t + 1.04, 0.28, 0.045);
+      tone(ctx, destination, 'sawtooth', 195, 46, t + 0.98, 0.28, 0.06);
+      tone(ctx, destination, 'triangle', 390, 92, t + 0.98, 0.28, 0.035);
       break;
     case 'lightning':
       tone(ctx, destination, 'sawtooth', 1800, 320, t, 0.18, 0.14);
@@ -212,7 +212,9 @@ function noiseBurst(
   filter.frequency.setValueAtTime(cutoffHz, startTime);
 
   const gain = ctx.createGain();
-  gain.gain.setValueAtTime(volume, startTime);
+  const attack = Math.min(0.004, duration * 0.25);
+  gain.gain.setValueAtTime(0.0001, startTime);
+  gain.gain.linearRampToValueAtTime(volume, startTime + Math.max(0.003, attack));
   gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
   src.connect(filter);

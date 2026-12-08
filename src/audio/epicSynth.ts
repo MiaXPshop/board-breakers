@@ -219,22 +219,19 @@ export class EpicSynthEngine {
         break;
 
       case 'minigun':
-        // 3-phase rotary minigun:
-        // Phase 1 (0..0.30s): electric motor & 6-barrel cluster spin-up
-        this.filteredOsc(ctx, destination, 'sawtooth', 48, 215, t, 0.3, 0.16 * scale, 1400);
-        this.filteredOsc(ctx, destination, 'triangle', 96, 430, t, 0.3, 0.11 * scale, 2200);
-        this.filteredNoise(ctx, destination, rev, t + 0.02, 0.27, 0.12 * scale, 'bandpass', 1500, 1.8, 0.1);
-        // Phase 2 (0.30..1.04s): sustained full-RPM rotary hum + 8 dense heavy gunfire shots
-        this.filteredOsc(ctx, destination, 'sawtooth', 215, 210, t + 0.3, 0.74, 0.15 * scale, 1500);
-        this.filteredOsc(ctx, destination, 'triangle', 430, 420, t + 0.3, 0.74, 0.1 * scale, 2400);
-        [0.3, 0.39, 0.48, 0.57, 0.66, 0.75, 0.84, 0.93].forEach((off) => {
-          this.subPunch(ctx, destination, 185, 48, t + off, 0.08, 0.3 * scale);
-          this.filteredNoise(ctx, destination, rev, t + off, 0.07, 0.28 * scale, 'bandpass', 2100, 1.1, 0.18);
-          this.distortedSweep(ctx, destination, rev, 'sawtooth', 340, 82, t + off, 0.075, 0.18 * scale, 55, 0.12);
+        // Clean 3-phase rotary minigun (soft crescendo -> balanced punchy volley -> smooth spin-down)
+        this.filteredOsc(ctx, destination, 'sawtooth', 50, 205, t, 0.28, 0.11 * scale, 1300);
+        this.filteredOsc(ctx, destination, 'triangle', 100, 410, t, 0.28, 0.07 * scale, 2000);
+        this.filteredNoise(ctx, destination, rev, t + 0.02, 0.25, 0.08 * scale, 'bandpass', 1450, 1.8, 0.08);
+        this.filteredOsc(ctx, destination, 'sawtooth', 205, 198, t + 0.28, 0.72, 0.1 * scale, 1400);
+        this.filteredOsc(ctx, destination, 'triangle', 410, 396, t + 0.28, 0.72, 0.065 * scale, 2200);
+        [0.28, 0.37, 0.46, 0.55, 0.64, 0.73, 0.82, 0.91].forEach((off) => {
+          this.subPunch(ctx, destination, 170, 46, t + off, 0.075, 0.2 * scale);
+          this.filteredNoise(ctx, destination, rev, t + off, 0.065, 0.18 * scale, 'bandpass', 1950, 1.2, 0.14);
+          this.distortedSweep(ctx, destination, rev, 'sawtooth', 310, 82, t + off, 0.07, 0.12 * scale, 32, 0.1);
         });
-        // Phase 3 (1.04..1.34s): smooth rotary barrel spin-down tail
-        this.filteredOsc(ctx, destination, 'sawtooth', 210, 44, t + 1.04, 0.3, 0.14 * scale, 1200);
-        this.filteredOsc(ctx, destination, 'triangle', 420, 88, t + 1.04, 0.3, 0.09 * scale, 1800);
+        this.filteredOsc(ctx, destination, 'sawtooth', 198, 44, t + 1.0, 0.28, 0.09 * scale, 1100);
+        this.filteredOsc(ctx, destination, 'triangle', 396, 88, t + 1.0, 0.28, 0.055 * scale, 1700);
         break;
 
       case 'lightning':
@@ -462,7 +459,9 @@ export class EpicSynthEngine {
     filter.Q.value = q;
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, startTime);
+    const attack = Math.min(0.004, duration * 0.25);
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(volume, startTime + Math.max(0.003, attack));
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     src.connect(filter);

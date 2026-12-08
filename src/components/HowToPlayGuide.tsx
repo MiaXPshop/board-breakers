@@ -242,28 +242,20 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
             <div className="text-xs font-black text-sky-300">4. Звёздные войны</div>
             <ul className="mt-1 space-y-1">
               <li>
-                <strong className="text-bb-text">Штурмовик → Оби-Ван:</strong> Имперская выучка (первый
-                выстрел не отталкивает, КД 3) + Бластерный залп + Подавляющий огонь.
+                <strong className="text-bb-text">Штурмовик → Оби-Ван:</strong> Имперская выучка + Бластер E-11 +{' '}
+                <strong className="text-bb-text">Сектор перехвата</strong> (3-клеточная зона автоогня на 2 хода).
               </li>
               <li>
-                <strong className="text-bb-text">Чубакка:</strong> Шерсть вуки (иммунитет к отталкиванию) +
-                Арбалет вуки (прошивает 2 цели на линии) + Ярость вуки (атака + отброс).
+                <strong className="text-bb-text">Чубакка и Дарт Мол:</strong> пробивной Боукастер + Рёв вуки;{' '}
+                <strong className="text-bb-text">Вихрь двойного клинка</strong> (двойное рассечение 14+14, сбивает 2 уворота Санса!).
               </li>
               <li>
-                <strong className="text-bb-text">Дарт Мол:</strong> Двойной клинок (срезает смежную пешку
-                при взятии / +5 урона в рейде) + Акробатический рывок + Бросок меча (до 3 кл.).
+                <strong className="text-bb-text">Дарт Вейдер и Оби-Ван Кеноби:</strong> Удушье Силой + Толчок Силы +{' '}
+                <strong className="text-bb-text">Отражение Силы</strong> (рикошет первого дальнего удара/телеграфа обратно в врага!).
               </li>
               <li>
-                <strong className="text-bb-text">Дарт Вейдер:</strong> Тёмная сторона + Удушение Силой
-                + Бросок светового меча.
-              </li>
-              <li>
-                <strong className="text-bb-text">Оби-Ван Кеноби:</strong> Форма III Соресу (блок 1-й
-                дистанционной атаки раз в 3х) + Толчок Силой + Защита джедая (-70% урона / блок абилок).
-              </li>
-              <li>
-                <strong className="text-bb-text">Магистр Йода (Король):</strong> Мудрость Силы (1× спасение
-                с телепортом и иммунитет к контролю) + Атару-прыжок + Медитация Силы (сброс -1 КД + хил).
+                <strong className="text-bb-text">Магистр Йода (Король):</strong> Мудрость Силы (1× спасение) + Атару-прыжок + 2-шаговый{' '}
+                <strong className="text-bb-text">Контроль темпа Силы</strong> (перенос союзника + -2 КД и +14 HP).
               </li>
             </ul>
           </div>
@@ -272,29 +264,16 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
             <div className="text-xs font-black text-purple-300">5. Чёрный Орден</div>
             <ul className="mt-1 space-y-1">
               <li>
-                <strong className="text-bb-text">Аутрайдер → Корвус:</strong> Хищный стайный наскок +
-                Дикий выпад + Стая (бонус рядом с союзником).
+                <strong className="text-bb-text">Эбони Мо (Король):</strong> 2-шаговый{' '}
+                <strong className="text-bb-text">Телекинетический швырок</strong> — хватает валун, обсидиан или врага и швыряет до 3 клеток в цель!
               </li>
               <li>
-                <strong className="text-bb-text">Кулл Обсидиан:</strong> Титаническая броня (иммунитет к
-                отталкиванию и непрямым взрывам, пробивает Голиафа) + Цепной молот (притяжение) +
-                Сокрушение (AoE 3×3).
+                <strong className="text-bb-text">Корвус Глейв и Кулл Обсидиан:</strong> Бессмертная глефа (1× спасение) +{' '}
+                <strong className="text-bb-text">Проклятие глефы</strong> (+30% урона от всего отряда сквозь щиты); Цепь титана с ударной волной.
               </li>
               <li>
-                <strong className="text-bb-text">Проксима Миднайт:</strong> Копьё сверхновой (снижает КД
-                при взятии) + Бросок копья + Удар с разворота (бьёт 2 смежных врагов).
-              </li>
-              <li>
-                <strong className="text-bb-text">Супергигант:</strong> Паразит разума (запрет абилок) +
-                Ментальный взрыв (2 цели) + Подчинение (сдвиг врага на 1 клетку).
-              </li>
-              <li>
-                <strong className="text-bb-text">Корвус Глейв:</strong> Бессмертная глефа (1× возрождение
-                на 15 HP / 1 жизнь, пробивает броню) + Рассечение + Теневой рывок.
-              </li>
-              <li>
-                <strong className="text-bb-text">Эбони Мо (Король):</strong> Телекинетический барьер
-                (1× спасение) + Телекинез (переброс фигуры/обсидиана) + Гравитационный захват (стан).
+                <strong className="text-bb-text">Супергигант, Проксима, Аутрайдер:</strong> 2-шаговый{' '}
+                <strong className="text-bb-text">Ментальный контроль</strong> (швыряет миньонов в босса!), Копьё и стайные наскоки.
               </li>
             </ul>
           </div>
@@ -303,14 +282,15 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
             <div className="text-xs font-black text-blue-300">6–7. Мстители и Кибертрон</div>
             <ul className="mt-1 space-y-1">
               <li>
-                <strong className="text-bb-text">Мстители:</strong> Железный человек (Нано-броня + Унилуч),
-                Тор (пробивной Мьёльнир + Громсекира), Халк (Гамма-ярость), Доктор Стрэндж (спасительные
-                порталы!), Человек-паук и Человек-муравей.
+                <strong className="text-bb-text">Мстители:</strong> Железный человек (сквозной 6-кл. Унилуч), Тор (ветвящаяся{' '}
+                <strong className="text-bb-text">Цепная молния</strong> по 3 целям), Халк (Расколотая земля), Доктор Стрэндж (2-шаговый оранжевый{' '}
+                <strong className="text-bb-text">Рунический портал</strong>), Человек-паук (3 ловушки Липкой паутины) и Человек-муравей (
+                <strong className="text-bb-text">Квантовый мир</strong> — неуязвимость + усиление +16 на выходе!).
               </li>
               <li>
-                <strong className="text-bb-text">Кибертрон:</strong> Саундвейв (Звуковая волна + Лазербик),
-                Шоквейв (пробивной Орбитальный луч), Айронхайд (Бастион), Старскрим (срыв телеграфов),
-                Бамблби и Вехикон.
+                <strong className="text-bb-text">Кибертрон:</strong> Саундвейв (автономный дрон{' '}
+                <strong className="text-bb-text">Лазербик</strong> на доске!), Старскрим (отложенная{' '}
+                <strong className="text-bb-text">Ковровая бомбардировка</strong> на 34 ур. + срыв телеграфов), Шоквейв (Логическая мина +2 КД), Бамблби и Вехикон (L-дрифт объезд преград!), Айронхайд.
               </li>
             </ul>
           </div>
@@ -319,13 +299,13 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
             <div className="text-xs font-black text-emerald-300">8. Планета обезьян</div>
             <ul className="mt-1 space-y-1">
               <li>
-                <strong className="text-bb-text">Цезарь (Король):</strong> «Обезьяны вместе — сила!» (1×
-                спасение + аура соседям) + Боевой клич стаи (-1 КД союзникам) + Удар вожака.
+                <strong className="text-bb-text">Цезарь (Король):</strong> «Обезьяны вместе — сила!» +{' '}
+                <strong className="text-bb-text">Натиск стаи</strong> (-1 КД, +6 ATK и синхронный залп 2 союзников по боссу!).
               </li>
               <li>
-                <strong className="text-bb-text">Коба, Морис, Ноа, Ракета, Разведчик:</strong> пробивной
-                Трофейный автомат, Опека стаи (+12 HP и щит), орёл Сан-ди (срыв телеграфа сквозь стены) и
-                тактическая рокировка с Королём!
+                <strong className="text-bb-text">Ноа, Коба, Морис, Ракета, Разведчик:</strong>{' '}
+                <strong className="text-bb-text">Метка орла Сан-Ди</strong> (+35% урона от всей стаи!), Коба с{' '}
+                <strong className="text-bb-text">Кражей щита</strong> и Яростной контратакой, Защитный барьер Мориса на 2 хода.
               </li>
             </ul>
           </div>
@@ -334,13 +314,13 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
             <div className="text-xs font-black text-amber-300">9. Скибиди Туалеты</div>
             <ul className="mt-1 space-y-1">
               <li>
-                <strong className="text-bb-text">G-Man Скибиди (Король):</strong> Титановая живучесть (1×
-                спасение) + Двойной лазер из глаз + Командный рёв (-1 КД и срыв до 2 клеток телеграфа).
+                <strong className="text-bb-text">G-Man Скибиди (Король):</strong> Титановая живучесть + сквозной{' '}
+                <strong className="text-bb-text">Двойной сходящийся лазер</strong> + Командный рёв.
               </li>
               <li>
-                <strong className="text-bb-text">Скибиди-Пила, Броне-Скибиди, Учёный, Глитч, Обычный:</strong>{' '}
-                пробивной Вихрь пил, авторемонт Учёного (+5 HP/ход), Глитч-телепорт сквозь преграды и
-                Молниеносный рикошет (сбивает 2 уворота Санса!).
+                <strong className="text-bb-text">Глитч, Учёный, Пила, Броне-Скибиди:</strong> RGB{' '}
+                <strong className="text-bb-text">Глитч-голограмма</strong> (взрывается ЭМИ!), Учёный с Кислотной лужей и{' '}
+                <strong className="text-bb-text">Паразит-подрывом миньонов</strong> прямо в босса, Пила с огненными Полосами искр!
               </li>
             </ul>
           </div>
@@ -558,10 +538,10 @@ export const HowToPlayGuide: React.FC<HowToPlayGuideProps> = ({
               </p>
             </div>
             <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">
-              <div className="text-xs font-black text-purple-300">Мегатрон (2×2 • 210 HP) + NPC Оптимус Прайм</div>
+              <div className="text-xs font-black text-purple-300">Мегатрон (2×2 • 210 HP) + Союзник-Титан Оптимус Прайм (2×2 • 85 HP)</div>
               <p className="mt-1">
-                На вашей стороне автономно сражается <strong className="text-sky-300">NPC Оптимус Прайм</strong>{' '}
-                (Удар Матрицы каждые 3 хода сбивает Кибер-щит!). На Кошмаре пушка оставляет ЭМИ-зоны (+1 КД).
+                На вашей стороне автономно сражается <strong className="text-sky-300">2×2 Босс-союзник Оптимус Прайм</strong>{' '}
+                (Удар Матрицы каждые 3 хода сбивает Кибер-щит, не тратит ОД и не перекрывает Короля!). На Кошмаре пушка оставляет ЭМИ-зоны (+1 КД).
               </p>
             </div>
             <div className="rounded-xl border border-bb-border bg-bb-inset p-2.5">

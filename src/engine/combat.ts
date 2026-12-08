@@ -331,7 +331,17 @@ export function eliminateChessPiece(
   const aDef = attacker ? getPieceDef(attacker) : null;
   const boardSize = getBoardSize(state);
 
-  // 1. Holiday / temporary invulnerability
+  // 1. Holiday / temporary invulnerability & Ant-Man Quantum Realm!
+  if ((victim.quantumRealmTurns ?? 0) > 0) {
+    events.push(
+      { type: 'vfx_burst', kind: 'quantum_shrink', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'КВАНТОВЫЙ МИР!', color: 'cyan' },
+      { type: 'sound', sfx: 'dodge', unitId: victimUnit, cue: 'av_antman_quantum' }
+    );
+    addLog(state, `${vDef.name} в Квантовом мире — удар прошёл сквозь пустоту!`, 'ability');
+    return false;
+  }
+
   if ((victim.invulnerableTurns ?? 0) > 0) {
     events.push({
       type: 'floating_text',
@@ -341,6 +351,47 @@ export function eliminateChessPiece(
     });
     addLog(state, `${vDef.name} неуязвим на этот ход!`, 'ability');
     return false;
+  }
+
+  // 1.5. Obi-Wan Force Reflection: reflects 1st ranged / indirect strike straight back at attacker!
+  if (
+    (victim.forceReflectTurns ?? 0) > 0 &&
+    options.isIndirect &&
+    !options.isExplosion
+  ) {
+    victim.forceReflectTurns = 0;
+    events.push(
+      { type: 'vfx_burst', kind: 'force_reflect', pos: { ...victim.pos } },
+      { type: 'floating_text', pos: { ...victim.pos }, text: 'ОТРАЖЕНИЕ СИЛЫ!', color: 'cyan' },
+      { type: 'sound', sfx: 'laser', unitId: victimUnit, cue: 'sw_saber_blue' }
+    );
+    addLog(state, `${vDef.name} отразил дальнюю атаку Силой обратно в атакующего!`, 'ability');
+    if (attacker && attacker.id !== victim.id && state.pieces.some((p) => p.id === attacker.id)) {
+      events.push({
+        type: 'vfx_beam',
+        kind: 'saber_blue_arc',
+        from: { ...victim.pos },
+        to: { ...attacker.pos },
+      });
+      if (isKingUnit(attacker)) {
+        attacker.stunnedTurns = Math.max(attacker.stunnedTurns ?? 0, 1);
+        events.push({ type: 'floating_text', pos: { ...attacker.pos }, text: 'ОТРАЖЕНО • СТАН!', color: 'cyan' });
+      } else {
+        eliminateChessPiece(state, attacker, victim, events, 'Отражение Силы Оби-Вана', {
+          pierceArmor: true,
+        });
+      }
+    }
+    return false;
+  }
+
+  // Marked / Cursed targets (Eagle Mark / Glaive Curse) have their shields & armor pierced!
+  const effectivePierce =
+    Boolean(options.pierceArmor) ||
+    (victim.eagleMarkTurns ?? 0) > 0 ||
+    (victim.glaiveCurseTurns ?? 0) > 0;
+  if (effectivePierce && !options.pierceArmor) {
+    options = { ...options, pierceArmor: true };
   }
 
   // 2. TF2 Spy Disguise immunity (vulnerable ONLY to explosions)
@@ -584,6 +635,26 @@ export function eliminateChessPiece(
       `${vDef.name} потерял 1 жизнь (осталось ${victim.lives}/${victim.maxLives})!`,
       'damage'
     );
+    // Koba Ferocious Counterattack in Chess (if Koba survives a hit via 2 Lives / shield)
+    if (
+      (victim.kobaCounterTurns ?? 0) > 0 &&
+      attacker &&
+      attacker.id !== victim.id &&
+      state.pieces.some((p) => p.id === attacker.id)
+    ) {
+      victim.kobaCounterTurns = 0;
+      events.push(
+        { type: 'vfx_burst', kind: 'koba_counter', pos: { ...victim.pos } },
+        { type: 'vfx_beam', kind: 'koba_tracer_burst', from: { ...victim.pos }, to: { ...attacker.pos } },
+        { type: 'floating_text', pos: { ...victim.pos }, text: 'КОНТРАТАКА КОБЫ!', color: 'red' },
+        { type: 'sound', sfx: 'sniperShot', unitId: 'ape_koba', cue: 'ape_koba_rifle' }
+      );
+      if (isKingUnit(attacker)) {
+        attacker.stunnedTurns = Math.max(attacker.stunnedTurns ?? 0, 1);
+      } else {
+        eliminateChessPiece(state, attacker, victim, events, 'Контратака Кобы', { pierceArmor: true });
+      }
+    }
     return false;
   }
 
@@ -998,6 +1069,17 @@ export function damageHeroInRaid(
   const pierceShields = Boolean(options?.pierceShields);
 
   if (!instantKill) {
+    // Ant-Man Quantum Realm: completely miniature & invulnerable for 1 turn!
+    if ((hero.quantumRealmTurns ?? 0) > 0) {
+      events.push(
+        { type: 'vfx_burst', kind: 'quantum_shrink', pos: { ...hero.pos } },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'КВАНТОВЫЙ МИР!', color: 'cyan' },
+        { type: 'sound', sfx: 'dodge', unitId: heroUnit, cue: 'av_antman_quantum' }
+      );
+      addLog(state, `${heroDef.name} в Квантовом мире — атака «${sourceName}» прошла мимо!`, 'ability');
+      return false;
+    }
+
     // TF2 Spy Disguise: completely evades 1 boss telegraph attack!
     if (!pierceShields && heroUnit === 'tf2_spy' && (hero.disguisedTurns ?? 0) > 0) {
       hero.disguisedTurns = 0;
@@ -1238,6 +1320,18 @@ export function damageHeroInRaid(
       `${sourceName} нанёс ${effectiveAmount} урона герою ${heroDef.name} (${hero.hp}/${hero.maxHp} HP).`,
       'boss'
     );
+    // Koba Ferocious Counterattack in Boss Raid: surviving a hit triggers an immediate 18 piercing riposte!
+    if ((hero.kobaCounterTurns ?? 0) > 0 && state.boss && state.boss.hp > 0) {
+      hero.kobaCounterTurns = 0;
+      const bossTarget = { row: state.boss.pos.row, col: state.boss.pos.col };
+      events.push(
+        { type: 'vfx_burst', kind: 'koba_counter', pos: { ...hero.pos } },
+        { type: 'vfx_beam', kind: 'koba_tracer_burst', from: { ...hero.pos }, to: bossTarget },
+        { type: 'floating_text', pos: { ...hero.pos }, text: 'КОНТРАТАКА КОБЫ!', color: 'red' },
+        { type: 'sound', sfx: 'sniperShot', unitId: 'ape_koba', cue: 'ape_koba_rifle' }
+      );
+      damageBoss(state, 18, bossTarget, 'Яростная контратака Кобы', events, { pierceShield: true });
+    }
     return false;
   }
 
@@ -1374,6 +1468,27 @@ export function damageBoss(
   }
 
   let effectiveBossDmg = amount;
+  // Noa's Eagle Mark (+35% damage from all allies!) & Corvus's Glaive Curse (+30% damage!)
+  if (effectiveBossDmg > 0) {
+    if ((boss.eagleMarkTurns ?? 0) > 0) {
+      effectiveBossDmg = Math.max(1, Math.round(effectiveBossDmg * 1.35));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hitPos },
+        text: '🦅 +35%',
+        color: 'amber',
+      });
+    }
+    if ((boss.glaiveCurseTurns ?? 0) > 0) {
+      effectiveBossDmg = Math.max(1, Math.round(effectiveBossDmg * 1.3));
+      events.push({
+        type: 'floating_text',
+        pos: { ...hitPos },
+        text: '⚔️ +30%',
+        color: 'violet',
+      });
+    }
+  }
   if (boss.id === 'megatron' && (boss.cyberShieldTurns ?? 0) > 0 && amount > 0) {
     if (options?.shredCyberShield) {
       boss.cyberShieldTurns = 0;
@@ -1491,7 +1606,7 @@ export function damageBoss(
       { type: 'boss_phase', bossId: boss.id, phase: 2, pos: centerPos },
       { type: 'vfx_burst', kind: 'phase2', pos: centerPos },
       { type: 'floating_text', pos: centerPos, text: 'ФАЗА 2!', color: 'red' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'bossRoar', bossId: 'eye_of_cthulhu', cue: 'boss_eye' }
     );
     addLog(
       state,
@@ -1516,7 +1631,7 @@ export function damageBoss(
       { type: 'boss_phase', bossId: boss.id, phase: 2, pos: centerPos },
       { type: 'vfx_burst', kind: 'phase2', pos: centerPos },
       { type: 'floating_text', pos: centerPos, text: 'ФАЗА 2!', color: 'red' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'bossRoar', bossId: 'eye_of_cthulhu', cue: 'boss_eye' }
     );
     addLog(
       state,
@@ -1563,7 +1678,7 @@ export function damageBoss(
       { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
       { type: 'vfx_burst', kind: 'infinity_snap', pos: { ...boss.pos } },
       { type: 'floating_text', pos: { ...boss.pos }, text: `ЩЕЛЧОК: 0/${snapReq}`, color: 'amber' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'bossRoar', bossId: 'thanos', cue: 'boss_thanos_snap' }
     );
     addLog(
       state,
@@ -1586,7 +1701,7 @@ export function damageBoss(
       { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } },
       { type: 'vfx_burst', kind: 'cyber_shield', pos: { ...boss.pos } },
       { type: 'floating_text', pos: { ...boss.pos }, text: 'ДЕСЕПТИКОНЫ, В АТАКУ!', color: 'violet' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'bossRoar', bossId: 'megatron', cue: 'boss_megatron' }
     );
     addLog(
       state,
@@ -1608,7 +1723,7 @@ export function damageBoss(
       { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
       { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } },
       { type: 'floating_text', pos: { ...boss.pos }, text: 'БОЕВОЙ ТОПОР!', color: 'amber' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'bossRoar', bossId: 'king_kong', cue: 'boss_kong' }
     );
     addLog(
       state,
@@ -1629,7 +1744,7 @@ export function damageBoss(
       { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
       { type: 'vfx_burst', kind: 'thermonuclear', pos: { ...boss.pos } },
       { type: 'floating_text', pos: { ...boss.pos }, text: 'ТЕРМОЯДЕРНАЯ ФАЗА!', color: 'cyan' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'bossRoar', bossId: 'godzilla', cue: 'boss_godzilla' }
     );
     addLog(
       state,
@@ -1650,7 +1765,7 @@ export function damageBoss(
       { type: 'boss_phase', bossId: boss.id, phase: 2, pos: { ...boss.pos } },
       { type: 'vfx_burst', kind: 'phase2', pos: { ...boss.pos } },
       { type: 'floating_text', pos: { ...boss.pos }, text: 'ПЕРЕГРУЗКА ЯДРА!', color: 'cyan' },
-      { type: 'sound', sfx: 'bossRoar' }
+      { type: 'sound', sfx: 'bossRoar', bossId: 'titan_cameraman', cue: 'boss_titan_cameraman' }
     );
     addLog(
       state,
@@ -1729,6 +1844,14 @@ export function damageBossAlly(
   const allyDef = getPieceDef(ally);
   const allyUnit = resolvePieceUnitId(ally);
   let effectiveAmount = amount;
+  if ((ally.eagleMarkTurns ?? 0) > 0) {
+    effectiveAmount = Math.max(1, Math.round(effectiveAmount * 1.35));
+    events.push({ type: 'floating_text', pos: { ...ally.pos }, text: '🦅 +35%', color: 'amber' });
+  }
+  if ((ally.glaiveCurseTurns ?? 0) > 0) {
+    effectiveAmount = Math.max(1, Math.round(effectiveAmount * 1.3));
+    events.push({ type: 'floating_text', pos: { ...ally.pos }, text: '⚔️ +30%', color: 'violet' });
+  }
 
   if (allyUnit === 'vader' && (ally.sithArmorCd ?? 0) === 0) {
     effectiveAmount = Math.max(1, Math.round(effectiveAmount * 0.5));

@@ -274,6 +274,36 @@ Sources:
   Specs: 361.0 KB | Played once with 3.0s fade-in and 3.5s fade-out inside ChangelogModal only.
 
 -----------------------------------------------------------------
+2D. v1.5.0 POLISH PASS 5A — LIVE CC0 / PUBLIC DOMAIN CHARACTER & BOSS SFX PACK (public/audio/sfx/chars/, 24 MP3s, ~302 KB total)
+-----------------------------------------------------------------
+Mastered via ffmpeg (112 kbps, 44.1 kHz, 5ms click-free fade-in/out, peak-limited with zero clipping).
+Used alongside the 89 studio MP3s with per-hero/per-boss pitch (playbackRate) & EQ shaping:
+- heavy_spinup.mp3     — Kenney Sci-Fi Sounds (engineCircular_002, CC0) + rubberduck 100 CC0 SFX (switch_01, CC0)
+- heavy_sandvich.mp3   — StarNinjas 7 Eating Crunches (crunch.1 & crunch.3, CC0) + JaggedStone Magic Spell SFX (magical_1, CC0)
+- turret_burst.mp3     — Kenney Digital Audio (twoTone1, CC0) + Kenney Sci-Fi Sounds (laserSmall_002, CC0)
+- saber_swing.mp3      — aquinn Light Sabre Sounds (light_sabre2, CC0: https://opengameart.org/content/light-sabre-sounds)
+- blaster_bolt.mp3     — Kenney Sci-Fi Sounds (laserRetro_001 + laserSmall_000, CC0: https://opengameart.org/content/sci-fi-sounds)
+- force_push.mp3       — Kenney Sci-Fi Sounds (forceField_002, CC0) + rubberduck 80 CC0 RPG SFX (spell_01, CC0)
+- beast_roar.mp3       — rubberduck 80 CC0 Creature SFX (roar_01, CC0: https://opengameart.org/content/80-cc0-creature-sfx)
+- kaiju_roar.mp3       — trazzz123 CC0 Deep Monster Roar (monster_roar, CC0: https://opengameart.org/content/cc0-deep-monster-roar)
+- thunder_bolt.mp3     — rubberduck 100 CC0 SFX #2 (sfx100v2_thunder_01, CC0) + Kenney Digital Audio (zapThreeToneDown, CC0)
+- web_thwip.mp3        — rubberduck 80 CC0 RPG SFX (blade_02, CC0) + Kenney Sci-Fi Sounds (slime_000, CC0)
+- portal_chime.mp3     — JaggedStone Magic Spell SFX (magical_4, CC0: https://opengameart.org/content/magic-spell-sfx)
+- quantum_shift.mp3    — Kenney Digital Audio (phaseJump3, CC0) + Kenney Sci-Fi Sounds (forceField_004, CC0)
+- cyber_transform.mp3  — Kenney Sci-Fi Sounds (doorOpen_001 & doorClose_002, CC0) + rubberduck 100 CC0 SFX (metal_03, CC0)
+- jet_airstrike.mp3    — Kenney Sci-Fi Sounds (thrusterFire_002 + explosionCrunch_001, CC0)
+- eagle_screech.mp3    — U.S. National Park Service — Bald Eagle at Yellowstone National Park (Public Domain, PD-USGov-NPS)
+- rifle_burst.mp3      — Free Firearm Sound Library (CC0, rapid 4-round tactical burst derived from sniperShot_1/2)
+- chainsaw_whine.mp3   — natlapse ingame samples Audio (chainsaw, CC0) + Spring Spring Buzzsaw Sound Effect (saw, CC0)
+- glitch_stutter.mp3   — Kenney Sci-Fi Sounds (computerNoise_001, CC0) + xhunterko Static (ScatterNoise1, CC0)
+- acid_hiss.mp3        — rubberduck 80 CC0 RPG SFX (creature_slime_02, CC0) + rubberduck 100 CC0 SFX (splash_01, CC0)
+- energy_beam.mp3      — Kenney Sci-Fi Sounds (laserLarge_002 + spaceEngineLarge_001, CC0)
+- titan_hammer.mp3     — VishwaJai Blacksmith's Hammer (CC0) + Kenney Sci-Fi Sounds (lowFrequency_explosion_000, CC0)
+- infinity_snap.mp3    — rubberduck 80 CC0 RPG SFX (item_gem_02, CC0) + 100 CC0 SFX (metal_06, CC0) + Kenney lowFrequency_explosion_001 (CC0)
+- spear_whoosh.mp3     — rubberduck 80 CC0 RPG SFX (blade_01 + chain_02, CC0: https://opengameart.org/content/80-cc0-rpg-sfx)
+- matrix_chord.mp3     — JaggedStone Magic Spell SFX (magical_7, CC0) + Kenney Sci-Fi Sounds (spaceEngineLow_002, CC0)
+
+-----------------------------------------------------------------
 3. WEB AUDIO MASTERING BUS & CLASSIC PROFILE
 -----------------------------------------------------------------
 - 'classic' profile: Original synthesized retro SFX preserved intact (+12 new v1.2.1–v1.2.5 synths) in src/audio/classicSynth.ts.

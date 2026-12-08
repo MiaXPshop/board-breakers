@@ -123,12 +123,68 @@ export function isBossAt(boss: BossState | null, pos: Pos): boolean {
   );
 }
 
+export function getPieceCells(piece: Piece, size: number = BOARD_SIZE): Pos[] {
+  const w = Math.max(1, piece.width ?? 1);
+  const h = Math.max(1, piece.height ?? 1);
+  if (w === 1 && h === 1) return [{ ...piece.pos }];
+  const cells: Pos[] = [];
+  for (let r = piece.pos.row; r < piece.pos.row + h; r++) {
+    for (let c = piece.pos.col; c < piece.pos.col + w; c++) {
+      if (r >= 0 && r < size && c >= 0 && c < size) {
+        cells.push({ row: r, col: c });
+      }
+    }
+  }
+  return cells;
+}
+
+export function isPieceAt(piece: Piece, pos: Pos): boolean {
+  const w = Math.max(1, piece.width ?? 1);
+  const h = Math.max(1, piece.height ?? 1);
+  return (
+    pos.row >= piece.pos.row &&
+    pos.row < piece.pos.row + h &&
+    pos.col >= piece.pos.col &&
+    pos.col < piece.pos.col + w
+  );
+}
+
+export function getPieceCenter(piece: Piece): Pos {
+  const w = Math.max(1, piece.width ?? 1);
+  const h = Math.max(1, piece.height ?? 1);
+  return {
+    row: piece.pos.row + (h - 1) / 2,
+    col: piece.pos.col + (w - 1) / 2,
+  };
+}
+
+export function getPieceDistanceToPos(
+  piece: Piece,
+  target: Pos
+): { chebyshev: number; manhattan: number; closestCell: Pos } {
+  const cells = getPieceCells(piece, 12);
+  let best = cells[0] ?? piece.pos;
+  let bestCheb = chebyshevDist(best, target);
+  let bestManh = manhattanDist(best, target);
+  for (let i = 1; i < cells.length; i++) {
+    const c = cells[i];
+    const ch = chebyshevDist(c, target);
+    const mh = manhattanDist(c, target);
+    if (ch < bestCheb || (ch === bestCheb && mh < bestManh)) {
+      best = c;
+      bestCheb = ch;
+      bestManh = mh;
+    }
+  }
+  return { chebyshev: bestCheb, manhattan: bestManh, closestCell: best };
+}
+
 export function getPieceAt(state: GameState, pos: Pos): Piece | undefined {
-  return state.pieces.find((p) => samePos(p.pos, pos));
+  return state.pieces.find((p) => isPieceAt(p, pos));
 }
 
 export function getBossAllyAt(state: GameState, pos: Pos): Piece | undefined {
-  return state.pieces.find((p) => Boolean(p.isBossAlly) && samePos(p.pos, pos));
+  return state.pieces.find((p) => Boolean(p.isBossAlly) && isPieceAt(p, pos));
 }
 
 export function getRaidHeroes(state: GameState): Piece[] {
@@ -179,7 +235,33 @@ export function isCellFree(state: GameState, pos: Pos, ignorePieceId?: string): 
   if (hasZoneKindAt(state, pos, 'scorched_lava')) return false;
   if (state.minions.some((m) => samePos(m.pos, pos))) return false;
   if ((state.neutrals ?? []).some((n) => samePos(n.pos, pos))) return false;
-  if (state.pieces.some((p) => p.id !== ignorePieceId && samePos(p.pos, pos))) return false;
+  if (state.pieces.some((p) => p.id !== ignorePieceId && isPieceAt(p, pos))) return false;
+  return true;
+}
+
+export function isFootprintFree(
+  state: GameState,
+  topLeft: Pos,
+  width: number,
+  height: number,
+  ignorePieceId?: string
+): boolean {
+  const size = getBoardSize(state);
+  if (
+    topLeft.row < 0 ||
+    topLeft.col < 0 ||
+    topLeft.row + height > size ||
+    topLeft.col + width > size
+  ) {
+    return false;
+  }
+  for (let r = topLeft.row; r < topLeft.row + height; r++) {
+    for (let c = topLeft.col; c < topLeft.col + width; c++) {
+      if (!isCellFree(state, { row: r, col: c }, ignorePieceId)) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 

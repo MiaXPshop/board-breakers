@@ -390,6 +390,9 @@ const ThanosSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, clas
   const uid = useSvgUid('thanos');
   const auraId = `${uid}-aura`;
   const goldId = `${uid}-gold`;
+  const skinId = `${uid}-skin`;
+  const armorId = `${uid}-armor`;
+  const gauntletGlowId = `${uid}-gglow`;
 
   return (
     <svg
@@ -400,55 +403,140 @@ const ThanosSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, clas
       aria-label="Танос"
     >
       <defs>
-        <radialGradient id={auraId} cx="50%" cy="50%" r="52%">
-          <stop offset="0%" stopColor={phase === 2 ? '#facc15' : '#a855f7'} stopOpacity="0.55" />
-          <stop offset="60%" stopColor="#7e22ce" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+        <radialGradient id={auraId} cx="50%" cy="48%" r="54%">
+          <stop offset="0%" stopColor={phase === 2 ? '#facc15' : '#a855f7'} stopOpacity={phase === 2 ? '0.68' : '0.46'} />
+          <stop offset="58%" stopColor={phase === 2 ? '#9333ea' : '#581c87'} stopOpacity="0.24" />
+          <stop offset="100%" stopColor="#0f0722" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={goldId} x1="20" y1="16" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+        <linearGradient id={goldId} x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#fef08a" />
-          <stop offset="50%" stopColor="#eab308" />
-          <stop offset="100%" stopColor="#a16207" />
+          <stop offset="48%" stopColor="#eab308" />
+          <stop offset="100%" stopColor="#92400e" />
         </linearGradient>
+        <linearGradient id={skinId} x1="36" y1="20" x2="90" y2="78" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#a855f7" />
+          <stop offset="52%" stopColor="#7e22ce" />
+          <stop offset="100%" stopColor="#4c1d95" />
+        </linearGradient>
+        <linearGradient id={armorId} x1="14" y1="62" x2="114" y2="122" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#312e81" />
+          <stop offset="55%" stopColor="#1e1b4b" />
+          <stop offset="100%" stopColor="#09071a" />
+        </linearGradient>
+        <radialGradient id={gauntletGlowId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#fef08a" stopOpacity={phase === 2 ? '0.92' : '0.58'} />
+          <stop offset="55%" stopColor="#f59e0b" stopOpacity={phase === 2 ? '0.45' : '0.22'} />
+          <stop offset="100%" stopColor="#a855f7" stopOpacity="0" />
+        </radialGradient>
       </defs>
 
       <circle cx="64" cy="64" r="61" fill={`url(#${auraId})`} />
+
+      {/* Phase 2 cosmic energy lightning & floating shattered reality shards */}
+      {phase === 2 && (
+        <g>
+          <path d="M12 36 L26 24 L21 40 L34 32" stroke="#facc15" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M114 30 L100 22 L106 36 L94 28" stroke="#e879f9" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          <polygon points="15,60 22,52 24,64" fill="#f43f5e" fillOpacity="0.8" stroke="#fecdd3" strokeWidth="1.2" />
+          <polygon points="108,16 116,22 106,28" fill="#38bdf8" fillOpacity="0.8" stroke="#e0f2fe" strokeWidth="1.2" />
+        </g>
+      )}
+
+      {/* Massive Sculpted Titan Shoulders & Uru Warlord Chestplate */}
       <path
-        d="M14 116 L24 72 L104 72 L114 116 Q64 124 14 116 Z"
-        fill="#1e1b4b"
-        stroke={`url(#${goldId})`}
-        strokeWidth="3.5"
+        d="M8 118 L15 74 L30 62 H94 L110 74 L116 118 Q62 125 8 118 Z"
+        fill={`url(#${armorId})`}
+        stroke="#09071a"
+        strokeWidth="3"
+        strokeLinejoin="round"
       />
-      <path d="M36 74 L64 98 L92 74" stroke={`url(#${goldId})`} strokeWidth="5" fill="none" />
-      <rect x="38" y="24" width="52" height="52" rx="18" fill="#7e22ce" stroke="#4c1d95" strokeWidth="2.8" />
+      {/* Heavy angled golden warlord pauldrons */}
       <path
-        d="M36 44 C36 18 92 18 92 44 L86 35 L64 29 L42 35 Z"
+        d="M9 84 L18 62 L40 66 L36 88 L14 96 Z"
         fill={`url(#${goldId})`}
-        stroke="#713f12"
-        strokeWidth="2"
+        stroke="#451a03"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
       />
-      <polygon points="64,14 70,34 58,34" fill={`url(#${goldId})`} stroke="#713f12" strokeWidth="1.5" />
-      <rect x="47" y="45" width="11" height="4.5" rx="2" fill={phase === 2 ? '#fef08a' : '#38bdf8'} />
-      <rect x="70" y="45" width="11" height="4.5" rx="2" fill={phase === 2 ? '#fef08a' : '#38bdf8'} />
-      <path d="M52 60 H76" stroke="#3b0764" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M54 66 V74 M60 67 V75 M64 67 V75 M68 67 V75 M74 66 V74" stroke="#4c1d95" strokeWidth="2" strokeLinecap="round" />
-      <g transform="translate(80, 62)">
-        <rect
-          x="2"
-          y="10"
-          width="34"
-          height="42"
-          rx="10"
+      <path
+        d="M115 84 L106 62 L84 66 L88 88 L110 96 Z"
+        fill={`url(#${goldId})`}
+        stroke="#451a03"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      {/* Sculpted gold chest chevrons & royal gorget */}
+      <path d="M32 68 L62 92 L92 68 L86 84 L62 104 L38 84 Z" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M40 94 L62 112 L84 94" stroke={`url(#${goldId})`} strokeWidth="4.2" strokeLinecap="round" fill="none" />
+      <circle cx="62" cy="86" r="5" fill={phase === 2 ? '#fef08a' : '#a855f7'} stroke="#451a03" strokeWidth="1.8" />
+
+      {/* Thick neck & commanding Titan Head */}
+      <rect x="49" y="58" width="26" height="16" rx="5" fill="#581c87" stroke="#2e1065" strokeWidth="2" />
+      <path
+        d="M36 42 C36 22 47 15 62 15 C77 15 88 22 88 42 L85 59 C81 71 71 75 62 75 C53 75 43 71 39 59 Z"
+        fill={`url(#${skinId})`}
+        stroke="#2e1065"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      {/* Iconic Golden Crested War-Helmet framing brow & cheekbones */}
+      <path
+        d="M34 45 C34 19 46 11 62 11 C78 11 90 19 90 45 L83 34 L74 37 L62 29 L50 37 L41 34 Z"
+        fill={`url(#${goldId})`}
+        stroke="#451a03"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      {/* Cheek armor guards */}
+      <path d="M36 43 L43 44 L44 58 L38 56 Z" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="1.6" />
+      <path d="M88 43 L81 44 L80 58 L86 56 Z" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="1.6" />
+      {/* Center helmet finial */}
+      <polygon points="62,7 68,28 62,33 56,28" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="1.8" strokeLinejoin="round" />
+
+      {/* Heavy furrowed Titan brow & piercing glowing eyes */}
+      <path d="M44 41 L58 44.5 M80 41 L66 44.5" stroke="#2e1065" strokeWidth="3.4" strokeLinecap="round" />
+      <polygon points="46,45 57,46.5 55,50 47,49" fill={phase === 2 ? '#fef08a' : '#38bdf8'} stroke="#1e1b4b" strokeWidth="1" />
+      <polygon points="78,45 67,46.5 69,50 77,49" fill={phase === 2 ? '#fef08a' : '#38bdf8'} stroke="#1e1b4b" strokeWidth="1" />
+      {phase === 2 && (
+        <>
+          <circle cx="52" cy="47.5" r="1.8" fill="#ffffff" />
+          <circle cx="72" cy="47.5" r="1.8" fill="#ffffff" />
+        </>
+      )}
+      {/* Stern mouth & iconic grooved Titan chin */}
+      <path d="M51 58 Q62 55.5 73 58" stroke="#2e1065" strokeWidth="2.8" strokeLinecap="round" />
+      <path d="M50 63 V72 M55 64 V74 M60 64.5 V74.5 M64 64.5 V74.5 M69 64 V74 M74 63 V72" stroke="#3b0764" strokeWidth="2" strokeLinecap="round" />
+
+      {/* Raised Articulated Golden Infinity Gauntlet in Foreground with ALL 6 Glowing Faceted Stones! */}
+      <g transform="translate(76, 46)">
+        <circle cx="24" cy="34" r="30" fill={`url(#${gauntletGlowId})`} />
+        {/* Gauntlet cuff & forearm plating */}
+        <path
+          d="M8 46 L4 68 L40 68 L38 46 Z"
           fill={`url(#${goldId})`}
-          stroke="#713f12"
-          strokeWidth="2.2"
+          stroke="#451a03"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
         />
-        <circle cx="9" cy="18" r="3.4" fill="#a855f7" stroke="#ffffff" strokeWidth="0.9" />
-        <circle cx="16.5" cy="17" r="3.4" fill="#3b82f6" stroke="#ffffff" strokeWidth="0.9" />
-        <circle cx="24" cy="18" r="3.4" fill="#ef4444" stroke="#ffffff" strokeWidth="0.9" />
-        <circle cx="30.5" cy="21" r="3.2" fill="#f97316" stroke="#ffffff" strokeWidth="0.9" />
-        <circle cx="19" cy="31" r="5" fill="#facc15" stroke="#ffffff" strokeWidth="1.2" />
-        <circle cx="6.5" cy="31" r="3.4" fill="#22c55e" stroke="#ffffff" strokeWidth="0.9" />
+        {/* Articulated fingers & clenched fist */}
+        <rect x="6" y="14" width="8.5" height="22" rx="4" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="2" />
+        <rect x="14.5" y="10" width="9" height="25" rx="4" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="2" />
+        <rect x="23.5" y="11" width="9" height="24" rx="4" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="2" />
+        <rect x="32.5" y="16" width="8" height="21" rx="3.8" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="2" />
+        {/* Back-of-hand armor plate */}
+        <rect x="6" y="24" width="35" height="26" rx="8" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="2.3" />
+        {/* Thumb wrapped on left */}
+        <path d="M1 32 Q0 45 10 47 L13 38 Q7 36 8 30 Z" fill={`url(#${goldId})`} stroke="#451a03" strokeWidth="2" />
+        {/* 4 Knuckle Infinity Stones (Power, Space, Reality, Soul) */}
+        <ellipse cx="10.2" cy="25.5" rx="3.4" ry="4" fill="#a855f7" stroke="#ffffff" strokeWidth="1.2" />
+        <ellipse cx="19" cy="24.2" rx="3.5" ry="4.2" fill="#3b82f6" stroke="#ffffff" strokeWidth="1.2" />
+        <ellipse cx="28" cy="24.6" rx="3.5" ry="4.2" fill="#ef4444" stroke="#ffffff" strokeWidth="1.2" />
+        <ellipse cx="36.2" cy="27.2" rx="3.2" ry="3.8" fill="#f97316" stroke="#ffffff" strokeWidth="1.2" />
+        {/* Time Stone on thumb */}
+        <ellipse cx="6.2" cy="39.5" rx="3.2" ry="3.8" fill="#22c55e" stroke="#ffffff" strokeWidth="1.2" />
+        {/* Center Mind Stone in ornate bezel */}
+        <circle cx="23.5" cy="38" r="6.2" fill="#facc15" stroke="#ffffff" strokeWidth="1.6" />
+        <circle cx="23.5" cy="38" r="2.6" fill="#ffffff" />
       </g>
     </svg>
   );
@@ -479,50 +567,129 @@ export const RealityDebrisIcon: React.FC<{ className?: string }> = ({ className 
   );
 };
 
-/** Boss #6 — Megatron (Cybertron, 2x2) with Fusion Cannon & Decepticon crest */
+/** Boss #6 — Megatron (Cybertron, 2x2) with menacing layered armor, Fusion Cannon & Dark Energon Phase 2 */
 const MegatronSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ phase, className }) => {
   const armorId = useSvgUid('megatron-armor');
+  const darkArmorId = useSvgUid('megatron-dark');
   const cannonId = useSvgUid('megatron-cannon');
   const auraId = useSvgUid('megatron-aura');
+  const plasmaId = useSvgUid('megatron-plasma');
 
   return (
-    <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Мегатрон">
       <defs>
-        <radialGradient id={auraId} cx="50%" cy="48%" r="52%">
-          <stop offset="0%" stopColor={phase === 2 ? '#e879f9' : '#a855f7'} stopOpacity="0.52" />
-          <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+        <radialGradient id={auraId} cx="50%" cy="48%" r="54%">
+          <stop offset="0%" stopColor={phase === 2 ? '#e879f9' : '#9333ea'} stopOpacity={phase === 2 ? '0.68' : '0.45'} />
+          <stop offset="60%" stopColor="#3b0764" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#09071a" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={armorId} x1="20" y1="14" x2="108" y2="114" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#f1f5f9" />
-          <stop offset="50%" stopColor="#94a3b8" />
+        <linearGradient id={armorId} x1="16" y1="12" x2="108" y2="118" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#f8fafc" />
+          <stop offset="45%" stopColor="#94a3b8" />
           <stop offset="100%" stopColor="#334155" />
         </linearGradient>
-        <linearGradient id={cannonId} x1="86" y1="42" x2="120" y2="96" gradientUnits="userSpaceOnUse">
+        <linearGradient id={darkArmorId} x1="20" y1="54" x2="108" y2="120" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#475569" />
           <stop offset="55%" stopColor="#1e293b" />
-          <stop offset="100%" stopColor="#0f172a" />
+          <stop offset="100%" stopColor="#090d16" />
         </linearGradient>
+        <linearGradient id={cannonId} x1="80" y1="30" x2="124" y2="104" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#64748b" />
+          <stop offset="45%" stopColor="#1e293b" />
+          <stop offset="100%" stopColor="#020617" />
+        </linearGradient>
+        <radialGradient id={plasmaId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="45%" stopColor={phase === 2 ? '#fb7185' : '#e879f9'} />
+          <stop offset="100%" stopColor="#7e22ce" stopOpacity="0" />
+        </radialGradient>
       </defs>
 
-      <circle cx="64" cy="64" r="60" fill={`url(#${auraId})`} />
-      {/* Massive Decepticon pauldrons */}
-      <path d="M16 112 L24 68 L44 60 H84 L104 68 L112 112 Z" fill={`url(#${armorId})`} stroke="#1e293b" strokeWidth="3" />
-      {/* Decepticon chest core */}
-      <polygon points="52,72 76,72 70,96 64,102 58,96" fill="#581c87" stroke="#c084fc" strokeWidth="2.4" />
-      <circle cx="64" cy="84" r="6" fill={phase === 2 ? '#f43f5e' : '#e879f9'} />
+      <circle cx="64" cy="64" r="61" fill={`url(#${auraId})`} />
 
-      {/* Bucket Helmet & metallic face */}
-      <path d="M36 48 C36 22, 46 14, 64 14 C82 14, 92 22, 92 48 L88 66 H40 Z" fill={`url(#${armorId})`} stroke="#1e293b" strokeWidth="3" />
-      <polygon points="44,32 84,32 80,64 64,70 48,64" fill="#cbd5e1" stroke="#475569" strokeWidth="2" />
-      <path d="M46 34 L61 40 M82 34 L67 40" stroke="#1e293b" strokeWidth="3.5" strokeLinecap="round" />
-      <polygon points="48,41 59,43 57,47 48,46" fill={phase === 2 ? '#fb7185' : '#ef4444'} />
-      <polygon points="80,41 69,43 71,47 80,46" fill={phase === 2 ? '#fb7185' : '#ef4444'} />
-      <path d="M54 57 H74" stroke="#334155" strokeWidth="2.8" strokeLinecap="round" />
+      {/* Phase 2 Dark Energon crackling EMP arcs */}
+      {phase === 2 && (
+        <g>
+          <path d="M12 42 L24 30 L18 46 L31 38" stroke="#e879f9" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M98 14 L112 24 L103 28 L118 38" stroke="#fb7185" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      )}
 
-      {/* Right-arm Fusion Cannon */}
-      <rect x="92" y="42" width="24" height="54" rx="6" fill={`url(#${cannonId})`} stroke="#a855f7" strokeWidth="2.5" />
-      <ellipse cx="104" cy="46" rx="7" ry="4" fill={phase === 2 ? '#f43f5e' : '#c084fc'} />
-      <rect x="97" y="56" width="14" height="6" rx="2" fill="#e879f9" fillOpacity="0.8" />
+      {/* Jagged Back Wing Pylons / Exhaust Spikes */}
+      <polygon points="18,68 10,36 34,56" fill={`url(#${darkArmorId})`} stroke="#0f172a" strokeWidth="2.2" strokeLinejoin="round" />
+      <polygon points="102,68 110,36 86,56" fill={`url(#${darkArmorId})`} stroke="#0f172a" strokeWidth="2.2" strokeLinejoin="round" />
+
+      {/* Towering Armored Decepticon Shoulders & Layered Chest */}
+      <path
+        d="M8 118 L14 68 L34 56 H86 L104 68 L110 118 Z"
+        fill={`url(#${armorId})`}
+        stroke="#0f172a"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      {/* Heavy spiked titanium shoulder pauldrons */}
+      <path d="M6 86 L14 60 L38 66 L32 90 L12 96 Z" fill={`url(#${darkArmorId})`} stroke="#94a3b8" strokeWidth="2.2" strokeLinejoin="round" />
+      <path d="M108 86 L100 60 L78 66 L84 90 L104 96 Z" fill={`url(#${darkArmorId})`} stroke="#94a3b8" strokeWidth="2.2" strokeLinejoin="round" />
+      {/* Angular chest vents & armored ribs */}
+      <path d="M28 74 L46 82 L44 108 L22 104 Z" fill={`url(#${darkArmorId})`} stroke="#0f172a" strokeWidth="2" />
+      <path d="M92 74 L74 82 L76 108 L98 104 Z" fill={`url(#${darkArmorId})`} stroke="#0f172a" strokeWidth="2" />
+      {/* Glowing Decepticon Chest Insignia & Dark Energon Core */}
+      <polygon points="46,70 74,70 69,96 60,104 51,96" fill="#3b0764" stroke="#c084fc" strokeWidth="2.4" strokeLinejoin="round" />
+      <polygon points="52,75 68,75 64,92 60,96 56,92" fill="#7e22ce" />
+      <polygon points="60,76 66,85 60,94 54,85" fill={phase === 2 ? '#fb7185' : '#e879f9'} />
+      <circle cx="60" cy="85" r="3" fill="#ffffff" />
+      {phase === 2 && (
+        <path d="M32 82 L44 92 M88 82 L76 92 M40 108 L54 100 M80 108 L66 100" stroke="#e879f9" strokeWidth="2.2" strokeLinecap="round" />
+      )}
+
+      {/* Iconic Bucket-Crest Cybertronian Warlord Helmet */}
+      <path
+        d="M32 48 L34 22 L46 12 H74 L86 22 L88 48 L82 67 H38 Z"
+        fill={`url(#${armorId})`}
+        stroke="#0f172a"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      {/* Sharp forehead crest & brow vents */}
+      <polygon points="52,11 68,11 65,30 55,30" fill={`url(#${darkArmorId})`} stroke="#cbd5e1" strokeWidth="1.6" />
+      <path d="M34 30 L46 34 M86 30 L74 34" stroke="#334155" strokeWidth="2.4" />
+      {/* Sneering metallic face */}
+      <polygon points="41,30 79,30 76,62 60,69 44,62" fill="#cbd5e1" stroke="#334155" strokeWidth="2" strokeLinejoin="round" />
+      {/* Heavy menacing brow & burning crimson optics */}
+      <path d="M42 35 L58 41 M78 35 L62 41" stroke="#0f172a" strokeWidth="3.8" strokeLinecap="round" />
+      <polygon points="44,41.5 56.5,43.5 54.5,48 44.5,46.5" fill={phase === 2 ? '#fb7185' : '#ef4444'} stroke="#0f172a" strokeWidth="1" />
+      <polygon points="76,41.5 63.5,43.5 65.5,48 75.5,46.5" fill={phase === 2 ? '#fb7185' : '#ef4444'} stroke="#0f172a" strokeWidth="1" />
+      <circle cx="51" cy="45" r="1.4" fill="#ffffff" />
+      <circle cx="69" cy="45" r="1.4" fill="#ffffff" />
+      {/* Cheek plates & ruthless bared-teeth grimace */}
+      <path d="M44 52 L50 56 H70 L76 52" stroke="#475569" strokeWidth="2" />
+      <rect x="50" y="55.5" width="20" height="6" rx="1.5" fill="#1e293b" stroke="#0f172a" strokeWidth="1.4" />
+      <line x1="54" y1="56" x2="54" y2="61" stroke="#e2e8f0" strokeWidth="1.5" />
+      <line x1="60" y1="56" x2="60" y2="61" stroke="#e2e8f0" strokeWidth="1.5" />
+      <line x1="66" y1="56" x2="66" y2="61" stroke="#e2e8f0" strokeWidth="1.5" />
+
+      {/* Massive Forearm-Mounted Fusion Cannon with Glowing Unstable Plasma Muzzle */}
+      <g transform="translate(82, 32)">
+        <circle cx="20" cy="14" r={phase === 2 ? '24' : '16'} fill={`url(#${plasmaId})`} />
+        {/* Outer cannon housing & cooling fins */}
+        <path
+          d="M8 14 L12 4 H28 L32 14 L35 66 L29 74 H11 L5 66 Z"
+          fill={`url(#${cannonId})`}
+          stroke="#a855f7"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <line x1="7" y1="26" x2="33" y2="26" stroke="#64748b" strokeWidth="2.2" />
+        <line x1="7" y1="42" x2="33" y2="42" stroke="#64748b" strokeWidth="2.2" />
+        <line x1="7" y1="56" x2="33" y2="56" stroke="#64748b" strokeWidth="2.2" />
+        {/* Glowing plasma charging coils */}
+        <rect x="13" y="29" width="14" height="10" rx="2.5" fill={phase === 2 ? '#f43f5e' : '#c084fc'} stroke="#f5d0fe" strokeWidth="1.2" />
+        <rect x="15" y="45" width="10" height="8" rx="2" fill="#a855f7" stroke="#e879f9" strokeWidth="1" />
+        {/* Muzzle aperture flare */}
+        <ellipse cx="20" cy="10" rx="9" ry="5" fill="#1e1b4b" stroke="#e879f9" strokeWidth="2" />
+        <ellipse cx="20" cy="10" rx="5.5" ry="3" fill={phase === 2 ? '#fb7185' : '#e879f9'} />
+        <ellipse cx="20" cy="10" rx="2.5" ry="1.4" fill="#ffffff" />
+      </g>
     </svg>
   );
 };
@@ -782,7 +949,8 @@ const TitanCameramanSvg: React.FC<{ phase: 1 | 2; className?: string }> = ({ pha
 };
 
 /**
- * Giant Playable 2×2 Optimus Prime Titan Sprite for the 50/50 Secret Titan Mode.
+ * Giant 2×2 Optimus Prime Titan Sprite (used for both the 2×2 Allied Boss in Megatron Raid
+ * and the 50/50 Secret Titan Mode). Matches the visual scale and detail of MegatronSvg.
  * Uses React useId() for all gradients.
  */
 export const OptimusTitanSprite: React.FC<{ className?: string; matrixCharged?: boolean }> = ({
@@ -793,60 +961,128 @@ export const OptimusTitanSprite: React.FC<{ className?: string; matrixCharged?: 
   const auraId = `${uid}-aura`;
   const redId = `${uid}-red`;
   const blueId = `${uid}-blue`;
+  const metalId = `${uid}-metal`;
   const matrixId = `${uid}-matrix`;
+  const axeId = `${uid}-axe`;
 
   return (
     <svg viewBox="0 0 128 128" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Титан Оптимус Прайм">
       <defs>
-        <radialGradient id={auraId} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor={matrixCharged ? '#38bdf8' : '#f59e0b'} stopOpacity="0.5" />
-          <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0" />
+        <radialGradient id={auraId} cx="50%" cy="48%" r="54%">
+          <stop offset="0%" stopColor={matrixCharged ? '#fde047' : '#38bdf8'} stopOpacity={matrixCharged ? '0.62' : '0.42'} />
+          <stop offset="60%" stopColor="#1d4ed8" stopOpacity="0.2" />
+          <stop offset="100%" stopColor="#081228" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={redId} x1="20" y1="54" x2="108" y2="116" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ef4444" />
-          <stop offset="60%" stopColor="#dc2626" />
+        <linearGradient id={redId} x1="18" y1="54" x2="110" y2="118" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#f87171" />
+          <stop offset="48%" stopColor="#dc2626" />
           <stop offset="100%" stopColor="#7f1d1d" />
         </linearGradient>
-        <linearGradient id={blueId} x1="34" y1="10" x2="94" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#3b82f6" />
-          <stop offset="65%" stopColor="#1d4ed8" />
+        <linearGradient id={blueId} x1="30" y1="10" x2="98" y2="66" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38bdf8" />
+          <stop offset="50%" stopColor="#2563eb" />
           <stop offset="100%" stopColor="#1e3a8a" />
+        </linearGradient>
+        <linearGradient id={metalId} x1="14" y1="20" x2="114" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#f8fafc" />
+          <stop offset="55%" stopColor="#94a3b8" />
+          <stop offset="100%" stopColor="#334155" />
         </linearGradient>
         <radialGradient id={matrixId} cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="50%" stopColor="#38bdf8" />
-          <stop offset="100%" stopColor="#2563eb" />
+          <stop offset="45%" stopColor={matrixCharged ? '#fde047' : '#38bdf8'} />
+          <stop offset="100%" stopColor={matrixCharged ? '#f59e0b' : '#2563eb'} />
         </radialGradient>
+        <linearGradient id={axeId} x1="94" y1="52" x2="126" y2="108" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fef08a" />
+          <stop offset="45%" stopColor="#f97316" />
+          <stop offset="100%" stopColor="#dc2626" />
+        </linearGradient>
       </defs>
 
       <circle cx="64" cy="64" r="61" fill={`url(#${auraId})`} />
 
-      {/* Exhaust smokestacks + Energon Axe glow */}
-      <rect x="14" y="28" width="9" height="44" rx="3" fill="#cbd5e1" stroke="#475569" strokeWidth="2" />
-      <rect x="105" y="28" width="9" height="44" rx="3" fill="#cbd5e1" stroke="#475569" strokeWidth="2" />
-      <path d="M108 72 L124 88 L112 108 L102 92 Z" fill="#f97316" fillOpacity="0.88" stroke="#fef08a" strokeWidth="2" />
+      {/* Chrome Exhaust Smokestacks rising behind pauldrons */}
+      <rect x="13" y="20" width="9" height="48" rx="3" fill={`url(#${metalId})`} stroke="#0f172a" strokeWidth="2.2" />
+      <rect x="106" y="20" width="9" height="48" rx="3" fill={`url(#${metalId})`} stroke="#0f172a" strokeWidth="2.2" />
+      <line x1="15.5" y1="24" x2="15.5" y2="64" stroke="#ffffff" strokeOpacity="0.6" strokeWidth="1.5" />
+      <line x1="108.5" y1="24" x2="108.5" y2="64" stroke="#ffffff" strokeOpacity="0.6" strokeWidth="1.5" />
 
-      {/* Massive Red Autobot Chest & Windshield Windows */}
-      <path d="M22 114 L26 60 L102 60 L106 114 Z" fill={`url(#${redId})`} stroke="#fca5a5" strokeWidth="2.6" strokeLinejoin="round" />
-      <rect x="33" y="68" width="24" height="19" rx="3" fill="#0ea5e9" fillOpacity="0.75" stroke="#e0f2fe" strokeWidth="2" />
-      <rect x="71" y="68" width="24" height="19" rx="3" fill="#0ea5e9" fillOpacity="0.75" stroke="#e0f2fe" strokeWidth="2" />
+      {/* Left Ion Blaster silhouette */}
+      <rect x="5" y="72" width="14" height="34" rx="3" fill="#1e293b" stroke="#38bdf8" strokeWidth="2" />
+      <rect x="8" y="66" width="8" height="8" rx="1.5" fill="#38bdf8" />
 
-      {/* Matrix of Leadership Core in Chest */}
-      <polygon points="64,72 74,84 64,96 54,84" fill="#fbbf24" stroke="#fef08a" strokeWidth="1.8" />
-      <circle cx="64" cy="84" r="5.5" fill={`url(#${matrixId})`} />
+      {/* Blazing Orange Energon Battle Axe on Right Arm */}
+      <path
+        d="M104 62 L125 76 C127 89 122 103 111 112 L98 94 Z"
+        fill={`url(#${axeId})`}
+        stroke="#fef08a"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <path d="M106 72 L119 82 L111 100" stroke="#ffffff" strokeOpacity="0.8" strokeWidth="2" strokeLinecap="round" fill="none" />
 
-      {/* Iconic Blue Optimus Helmet & Ear Antennae */}
-      <polygon points="36,44 31,14 44,28" fill={`url(#${blueId})`} stroke="#93c5fd" strokeWidth="1.8" />
-      <polygon points="92,44 97,14 84,28" fill={`url(#${blueId})`} stroke="#93c5fd" strokeWidth="1.8" />
-      <path d="M40 24 L64 12 L88 24 L84 56 L64 62 L44 56 Z" fill={`url(#${blueId})`} stroke="#bfdbfe" strokeWidth="2.4" strokeLinejoin="round" />
-      {/* Center Crest */}
-      <polygon points="64,10 69,28 59,28" fill="#cbd5e1" stroke="#f8fafc" strokeWidth="1.2" />
-      {/* Glowing Cyan Autobot Optics */}
-      <polygon points="46,35 59,37 56,41 47,40" fill="#38bdf8" />
-      <polygon points="82,35 69,37 72,41 81,40" fill="#38bdf8" />
-      {/* Iconic Silver Battle Faceplate */}
-      <polygon points="48,44 64,41 80,44 76,58 64,61 52,58" fill="#cbd5e1" stroke="#475569" strokeWidth="1.8" />
-      <line x1="64" y1="42" x2="64" y2="60" stroke="#64748b" strokeWidth="1.6" />
+      {/* Massive Heroic Red Truck-Cab Chest & Articulated Blue Shoulder Pauldrons */}
+      <path
+        d="M14 118 L20 60 H108 L114 118 Z"
+        fill={`url(#${redId})`}
+        stroke="#0f172a"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      {/* Heavy armored pauldrons */}
+      <path d="M10 88 L16 60 L34 62 L30 92 L12 96 Z" fill={`url(#${blueId})`} stroke="#0f172a" strokeWidth="2.4" strokeLinejoin="round" />
+      <path d="M118 88 L112 60 L94 62 L98 92 L116 96 Z" fill={`url(#${blueId})`} stroke="#0f172a" strokeWidth="2.4" strokeLinejoin="round" />
+      {/* Silver waist grill */}
+      <rect x="44" y="100" width="40" height="16" rx="2.5" fill={`url(#${metalId})`} stroke="#0f172a" strokeWidth="2" />
+      <line x1="49" y1="104.5" x2="79" y2="104.5" stroke="#334155" strokeWidth="2" />
+      <line x1="49" y1="109.5" x2="79" y2="109.5" stroke="#334155" strokeWidth="2" />
+
+      {/* Gleaming Cyan Cab Windshield Plates */}
+      <rect x="30" y="67" width="26" height="22" rx="3" fill="#0ea5e9" stroke="#e0f2fe" strokeWidth="2.2" />
+      <rect x="72" y="67" width="26" height="22" rx="3" fill="#0ea5e9" stroke="#e0f2fe" strokeWidth="2.2" />
+      <path d="M34 72 L46 72 L36 84 Z M76 72 L88 72 L78 84 Z" fill="#e0f2fe" fillOpacity="0.45" />
+
+      {/* Glowing Golden Matrix of Leadership Chamber in Center Chest! */}
+      <polygon
+        points="64,66 78,80 64,95 50,80"
+        fill="#f59e0b"
+        stroke={matrixCharged ? '#ffffff' : '#fef08a'}
+        strokeWidth={matrixCharged ? '2.6' : '2'}
+        strokeLinejoin="round"
+      />
+      <circle cx="64" cy="80" r={matrixCharged ? '8.5' : '6.5'} fill={`url(#${matrixId})`} />
+      {matrixCharged && (
+        <circle cx="64" cy="80" r="14" stroke="#fde047" strokeOpacity="0.85" strokeWidth="2" strokeDasharray="5 4" />
+      )}
+
+      {/* Iconic Blue Optimus Prime Helmet, Twin Antennae & Chrome Crest */}
+      <polygon points="36,46 30,11 45,27" fill={`url(#${blueId})`} stroke="#0f172a" strokeWidth="2.2" strokeLinejoin="round" />
+      <polygon points="92,46 98,11 83,27" fill={`url(#${blueId})`} stroke="#0f172a" strokeWidth="2.2" strokeLinejoin="round" />
+      <path
+        d="M38 24 L52 12 H76 L90 24 L86 58 L64 64 L42 58 Z"
+        fill={`url(#${blueId})`}
+        stroke="#0f172a"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      {/* Central metallic forehead crest */}
+      <polygon points="64,9 70,29 64,33 58,29" fill={`url(#${metalId})`} stroke="#0f172a" strokeWidth="1.6" strokeLinejoin="round" />
+      {/* Glowing Sky-Blue Autobot Optics */}
+      <polygon points="45,34 59,36.5 56,41.5 46,40" fill="#38bdf8" stroke="#0f172a" strokeWidth="1.2" />
+      <polygon points="83,34 69,36.5 72,41.5 82,40" fill="#38bdf8" stroke="#0f172a" strokeWidth="1.2" />
+      <circle cx="52" cy="38" r="1.4" fill="#ffffff" />
+      <circle cx="76" cy="38" r="1.4" fill="#ffffff" />
+      {/* Iconic Sculpted Silver Battle Faceplate */}
+      <polygon
+        points="46,44 64,40.5 82,44 77,59 64,63 51,59"
+        fill={`url(#${metalId})`}
+        stroke="#0f172a"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <line x1="64" y1="41" x2="64" y2="62" stroke="#475569" strokeWidth="1.8" />
+      <path d="M51 51 L60 53 M77 51 L68 53" stroke="#64748b" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 };

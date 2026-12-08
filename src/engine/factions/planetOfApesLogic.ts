@@ -50,8 +50,9 @@ function getApeAttackBonus(state: GameState, piece: Piece): number {
       chebyshevDist(ally.pos, piece.pos) === 1
   );
   if (hasCaesarAdj) bonus += 3;
-  // Caesar War Cry active rally
+  // Caesar War Cry active rally / Pack Onslaught
   if ((piece.caesarRallyTurns ?? 0) > 0) bonus += 5;
+  if ((piece.packOnslaughtTurns ?? 0) > 0) bonus += 6;
   // Rocket Loyal Bond: +4 when within radius 2 of any ally
   if (resolvePieceUnitId(piece) === 'ape_rocket') {
     const hasAllyNear = state.pieces.some(
@@ -297,8 +298,8 @@ export function planetOfApesAbilityExecutor(
     case 'ape_spear_throw': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'energy_spear', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'harpoon' }
+        { type: 'vfx_beam', kind: 'ape_spear', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: 'harpoon', unitId: 'ape_scout', abilityId: 'ape_spear_throw', cue: 'ape_spear' }
       );
       if (isBossMode) {
         const dmg = (abilityDef.bossDamage ?? 16) + bonusAtk;
@@ -383,8 +384,8 @@ export function planetOfApesAbilityExecutor(
     case 'ape_crushing_slam': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_burst', kind: 'gamma_smash', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'explosion' }
+        { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'explosion', unitId: 'ape_morris', abilityId: 'ape_crushing_slam', cue: 'ape_morris_barrier' }
       );
       const obs = getObstacleAt(state, targetPos);
       if (obs) {
@@ -423,8 +424,8 @@ export function planetOfApesAbilityExecutor(
 
     case 'ape_pack_shelter': {
       events.push(
-        { type: 'vfx_burst', kind: 'jedi_guard', pos: { ...piece.pos } },
-        { type: 'sound', sfx: 'buffFestive' }
+        { type: 'vfx_burst', kind: 'morris_barrier', pos: { ...piece.pos } },
+        { type: 'sound', sfx: 'buffFestive', unitId: 'ape_morris', abilityId: 'ape_pack_shelter', cue: 'ape_morris_barrier' }
       );
       if (isBossMode) {
         const healAmt = abilityDef.raidHeal ?? 12;
@@ -432,28 +433,31 @@ export function planetOfApesAbilityExecutor(
           (u) => chebyshevDist(piece.pos, u.pos) <= 2
         );
         for (const u of allies) {
-          u.damageShieldTurns = Math.max(u.damageShieldTurns ?? 0, 1);
+          u.damageShieldTurns = Math.max(u.damageShieldTurns ?? 0, 2);
           const healed = Math.min(u.maxHp - u.hp, healAmt);
           u.hp = Math.min(u.maxHp, u.hp + healAmt);
           u.frozenTurns = 0;
           u.stunnedTurns = 0;
+          u.noAttackTurns = 0;
+          if (u.karmaDamage) u.karmaDamage = 0;
           events.push({
             type: 'floating_text',
             pos: { ...u.pos },
-            text: healed > 0 ? `+${healed} HP • ЩИТ` : 'ЩИТ СТАИ!',
+            text: healed > 0 ? `+${healed} HP • БАРЬЕР` : 'БАРЬЕР МОРИСА!',
             color: 'lime',
           });
         }
-        addLog(state, `${def.name} активировал Опеку стаи: щит -60% и +${healAmt} HP союзникам рядом!`, 'ability');
+        addLog(state, `${def.name} поднял Защитный барьер: щит -60% (2х), очищение и +${healAmt} HP стае!`, 'ability');
       } else {
         piece.invulnerableTurns = Math.max(piece.invulnerableTurns ?? 0, 1);
         for (const ally of state.pieces) {
           if (ally.team === piece.team && chebyshevDist(piece.pos, ally.pos) <= 2) {
             ally.frozenTurns = 0;
             ally.stunnedTurns = 0;
+            ally.noAttackTurns = 0;
           }
         }
-        events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'ОПЕКА СТАИ!', color: 'lime' });
+        events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'БАРЬЕР МОРИСА!', color: 'lime' });
         addLog(state, `${def.name} защитил себя (неуязвимость 1х) и снял контроль с союзников рядом!`, 'ability');
       }
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
@@ -465,8 +469,8 @@ export function planetOfApesAbilityExecutor(
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
         { type: 'bounce_attack', pieceId: piece.id, from: { ...piece.pos }, target: { ...targetPos } },
-        { type: 'vfx_burst', kind: 'hit', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'capture' }
+        { type: 'vfx_burst', kind: 'pack_aura', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'capture', unitId: 'ape_rocket', abilityId: 'ape_ambush_pounce', cue: 'ape_spear' }
       );
       if (isBossMode) {
         const dmg = (abilityDef.bossDamage ?? 21) + bonusAtk;
@@ -509,8 +513,9 @@ export function planetOfApesAbilityExecutor(
     case 'ape_fierce_onslaught': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'ora_rush', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'ape_spear', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'pack_aura', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'ape_rocket', abilityId: 'ape_fierce_onslaught', cue: 'ape_spear' }
       );
       if (isBossMode) {
         const halfDmg = Math.round(((abilityDef.bossDamage ?? 26) + bonusAtk) / 2);
@@ -566,8 +571,8 @@ export function planetOfApesAbilityExecutor(
     case 'ape_eagle_strike': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'energy_spear', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'sniperShot' }
+        { type: 'vfx_beam', kind: 'eagle_dive', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: 'sniperShot', unitId: 'ape_noa', abilityId: 'ape_eagle_strike', cue: 'ape_eagle_screech' }
       );
       if (isBossMode) {
         const dist = chebyshevDist(piece.pos, targetPos);
@@ -576,28 +581,34 @@ export function planetOfApesAbilityExecutor(
         const hitBoss = isBossAt(state.boss, targetPos);
         const m = getMinionAt(state, targetPos);
         const ba = getBossAllyAt(state, targetPos);
-        if (hitBoss) {
-          damageBoss(state, dmg, targetPos, `${def.name}: Атака орла Сан-ди`, events);
+        if (hitBoss && state.boss) {
+          state.boss.eagleMarkTurns = 2;
+          damageBoss(state, dmg, targetPos, `${def.name}: Метка орла Сан-Ди`, events, { pierceShield: true });
+          events.push({ type: 'floating_text', pos: { ...targetPos }, text: '🦅 МЕТКА ОРЛА +35%!', color: 'amber' });
+          stripTelegraphAtCell(state, targetPos, events);
         } else if (m) {
-          damageMinion(state, m, dmg, `${def.name}: Атака орла Сан-ди`, events);
+          damageMinion(state, m, dmg, `${def.name}: Метка орла Сан-Ди`, events);
         } else if (ba) {
-          damageBossAlly(state, ba, dmg, `${def.name}: Атака орла Сан-ди`, events);
+          ba.eagleMarkTurns = 2;
+          damageBossAlly(state, ba, dmg, `${def.name}: Метка орла Сан-Ди`, events);
+          events.push({ type: 'floating_text', pos: { ...ba.pos }, text: '🦅 МЕТКА +35%!', color: 'amber' });
         } else if (stripTelegraphAtCell(state, targetPos, events)) {
-          addLog(state, `Орёл Сан-ди сорвал клетку телеграфа босса на ${formatCoord(targetPos, boardSize)}!`, 'ability');
+          addLog(state, `Орёл Сан-Ди сорвал клетку телеграфа босса на ${formatCoord(targetPos, boardSize)}!`, 'ability');
         }
       } else {
         const victim = getPieceAt(state, targetPos);
         if (victim && victim.team !== piece.team) {
+          victim.eagleMarkTurns = 2;
           const weakened =
             (victim.noAttackTurns ?? 0) > 0 || (victim.stunnedTurns ?? 0) > 0 || victim.frozenTurns > 0;
           if (weakened && !isKingUnit(victim)) {
-            eliminateChessPiece(state, victim, piece, events, `${def.name}: Атака орла Сан-ди`, {
+            eliminateChessPiece(state, victim, piece, events, `${def.name}: Метка орла Сан-Ди`, {
               isIndirect: true,
             });
           } else if (!tryBlockControlWithKrypton(state, victim, events)) {
             victim.noAttackTurns = Math.max(victim.noAttackTurns ?? 0, 1);
             victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
-            events.push({ type: 'floating_text', pos: { ...victim.pos }, text: 'ОРЁЛ САН-ДИ!', color: 'cyan' });
+            events.push({ type: 'floating_text', pos: { ...victim.pos }, text: '🦅 МЕТКА ОРЛА!', color: 'amber' });
           }
         }
       }
@@ -618,10 +629,10 @@ export function planetOfApesAbilityExecutor(
         events.push(
           { type: 'move', pieceId: piece.id, from: oldPos, to: { ...piece.pos }, teleport: true },
           { type: 'move', pieceId: ally.id, from: { ...piece.pos }, to: oldPos, teleport: true },
-          { type: 'vfx_burst', kind: 'portal_warp', pos: oldPos },
-          { type: 'vfx_burst', kind: 'portal_warp', pos: { ...piece.pos } },
+          { type: 'vfx_burst', kind: 'pack_aura', pos: oldPos },
+          { type: 'vfx_burst', kind: 'pack_aura', pos: { ...piece.pos } },
           { type: 'floating_text', pos: oldPos, text: 'РОКИРОВКА!', color: 'cyan' },
-          { type: 'sound', sfx: 'shadowStep' }
+          { type: 'sound', sfx: 'shadowStep', unitId: 'ape_noa', abilityId: 'ape_tactical_regroup', cue: 'ape_eagle_screech' }
         );
         addLog(
           state,
@@ -633,8 +644,8 @@ export function planetOfApesAbilityExecutor(
         piece.hasMoved = true;
         events.push(
           { type: 'move', pieceId: piece.id, from: oldPos, to: { ...targetPos } },
-          { type: 'vfx_burst', kind: 'shadow_step', pos: { ...targetPos } },
-          { type: 'sound', sfx: 'move' }
+          { type: 'vfx_burst', kind: 'pack_aura', pos: { ...targetPos } },
+          { type: 'sound', sfx: 'move', unitId: 'ape_noa', abilityId: 'ape_tactical_regroup', cue: 'ape_eagle_screech' }
         );
       } else {
         return { handled: true, ok: false, consumedTurnAction: false };
@@ -647,8 +658,8 @@ export function planetOfApesAbilityExecutor(
     case 'ape_rifle_burst': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'minigun_burst', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'minigun' }
+        { type: 'vfx_beam', kind: 'koba_tracer_burst', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: 'minigun', unitId: 'ape_koba', abilityId: 'ape_rifle_burst', cue: 'ape_koba_rifle' }
       );
       const obs = getObstacleAt(state, targetPos);
       if (obs) {
@@ -656,7 +667,22 @@ export function planetOfApesAbilityExecutor(
       } else if (isBossMode) {
         const mult = getKobaWoundedMultiplier(state, targetPos);
         const dmg = Math.round(((abilityDef.bossDamage ?? 26) + bonusAtk) * mult);
-        if (isBossAt(state.boss, targetPos)) {
+        if (isBossAt(state.boss, targetPos) && state.boss) {
+          // Shield Theft! Steal Megatron Cyber-Shield or Godzilla Alpha Scales onto Koba!
+          let stoleShield = false;
+          if ((state.boss.cyberShieldTurns ?? 0) > 0) {
+            state.boss.cyberShieldTurns = 0;
+            stoleShield = true;
+          }
+          if (state.boss.alphaScalesActive) {
+            state.boss.alphaScalesActive = false;
+            stoleShield = true;
+          }
+          if (stoleShield) {
+            piece.damageShieldTurns = Math.max(piece.damageShieldTurns ?? 0, 2);
+            events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'ЩИТ УКРАДЕН!', color: 'red' });
+            addLog(state, 'Коба сорвал защиту босса и присвоил щит себе на 2 хода!', 'ability');
+          }
           damageBoss(state, dmg, targetPos, `${def.name}: Трофейный автомат`, events, {
             pierceShield: true,
           });
@@ -664,11 +690,25 @@ export function planetOfApesAbilityExecutor(
           const m = getMinionAt(state, targetPos);
           if (m) damageMinion(state, m, dmg, `${def.name}: Трофейный автомат`, events);
           const ba = getBossAllyAt(state, targetPos);
-          if (ba) damageBossAlly(state, ba, dmg, `${def.name}: Трофейный автомат`, events);
+          if (ba) {
+            if ((ba.damageShieldTurns ?? 0) > 0) {
+              ba.damageShieldTurns = 0;
+              piece.damageShieldTurns = Math.max(piece.damageShieldTurns ?? 0, 2);
+              events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'ЩИТ УКРАДЕН!', color: 'red' });
+            }
+            damageBossAlly(state, ba, dmg, `${def.name}: Трофейный автомат`, events);
+          }
         }
       } else {
         const victim = getPieceAt(state, targetPos);
         if (victim && victim.team !== piece.team) {
+          // Steal invulnerability or disguise shield in Chess!
+          if ((victim.invulnerableTurns ?? 0) > 0 || (victim.disguisedTurns ?? 0) > 0) {
+            victim.invulnerableTurns = 0;
+            victim.disguisedTurns = 0;
+            piece.invulnerableTurns = Math.max(piece.invulnerableTurns ?? 0, 1);
+            events.push({ type: 'floating_text', pos: { ...piece.pos }, text: 'ЩИТ УКРАДЕН!', color: 'red' });
+          }
           if (isKingUnit(victim)) {
             if (!tryBlockControlWithKrypton(state, victim, events)) {
               victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
@@ -688,10 +728,12 @@ export function planetOfApesAbilityExecutor(
 
     case 'ape_treacherous_lunge': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
+      piece.kobaCounterTurns = 2;
       events.push(
-        { type: 'vfx_beam', kind: 'glaive_slash', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'vfx_burst', kind: 'silent_slash', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'koba_tracer_burst', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'koba_counter', pos: { ...piece.pos } },
+        { type: 'floating_text', pos: { ...piece.pos }, text: 'КОНТРАТАКА!', color: 'red' },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'ape_koba', abilityId: 'ape_treacherous_lunge', cue: 'ape_koba_rifle' }
       );
       if (isBossMode) {
         const mult = getKobaWoundedMultiplier(state, targetPos);
@@ -734,9 +776,9 @@ export function planetOfApesAbilityExecutor(
 
     case 'ape_war_cry': {
       events.push(
-        { type: 'vfx_burst', kind: 'war_cry', pos: { ...piece.pos } },
-        { type: 'floating_text', pos: { ...piece.pos }, text: 'ВМЕСТЕ — СИЛА!', color: 'lime' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'vfx_burst', kind: 'caesar_war_cry', pos: { ...piece.pos } },
+        { type: 'floating_text', pos: { ...piece.pos }, text: 'НАТИСК СТАИ!', color: 'lime' },
+        { type: 'sound', sfx: 'bossRoar', unitId: 'ape_caesar', abilityId: 'ape_war_cry', cue: 'ape_war_cry' }
       );
       const allies = (isBossMode ? getAllFriendlyRaidUnits(state) : state.pieces.filter((p) => p.team === piece.team)).filter(
         (u) => chebyshevDist(piece.pos, u.pos) <= 2
@@ -745,6 +787,8 @@ export function planetOfApesAbilityExecutor(
         if (u.id !== piece.id) {
           reducePieceCooldowns(u, events);
           u.caesarRallyTurns = 2;
+          u.packOnslaughtTurns = 2;
+          events.push({ type: 'vfx_burst', kind: 'pack_aura', pos: { ...u.pos } });
         }
         if (isBossMode) {
           const heal = abilityDef.raidHeal ?? 10;
@@ -763,16 +807,34 @@ export function planetOfApesAbilityExecutor(
             col: Math.max(state.boss.pos.col, Math.min(piece.pos.col, state.boss.pos.col + state.boss.width - 1)),
           };
           if (chebyshevDist(piece.pos, closeBossCell) <= 2) {
-            damageBoss(state, dmg, closeBossCell, `${def.name}: Боевой клич стаи`, events);
+            damageBoss(state, dmg, closeBossCell, `${def.name}: Натиск стаи`, events);
+          }
+          // Synchronized Pack Volley: up to 2 adjacent allies immediately launch a coordinated 12-dmg strike into the Boss!
+          let packVolleys = 0;
+          for (const u of allies) {
+            if (state.winner || !state.boss || packVolleys >= 2) break;
+            if (u.id === piece.id || u.isPlayerAlly) continue;
+            const bossNearest = {
+              row: Math.max(state.boss.pos.row, Math.min(u.pos.row, state.boss.pos.row + state.boss.height - 1)),
+              col: Math.max(state.boss.pos.col, Math.min(u.pos.col, state.boss.pos.col + state.boss.width - 1)),
+            };
+            if (chebyshevDist(u.pos, bossNearest) <= 4) {
+              packVolleys += 1;
+              events.push(
+                { type: 'vfx_beam', kind: 'ape_spear', from: { ...u.pos }, to: bossNearest },
+                { type: 'floating_text', pos: { ...u.pos }, text: 'ЗАЛП СТАИ!', color: 'lime' }
+              );
+              damageBoss(state, 12, bossNearest, `Залп стаи (${getPieceDef(u).name})`, events);
+            }
           }
         }
         for (const m of [...state.minions]) {
           if (chebyshevDist(piece.pos, m.pos) <= 2) {
-            damageMinion(state, m, dmg, `${def.name}: Боевой клич стаи`, events);
+            damageMinion(state, m, dmg, `${def.name}: Натиск стаи`, events);
           }
         }
         for (const ba of state.pieces.filter((p) => p.isBossAlly && chebyshevDist(piece.pos, p.pos) <= 2)) {
-          damageBossAlly(state, ba, dmg, `${def.name}: Боевой клич стаи`, events);
+          damageBossAlly(state, ba, dmg, `${def.name}: Натиск стаи`, events);
         }
       } else {
         for (const enemy of state.pieces.filter(
@@ -788,7 +850,7 @@ export function planetOfApesAbilityExecutor(
           }
         }
       }
-      addLog(state, `${def.name} издал Боевой клич стаи: КД союзников рядом снижены на -1!`, 'ability');
+      addLog(state, `${def.name} возглавил Натиск стаи (-1 КД, +6 ATK и синхронный залп)!`, 'ability');
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -797,8 +859,8 @@ export function planetOfApesAbilityExecutor(
     case 'ape_leader_spear': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'energy_spear', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'harpoon' }
+        { type: 'vfx_beam', kind: 'ape_spear', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: 'harpoon', unitId: 'ape_caesar', abilityId: 'ape_leader_spear', cue: 'ape_spear' }
       );
       if (isBossMode) {
         const dmg = (abilityDef.bossDamage ?? 22) + bonusAtk;

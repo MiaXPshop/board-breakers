@@ -12,6 +12,7 @@ import {
   inBounds,
   isBossAt,
   isCellFree,
+  nextUid,
   samePos,
 } from '../board';
 import { getPieceDef } from '../characters';
@@ -255,13 +256,14 @@ export function skibidiAbilityExecutor(
         piece.hasMoved = true;
         events.push(
           { type: 'move', pieceId: piece.id, from, to: { ...targetPos } },
-          { type: 'sound', sfx: 'move' }
+          { type: 'sound', sfx: 'move', unitId: 'sk_regular', abilityId: 'sk_headbutt_ram', cue: 'sk_ram' }
         );
       } else if (isBossMode) {
         const dmg = abilityDef.bossDamage ?? 18;
         events.push(
           { type: 'bounce_attack', pieceId: piece.id, from, target: { ...targetPos } },
-          { type: 'vfx_burst', kind: 'hit', pos: { ...targetPos } }
+          { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: { ...targetPos } },
+          { type: 'sound', sfx: 'bossHit', unitId: 'sk_regular', abilityId: 'sk_headbutt_ram', cue: 'sk_ram' }
         );
         if (isBossAt(state.boss, targetPos)) {
           damageBoss(state, dmg, targetPos, `${def.name}: Стремительный таран`, events);
@@ -305,9 +307,9 @@ export function skibidiAbilityExecutor(
     case 'sk_disorient_screech': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'sonic_wave', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_beam', kind: 'soundwave_sonic', from: { ...piece.pos }, to: { ...targetPos } },
         { type: 'vfx_burst', kind: 'sonic_pulse', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'hypnosis' }
+        { type: 'sound', sfx: 'hypnosis', unitId: 'sk_regular', abilityId: 'sk_disorient_screech', cue: 'sk_glitch' }
       );
       if (isBossMode) {
         const dmg = abilityDef.bossDamage ?? 15;
@@ -350,8 +352,8 @@ export function skibidiAbilityExecutor(
     case 'sk_breach_ram': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_burst', kind: 'gamma_smash', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'explosion' }
+        { type: 'vfx_burst', kind: 'hulk_smash_wave', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'explosion', unitId: 'sk_armored', abilityId: 'sk_breach_ram', cue: 'sk_ram' }
       );
       const obs = getObstacleAt(state, targetPos);
       if (obs) {
@@ -387,8 +389,8 @@ export function skibidiAbilityExecutor(
 
     case 'sk_perimeter_defense': {
       events.push(
-        { type: 'vfx_burst', kind: 'armor_fortify', pos: { ...piece.pos } },
-        { type: 'sound', sfx: 'obsidian' }
+        { type: 'vfx_burst', kind: 'cyber_shield', pos: { ...piece.pos } },
+        { type: 'sound', sfx: 'obsidian', unitId: 'sk_armored', abilityId: 'sk_perimeter_defense', cue: 'sk_ram' }
       );
       if (isBossMode) {
         const healAmt = abilityDef.raidHeal ?? 12;
@@ -429,14 +431,26 @@ export function skibidiAbilityExecutor(
       const from = { ...piece.pos };
       piece.pos = { ...targetPos };
       piece.hasMoved = true;
+      // Leave an RGB Glitch Hologram decoy on the previous tile for 2 turns!
+      if (!state.zones.some((z) => z.kind === 'glitch_hologram' && samePos(z.pos, from))) {
+        state.zones.push({
+          id: nextUid(state, 'gholo'),
+          kind: 'glitch_hologram',
+          pos: { ...from },
+          owner: piece.team,
+          turnsRemaining: 2,
+          sourcePieceId: piece.id,
+        });
+      }
       events.push(
         { type: 'move', pieceId: piece.id, from, to: { ...targetPos }, teleport: true },
-        { type: 'vfx_burst', kind: 'phase_shift', pos: from },
-        { type: 'vfx_burst', kind: 'phase_shift', pos: { ...targetPos } },
-        { type: 'floating_text', pos: { ...targetPos }, text: 'ГЛИТЧ!', color: 'cyan' },
-        { type: 'sound', sfx: 'shadowStep' }
+        { type: 'vfx_beam', kind: 'rgb_glitch_beam', from, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'rgb_glitch_burst', pos: from },
+        { type: 'vfx_burst', kind: 'rgb_glitch_burst', pos: { ...targetPos } },
+        { type: 'floating_text', pos: from, text: 'ГОЛОГРАММА!', color: 'cyan' },
+        { type: 'sound', sfx: 'shadowStep', unitId: 'sk_glitch', abilityId: 'sk_glitch_teleport', cue: 'sk_glitch' }
       );
-      addLog(state, `${def.name} телепортировался на ${formatCoord(targetPos, boardSize)}!`, 'ability');
+      addLog(state, `${def.name} прыгнул на ${formatCoord(targetPos, boardSize)}, оставив Глитч-голограмму!`, 'ability');
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -445,8 +459,9 @@ export function skibidiAbilityExecutor(
     case 'sk_lightning_ricochet': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'chain_lightning', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'lightning' }
+        { type: 'vfx_beam', kind: 'rgb_glitch_beam', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'rgb_glitch_burst', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'lightning', unitId: 'sk_glitch', abilityId: 'sk_lightning_ricochet', cue: 'sk_glitch' }
       );
       if (isBossMode) {
         const dmg = abilityDef.bossDamage ?? 22;
@@ -513,18 +528,35 @@ export function skibidiAbilityExecutor(
     case 'sk_acid_emitter': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'sonic_wave', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'laser' }
+        { type: 'vfx_beam', kind: 'soundwave_sonic', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'acid_splash', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'laser', unitId: 'sk_scientist', abilityId: 'sk_acid_emitter', cue: 'sk_acid' }
       );
+      // Leave a 2-turn Acid Pool hazard zone on target (or nearest adjacent empty cell if Boss)
+      const acidPos =
+        isBossMode && isBossAt(state.boss, targetPos)
+          ? ALL_EIGHT_DIRS.map((d) => ({ row: targetPos.row + d.row, col: targetPos.col + d.col })).find((p) =>
+              isCellFree(state, p)
+            )
+          : targetPos;
+      if (acidPos && !state.zones.some((z) => z.kind === 'acid_pool' && samePos(z.pos, acidPos))) {
+        state.zones.push({
+          id: nextUid(state, 'acid'),
+          kind: 'acid_pool',
+          pos: { ...acidPos },
+          owner: piece.team,
+          turnsRemaining: 2,
+        });
+      }
       if (isBossMode) {
         const dmg = abilityDef.bossDamage ?? 20;
         if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, dmg, targetPos, `${def.name}: Звуковой излучатель`, events, { pierceShield: true });
+          damageBoss(state, dmg, targetPos, `${def.name}: Кислотный излучатель`, events, { pierceShield: true });
         } else {
           const m = getMinionAt(state, targetPos);
           const ba = getBossAllyAt(state, targetPos);
-          if (m) damageMinion(state, m, dmg, `${def.name}: Звуковой излучатель`, events);
-          else if (ba) damageBossAlly(state, ba, dmg, `${def.name}: Звуковой излучатель`, events);
+          if (m) damageMinion(state, m, dmg, `${def.name}: Кислотный излучатель`, events);
+          else if (ba) damageBossAlly(state, ba, dmg, `${def.name}: Кислотный излучатель`, events);
           else if (stripTelegraphAtCell(state, targetPos, events)) {
             addLog(state, `${def.name} сорвал клетку телеграфа на ${formatCoord(targetPos, boardSize)}!`, 'ability');
           }
@@ -534,14 +566,14 @@ export function skibidiAbilityExecutor(
         if (victim && victim.team !== piece.team) {
           const weakened = (victim.noAttackTurns ?? 0) > 0 || (victim.stunnedTurns ?? 0) > 0;
           if (weakened && !isKingUnit(victim)) {
-            eliminateChessPiece(state, victim, piece, events, `${def.name}: Звуковой излучатель`, {
+            eliminateChessPiece(state, victim, piece, events, `${def.name}: Кислотный излучатель`, {
               isIndirect: true,
               pierceArmor: true,
             });
           } else if (!tryBlockControlWithKrypton(state, victim, events)) {
             victim.noAttackTurns = Math.max(victim.noAttackTurns ?? 0, 1);
             victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
-            events.push({ type: 'floating_text', pos: { ...victim.pos }, text: 'ИЗЛУЧАТЕЛЬ!', color: 'lime' });
+            events.push({ type: 'floating_text', pos: { ...victim.pos }, text: 'КИСЛОТА!', color: 'lime' });
           }
         }
       }
@@ -553,22 +585,32 @@ export function skibidiAbilityExecutor(
     case 'sk_paralyze_pulse': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_burst', kind: 'emp_pulse', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'lightning' }
+        { type: 'vfx_burst', kind: 'psychic_ring', pos: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'acid_splash', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'lightning', unitId: 'sk_scientist', abilityId: 'sk_paralyze_pulse', cue: 'sk_acid' }
       );
       if (isBossMode) {
-        const dmg = abilityDef.bossDamage ?? 18;
-        if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, dmg, targetPos, `${def.name}: Парализующий импульс`, events);
-        } else {
-          const m = getMinionAt(state, targetPos);
-          if (m) {
-            const killed = damageMinion(state, m, dmg, `${def.name}: Парализующий импульс`, events);
-            if (!killed) m.frozenTurns = Math.max(m.frozenTurns, 1);
+        const m = getMinionAt(state, targetPos);
+        if (m && state.boss) {
+          // Parasite Hijack! Turns Boss Minion into a suicide bomb detonating into the Boss for 26 piercing dmg!
+          const bossTarget = { ...state.boss.pos };
+          events.push(
+            { type: 'vfx_beam', kind: 'psychic_beam', from: { ...m.pos }, to: bossTarget },
+            { type: 'vfx_burst', kind: 'explosion', pos: bossTarget },
+            { type: 'floating_text', pos: bossTarget, text: 'ПАРАЗИТ-ВЗРЫВ! 26', color: 'lime' }
+          );
+          damageMinion(state, m, m.maxHp, `${def.name}: Перехват паразитом`, events);
+          if (!state.winner && state.boss) {
+            damageBoss(state, 26, bossTarget, `${def.name}: Паразитический подрыв миньона`, events, { pierceShield: true });
           }
+          addLog(state, 'Учёный Скибиди перехватил миньона паразитом и подорвал его прямо в босса (26 ур.)!', 'ability');
+        } else if (isBossAt(state.boss, targetPos)) {
+          damageBoss(state, 18, targetPos, `${def.name}: Паразитический импульс`, events);
+          stripNearestTelegraphCells(state, targetPos, 1, events);
+        } else {
           const ba = getBossAllyAt(state, targetPos);
           if (ba) {
-            const killed = damageBossAlly(state, ba, dmg, `${def.name}: Парализующий импульс`, events);
+            const killed = damageBossAlly(state, ba, 18, `${def.name}: Паразитический импульс`, events);
             if (!killed) ba.stunnedTurns = Math.max(ba.stunnedTurns ?? 0, 1);
           }
         }
@@ -596,7 +638,25 @@ export function skibidiAbilityExecutor(
               victim.cooldowns[ab.id] = (victim.cooldowns[ab.id] ?? 0) + 1;
             }
           }
-          events.push({ type: 'floating_text', pos: { ...victim.pos }, text: 'ПАРАЛИЧ +1 КД!', color: 'lime' });
+          events.push({ type: 'floating_text', pos: { ...victim.pos }, text: 'ПАРАЗИТ +1 КД!', color: 'lime' });
+        }
+        // Hijack any adjacent neutral corpse near targetPos to detonate & stun nearby enemies!
+        const adjCorpse = state.neutrals.find(
+          (n) => n.kind === 'corpse' && chebyshevDist(n.pos, targetPos) <= 2
+        );
+        if (adjCorpse) {
+          state.neutrals = state.neutrals.filter((n) => n.id !== adjCorpse.id);
+          events.push(
+            { type: 'vfx_burst', kind: 'acid_splash', pos: { ...adjCorpse.pos } },
+            { type: 'floating_text', pos: { ...adjCorpse.pos }, text: 'ВЗРЫВ ПАРАЗИТА!', color: 'lime' }
+          );
+          for (const e of state.pieces) {
+            if (e.team !== piece.team && chebyshevDist(e.pos, adjCorpse.pos) <= 1) {
+              if (!tryBlockControlWithKrypton(state, e, events)) {
+                e.stunnedTurns = Math.max(e.stunnedTurns ?? 0, 1);
+              }
+            }
+          }
         }
       }
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
@@ -606,8 +666,8 @@ export function skibidiAbilityExecutor(
 
     case 'sk_saw_whirlwind': {
       events.push(
-        { type: 'vfx_burst', kind: 'saw_whirl', pos: { ...piece.pos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_burst', kind: 'saw_spark_burst', pos: { ...piece.pos } },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'sk_saw', abilityId: 'sk_saw_whirlwind', cue: 'sk_saw' }
       );
       // Destroy adjacent enemy/neutral obstacles
       const adjObs = state.obstacles.filter(
@@ -617,7 +677,6 @@ export function skibidiAbilityExecutor(
         destroyObstacleWithShrapnel(state, o, `${def.name}: Вихрь пил`, events);
       }
       if (isBossMode) {
-        // Saw passive +6 bleed in close range (dist <= 2)
         const dmg = (abilityDef.bossDamage ?? 28) + 6;
         if (state.boss) {
           const closeBoss = {
@@ -652,6 +711,22 @@ export function skibidiAbilityExecutor(
           }
         }
       }
+      // Carve up to 3 Saw Bleed Strip spark hazards around Saw Skibidi for 2 turns!
+      let strips = 0;
+      for (const d of ALL_EIGHT_DIRS) {
+        if (strips >= 3) break;
+        const p = { row: piece.pos.row + d.row, col: piece.pos.col + d.col };
+        if (isCellFree(state, p) && !state.zones.some((z) => z.kind === 'saw_bleed_strip' && samePos(z.pos, p))) {
+          strips += 1;
+          state.zones.push({
+            id: nextUid(state, 'sawstrip'),
+            kind: 'saw_bleed_strip',
+            pos: p,
+            owner: piece.team,
+            turnsRemaining: 2,
+          });
+        }
+      }
       piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
       state.stats.abilitiesUsed += 1;
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -660,10 +735,26 @@ export function skibidiAbilityExecutor(
     case 'sk_cleaving_dash': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
       events.push(
-        { type: 'vfx_beam', kind: 'glaive_slash', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'vfx_burst', kind: 'saw_whirl', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'saw_spark_trail', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'saw_spark_burst', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'sk_saw', abilityId: 'sk_cleaving_dash', cue: 'sk_saw' }
       );
+      // Carve saw spark hazard strip along empty path tiles!
+      const sDr = Math.sign(targetPos.row - piece.pos.row);
+      const sDc = Math.sign(targetPos.col - piece.pos.col);
+      const sDist = chebyshevDist(piece.pos, targetPos);
+      for (let st = 1; st < sDist; st++) {
+        const sp = { row: piece.pos.row + sDr * st, col: piece.pos.col + sDc * st };
+        if (isCellFree(state, sp) && !state.zones.some((z) => z.kind === 'saw_bleed_strip' && samePos(z.pos, sp))) {
+          state.zones.push({
+            id: nextUid(state, 'sawstrip'),
+            kind: 'saw_bleed_strip',
+            pos: sp,
+            owner: piece.team,
+            turnsRemaining: 2,
+          });
+        }
+      }
       const obs = getObstacleAt(state, targetPos);
       if (obs) {
         destroyObstacleWithShrapnel(state, obs, `${def.name}: Рассекающий рывок`, events);
@@ -699,37 +790,64 @@ export function skibidiAbilityExecutor(
 
     case 'sk_dual_eye_lasers': {
       if (!targetPos) return { handled: true, ok: false, consumedTurnAction: false };
+      const lDr = Math.sign(targetPos.row - piece.pos.row);
+      const lDc = Math.sign(targetPos.col - piece.pos.col);
+      const rayCells: Pos[] = [];
+      for (let st = 1; st <= abilityDef.range; st++) {
+        const p = { row: piece.pos.row + lDr * st, col: piece.pos.col + lDc * st };
+        if (!inBounds(p, boardSize)) break;
+        rayCells.push(p);
+      }
+      const rayEnd = rayCells[rayCells.length - 1] ?? targetPos;
       events.push(
-        { type: 'vfx_beam', kind: 'unibeam', from: { ...piece.pos }, to: { ...targetPos }, width: 1.3 },
-        { type: 'sound', sfx: 'laser' }
+        { type: 'vfx_beam', kind: 'gman_dual_laser', from: { ...piece.pos }, to: rayEnd, width: 1.4 },
+        { type: 'sound', sfx: 'laser', unitId: 'sk_gman', abilityId: 'sk_dual_eye_lasers', cue: 'sk_gman_laser' }
       );
-      const obs = getObstacleAt(state, targetPos);
-      if (obs) {
-        destroyObstacleWithShrapnel(state, obs, `${def.name}: Двойной лазер`, events);
-      } else if (isBossMode) {
-        const dmg = abilityDef.bossDamage ?? 24;
-        if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, dmg, targetPos, `${def.name}: Двойной лазер из глаз`, events, {
-            pierceShield: true,
-          });
-        } else {
-          const m = getMinionAt(state, targetPos);
-          if (m) damageMinion(state, m, dmg, `${def.name}: Двойной лазер из глаз`, events);
-          const ba = getBossAllyAt(state, targetPos);
-          if (ba) damageBossAlly(state, ba, dmg, `${def.name}: Двойной лазер из глаз`, events);
+      let bossHit = false;
+      let chessHits = 0;
+      const hitBaIds = new Set<string>();
+      for (const cell of rayCells) {
+        if (state.winner) break;
+        const obs = getObstacleAt(state, cell);
+        if (obs && (!isBossMode || obs.owner !== piece.team)) {
+          destroyObstacleWithShrapnel(state, obs, `${def.name}: Двойной сходящийся лазер`, events);
         }
-      } else {
-        const victim = getPieceAt(state, targetPos);
-        if (victim && victim.team !== piece.team) {
-          if (isKingUnit(victim)) {
-            if (!tryBlockControlWithKrypton(state, victim, events)) {
-              victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
-            }
-          } else {
-            eliminateChessPiece(state, victim, piece, events, `${def.name}: Двойной лазер из глаз`, {
-              isIndirect: true,
-              pierceArmor: true,
+        if (isBossMode) {
+          if (!bossHit && isBossAt(state.boss, cell)) {
+            bossHit = true;
+            damageBoss(state, abilityDef.bossDamage ?? 26, cell, `${def.name}: Двойной сходящийся лазер`, events, {
+              pierceShield: true,
             });
+          }
+          const m = getMinionAt(state, cell);
+          if (m) damageMinion(state, m, samePos(cell, targetPos) ? 26 : 14, `${def.name}: Двойной лазер`, events);
+          const ba = getBossAllyAt(state, cell);
+          if (ba && !hitBaIds.has(ba.id)) {
+            hitBaIds.add(ba.id);
+            damageBossAlly(state, ba, samePos(cell, targetPos) ? 26 : 14, `${def.name}: Двойной лазер`, events);
+          }
+        } else {
+          const victim = getPieceAt(state, cell);
+          if (victim && victim.team !== piece.team) {
+            if (chessHits === 0) {
+              chessHits += 1;
+              if (isKingUnit(victim)) {
+                if (!tryBlockControlWithKrypton(state, victim, events)) {
+                  victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
+                }
+              } else {
+                eliminateChessPiece(state, victim, piece, events, `${def.name}: Двойной сходящийся лазер`, {
+                  isIndirect: true,
+                  pierceArmor: true,
+                });
+              }
+            } else if (chessHits === 1) {
+              chessHits += 1;
+              if (!tryBlockControlWithKrypton(state, victim, events)) {
+                victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
+                events.push({ type: 'floating_text', pos: cell, text: 'ОЖОГ ЛАЗЕРА!', color: 'amber' });
+              }
+            }
           }
         }
       }
@@ -740,9 +858,9 @@ export function skibidiAbilityExecutor(
 
     case 'sk_command_roar': {
       events.push(
-        { type: 'vfx_burst', kind: 'sonic_pulse', pos: { ...piece.pos } },
+        { type: 'vfx_burst', kind: 'caesar_war_cry', pos: { ...piece.pos } },
         { type: 'floating_text', pos: { ...piece.pos }, text: 'КОМАНДНЫЙ РЁВ!', color: 'amber' },
-        { type: 'sound', sfx: 'bossRoar' }
+        { type: 'sound', sfx: 'bossRoar', unitId: 'sk_gman', abilityId: 'sk_command_roar', cue: 'sk_gman_laser' }
       );
       const allies = (isBossMode ? getAllFriendlyRaidUnits(state) : state.pieces.filter((p) => p.team === piece.team)).filter(
         (u) => chebyshevDist(piece.pos, u.pos) <= 3

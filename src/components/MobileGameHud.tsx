@@ -51,7 +51,7 @@ import { HowToPlayGuide } from './HowToPlayGuide';
 import { InfoTooltip } from './InfoTooltip';
 import { PlayerAvatar } from './PlayerAvatar';
 import { OnlineHudInfo } from './Sidebar';
-import { BossSprite, BoulderIcon, RealityDebrisIcon } from './svg/BossIcons';
+import { BossSprite, BoulderIcon, OptimusTitanSprite, RealityDebrisIcon } from './svg/BossIcons';
 import { CharacterIcon, ObsidianBlockIcon, ServantIcon } from './svg/CharacterIcons';
 
 const LOG_TONE_CLASSES: Record<GameState['log'][number]['tone'], string> = {
@@ -219,15 +219,22 @@ export const MobileBossStrip: React.FC<MobileBossStripProps> = ({ state }) => {
         </div>
       )}
       {boss.id === 'megatron' && (
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-sky-400/45 bg-sky-950/40 px-2 py-1 text-[10px]">
+        <div
+          data-testid="mobile-npc-optimus"
+          className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-sky-400/55 bg-gradient-to-r from-sky-950/60 to-blue-950/50 px-2 py-1 text-[10px]"
+        >
           {(() => {
             const opt = state.pieces.find((p) => p.isPlayerAlly);
+            const charge = opt?.matrixCharge ?? 0;
             return opt ? (
-              <span className="font-bold text-amber-200">
-                🤖 Оптимус: <span className="text-emerald-300">{opt.hp}/{opt.maxHp}</span> • ⚡{opt.matrixCharge ?? 0}/3
-              </span>
+              <div className="flex items-center gap-1.5">
+                <OptimusTitanSprite matrixCharged={charge >= 2} className="h-5 w-5 shrink-0" />
+                <span className="font-black text-amber-200">
+                  Оптимус 2×2: <span className="text-emerald-300">{opt.hp}/{opt.maxHp}</span> • ⚡{charge}/3
+                </span>
+              </div>
             ) : (
-              <span className="text-slate-400">🤖 Оптимус пал</span>
+              <span className="text-slate-400">🤖 Оптимус 2×2 пал</span>
             );
           })()}
           {(boss.cyberShieldTurns ?? 0) > 0 && (

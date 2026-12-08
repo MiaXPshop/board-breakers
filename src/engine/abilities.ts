@@ -1209,3 +1209,108 @@ function disruptOneTelegraphCell(
   }
   boss.telegraphs = boss.telegraphs.filter((z) => z.cells.length > 0);
 }
+
+/**
+ * Shared Step-2 target generator for all 2-step abilities (`tf2_swap`, `mc_hypnosis`,
+ * `sw_force_meditation`, `bo_tk_throw`, `bo_telepathic_stun`, `av_sling_portal`).
+ * Used by App.tsx UI, Chess AI, and Boss Raid tests so target rules never diverge.
+ */
+export function getSecondaryAbilityTargets(
+  state: GameState,
+  piece: Piece,
+  abilityId: AbilityId,
+  firstTarget: Pos
+): Pos[] {
+  const boardSize = getBoardSize(state);
+  const res: Pos[] = [];
+
+  if (abilityId === 'tf2_swap') {
+    return state.pieces
+      .filter((p) => p.team === piece.team && !p.isPlayerAlly && !samePos(p.pos, firstTarget))
+      .map((p) => ({ ...p.pos }));
+  }
+
+  if (abilityId === 'mc_hypnosis') {
+    for (const d of ALL_EIGHT_DIRS) {
+      const p = { row: firstTarget.row + d.row, col: firstTarget.col + d.col };
+      if (inBounds(p, boardSize)) res.push(p);
+    }
+    return res;
+  }
+
+  if (abilityId === 'sw_force_meditation') {
+    // Same cell = meditate in place; any free cell within Chebyshev 2 = Force Reposition!
+    res.push({ ...firstTarget });
+    for (let r = 0; r < boardSize; r++) {
+      for (let c = 0; c < boardSize; c++) {
+        const p = { row: r, col: c };
+        if (samePos(p, firstTarget)) continue;
+        if (chebyshevDist(firstTarget, p) <= 2 && isCellFree(state, p)) {
+          res.push(p);
+        }
+      }
+    }
+    return res;
+  }
+
+  if (abilityId === 'av_sling_portal') {
+    const ally = getPieceAt(state, firstTarget);
+    const isMultiTile = ally && ((ally.width ?? 1) > 1 || (ally.height ?? 1) > 1);
+    // In-place shield/heal always allowed (also required for 2x2 Optimus ally!)
+    res.push({ ...firstTarget });
+    if (!isMultiTile) {
+      for (let r = 0; r < boardSize; r++) {
+        for (let c = 0; c < boardSize; c++) {
+          const p = { row: r, col: c };
+          if (isCellFree(state, p)) res.push(p);
+        }
+      }
+    }
+    return res;
+  }
+
+  if (abilityId === 'bo_tk_throw') {
+    // If grabbing the Boss directly, cast directly on Boss cell (1-click feel on same tile)
+    if (state.mode === 'boss_raid' && isBossAt(state.boss, firstTarget) && !getObstacleAt(state, firstTarget)) {
+      return [{ ...firstTarget }];
+    }
+    // Grabbed obstacle/boulder or movable enemy: hurl anywhere within Chebyshev 3!
+    res.push({ ...firstTarget });
+    for (let r = 0; r < boardSize; r++) {
+      for (let c = 0; c < boardSize; c++) {
+        const p = { row: r, col: c };
+        if (samePos(p, firstTarget) || chebyshevDist(firstTarget, p) > 3) continue;
+        if (state.mode === 'boss_raid') {
+          if (isCellFree(state, p) || isBossAt(state.boss, p) || getMinionAt(state, p) || getBossAllyAt(state, p)) {
+            res.push(p);
+          }
+        } else {
+          const occ = getPieceAt(state, p);
+          if (isCellFree(state, p) || (occ && occ.team !== piece.team)) {
+            res.push(p);
+          }
+        }
+      }
+    }
+    return res;
+  }
+
+  if (abilityId === 'bo_telepathic_stun') {
+    if (state.mode === 'boss_raid' && isBossAt(state.boss, firstTarget)) {
+      return [{ ...firstTarget }];
+    }
+    res.push({ ...firstTarget });
+    for (const d of ALL_EIGHT_DIRS) {
+      const p = { row: firstTarget.row + d.row, col: firstTarget.col + d.col };
+      if (!inBounds(p, boardSize)) continue;
+      if (state.mode === 'boss_raid') {
+        if (isCellFree(state, p) || isBossAt(state.boss, p)) res.push(p);
+      } else {
+        res.push(p);
+      }
+    }
+    return res;
+  }
+
+  return res;
+}

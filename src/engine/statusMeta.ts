@@ -410,6 +410,76 @@ export function getPieceStatusChips(piece: Piece): PieceStatusChip[] {
     });
   }
 
+  if ((piece.forceReflectTurns ?? 0) > 0) {
+    chips.push({
+      id: 'force_reflect',
+      icon: '⚔️',
+      label: `Отражение Силы (${piece.forceReflectTurns}х)`,
+      tone: 'sky',
+      description: 'Стойка Оби-Вана: первый дальний удар или телеграф босса отражается обратно в атакующего (22 ур. боссу)!',
+    });
+  }
+
+  if ((piece.glaiveCurseTurns ?? 0) > 0) {
+    chips.push({
+      id: 'glaive_curse',
+      icon: '🔱',
+      label: `Проклятие глефы +30% (${piece.glaiveCurseTurns}х)`,
+      tone: 'amber',
+      description: 'Проклятие Корвуса Глейва: цель получает +30% урона от всех союзников сквозь щиты.',
+    });
+  }
+
+  if ((piece.quantumRealmTurns ?? 0) > 0) {
+    chips.push({
+      id: 'quantum_realm',
+      icon: '⚛️',
+      label: `Квантовый мир (${piece.quantumRealmTurns}х)`,
+      tone: 'sky',
+      description: 'Человек-муравей уменьшился в Квантовый мир: неуязвим к атакам и телеграфам; при выходе получит усиление +16 ур.!',
+    });
+  }
+
+  if (piece.quantumEmpowered) {
+    chips.push({
+      id: 'quantum_empowered',
+      icon: '💥',
+      label: 'Квантовый разгон (+16)',
+      tone: 'rose',
+      description: 'Следующая атака или Удар Великана Человека-муравья нанесёт +16 пробивного урона!',
+    });
+  }
+
+  if ((piece.eagleMarkTurns ?? 0) > 0) {
+    chips.push({
+      id: 'eagle_mark',
+      icon: '🦅',
+      label: `Метка орла +35% (${piece.eagleMarkTurns}х)`,
+      tone: 'amber',
+      description: 'Метка орла Сан-Ди (Ноа): все атаки союзников по цели наносят +35% пробивного урона!',
+    });
+  }
+
+  if ((piece.kobaCounterTurns ?? 0) > 0) {
+    chips.push({
+      id: 'koba_counter',
+      icon: '💢',
+      label: `Контратака Кобы (${piece.kobaCounterTurns}х)`,
+      tone: 'rose',
+      description: 'Яростная контратака: при получении удара Коба автоматически наносит 16 ответного урона!',
+    });
+  }
+
+  if ((piece.packOnslaughtTurns ?? 0) > 0) {
+    chips.push({
+      id: 'pack_onslaught',
+      icon: '🐾',
+      label: `Натиск стаи +6 (${piece.packOnslaughtTurns}х)`,
+      tone: 'lime',
+      description: 'Натиск стаи Цезаря: атаки и способности союзника наносят +6 бонусного урона!',
+    });
+  }
+
   return chips;
 }
 
@@ -440,7 +510,7 @@ export const RANDOM_EVENT_GUIDE_ITEMS: readonly EventGuideItem[] = [
 
 export const MODIFIER_TOOLTIPS = {
   factions:
-    '5 фракций: Кроссовер (6 героев), Наёмники TF2 (турели, Снайпер, Шпион, Пулемётчик), Madness Combat (Хэнк, Джебус, Танк + 9 спецбойцов), Звёздные войны (Йода, Оби-Ван, Вейдер, Мол, Чубакка, Штурмовик) и Чёрный Орден (Эбони Мо, Корвус Глейв, Кулл Обсидиан, Супергигант, Проксима, Аутрайдер).',
+    '9 уникальных фракций: Кроссовер, Наёмники TF2, Madness Combat (+9 спецбойцов), Звёздные войны (Сектор перехвата, Отражение Силы, Контроль темпа), Чёрный Орден (Телекинез-бросок, Проклятие глефы, Ментальный контроль), Мстители (Квантовый мир, Рунический портал, Паутина, Цепная молния), Кибертрон (Лазербик, Ковровая бомбардировка, Логические мины, Дрифт), Планета обезьян (Натиск стаи, Метка орла +35%, Кража щита) и Скибиди Туалеты (Глитч-голограмма, Паразит-подрыв, Кислота, Полосы искр).',
   randomEvents:
     'Каждые 3 или 2 полных раунда на доске срабатывает одно из 15 детерминированных событий: Мина, Парный Телепорт, Вихрь, Пожар, Заморозка, Подарок, Двойной ход, Туман войны, Курицы, Обмен, Чёрная дыра, Ящик с турелью, Праздник, Потоп и Кошачья мутация.',
   twoLives:

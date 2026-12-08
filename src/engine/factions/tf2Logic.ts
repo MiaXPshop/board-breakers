@@ -541,11 +541,14 @@ export function tf2AbilityExecutor(
           ally.hp += healed;
           piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
           state.stats.abilitiesUsed += 1;
+          const isHeavyTarget = resolvePieceUnitId(ally) === 'tf2_heavy';
           events.push(
             { type: 'vfx_beam', kind: 'medic_beam', from: { ...piece.pos }, to: { ...targetPos } },
             { type: 'vfx_burst', kind: 'medic_heal', pos: { ...targetPos } },
-            { type: 'floating_text', pos: { ...targetPos }, text: `+${healed} HP`, color: 'lime' },
-            { type: 'sound', sfx: 'buffFestive' }
+            { type: 'floating_text', pos: { ...targetPos }, text: isHeavyTarget ? `БУТЕРБРОД! +${healed} HP` : `+${healed} HP`, color: 'lime' },
+            isHeavyTarget
+              ? { type: 'sound', sfx: 'buffFestive', unitId: 'tf2_heavy', cue: 'heavy_sandvich' }
+              : { type: 'sound', sfx: 'buffFestive' }
           );
           addLog(
             state,
@@ -599,7 +602,7 @@ export function tf2AbilityExecutor(
       events.push(
         { type: 'vfx_beam', kind: 'minigun_burst', from: { ...piece.pos }, to: { ...targetPos } },
         { type: 'floating_text', pos: { ...targetPos }, text: 'МИНИГАН!', color: 'red' },
-        { type: 'sound', sfx: 'minigun' }
+        { type: 'sound', sfx: 'minigun', unitId: 'tf2_heavy', abilityId: 'tf2_minigun', cue: 'heavy_minigun' }
       );
       if (state.mode === 'boss_raid') {
         const minion = getMinionAt(state, targetPos);
@@ -671,7 +674,7 @@ export function tickTurretsForTeam(state: GameState, team: Team, events: GameEve
             events.push(
               { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: p },
               { type: 'floating_text', pos: p, text: 'ТУРЕЛЬ!', color: 'amber' },
-              { type: 'sound', sfx: 'minigun' }
+              { type: 'sound', sfx: 'minigun', unitId: 'tf2_engineer', abilityId: 'tf2_build_turret', cue: 'tf2_turret_fire' }
             );
             damageMinion(state, minion, 14, 'Авто-турель Инженера', events);
             fired = true;
@@ -679,7 +682,7 @@ export function tickTurretsForTeam(state: GameState, team: Team, events: GameEve
             events.push(
               { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: p },
               { type: 'floating_text', pos: p, text: 'ТУРЕЛЬ!', color: 'amber' },
-              { type: 'sound', sfx: 'minigun' }
+              { type: 'sound', sfx: 'minigun', unitId: 'tf2_engineer', abilityId: 'tf2_build_turret', cue: 'tf2_turret_fire' }
             );
             damageBossAlly(state, bossAlly, 14, 'Авто-турель Инженера', events);
             fired = true;
@@ -687,7 +690,7 @@ export function tickTurretsForTeam(state: GameState, team: Team, events: GameEve
             events.push(
               { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: p },
               { type: 'floating_text', pos: p, text: 'ТУРЕЛЬ!', color: 'amber' },
-              { type: 'sound', sfx: 'minigun' }
+              { type: 'sound', sfx: 'minigun', unitId: 'tf2_engineer', abilityId: 'tf2_build_turret', cue: 'tf2_turret_fire' }
             );
             damageBoss(state, 14, p, 'Авто-турель Инженера', events);
             fired = true;
@@ -705,7 +708,7 @@ export function tickTurretsForTeam(state: GameState, team: Team, events: GameEve
         events.push(
           { type: 'vfx_beam', kind: 'turret_tracer', from: { ...turret.pos }, to: { ...p } },
           { type: 'floating_text', pos: { ...p }, text: 'ТУРЕЛЬ!', color: 'amber' },
-          { type: 'sound', sfx: 'minigun' }
+          { type: 'sound', sfx: 'minigun', unitId: 'tf2_engineer', abilityId: 'tf2_build_turret', cue: 'tf2_turret_fire' }
         );
         eliminateChessPiece(state, target, null, events, 'Авто-турель Инженера', {
           isIndirect: true,

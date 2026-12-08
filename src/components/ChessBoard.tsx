@@ -36,7 +36,13 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { BossSprite, BoulderIcon, GasterBlasterIcon, RealityDebrisIcon } from './svg/BossIcons';
+import {
+  BossSprite,
+  BoulderIcon,
+  GasterBlasterIcon,
+  OptimusTitanSprite,
+  RealityDebrisIcon,
+} from './svg/BossIcons';
 import {
   BloodDropIcon,
   CharacterIcon,
@@ -356,6 +362,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const hasGift = zones.some((z) => z.kind === 'gift');
                 const hasBlackHole = zones.some((z) => z.kind === 'black_hole');
                 const hasTurretCrate = zones.some((z) => z.kind === 'turret_crate');
+                const overwatchZone = zones.find((z) => z.kind === 'overwatch_sector');
+                const strangePortalZone = zones.find((z) => z.kind === 'strange_portal');
+                const spiderWebZone = zones.find((z) => z.kind === 'spider_web');
+                const shatteredGroundZone = zones.find((z) => z.kind === 'shattered_ground');
+                const airstrikeZone = zones.find((z) => z.kind === 'airstrike_telegraph');
+                const logicMineZone = zones.find((z) => z.kind === 'logic_mine');
+                const laserbeakZone = zones.find((z) => z.kind === 'laserbeak_drone');
+                const glitchHoloZone = zones.find((z) => z.kind === 'glitch_hologram');
+                const acidPoolZone = zones.find((z) => z.kind === 'acid_pool');
+                const sawBleedZone = zones.find((z) => z.kind === 'saw_bleed_strip');
 
                 return (
                   <button
@@ -541,6 +557,117 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         </span>
                       </div>
                     )}
+                    {/* Polish Pass 5A: 10 Signature Interactive Faction Zones */}
+                    {overwatchZone && (
+                      <div
+                        data-testid={`overwatch-cell-${row}-${col}`}
+                        title={`Сектор перехвата Штурмовика (${overwatchZone.turnsRemaining}х): автовыстрел в первого вошедшего врага`}
+                        className="pointer-events-none absolute inset-0.5 z-[5] flex items-center justify-center rounded border-2 border-dashed border-rose-400/85 bg-rose-600/20 shadow-[inset_0_0_10px_rgba(244,63,94,0.45)]"
+                      >
+                        <span className="rounded bg-slate-950/85 px-1 text-[7px] font-black text-rose-200">
+                          🎯 ОВЕРВОТЧ
+                        </span>
+                      </div>
+                    )}
+                    {strangePortalZone && (
+                      <div
+                        data-testid={`strange-portal-cell-${row}-${col}`}
+                        title={`Оранжевый рунический портал Стрэнджа (${strangePortalZone.turnsRemaining}х)`}
+                        className="pointer-events-none absolute inset-0.5 z-[6] flex items-center justify-center"
+                      >
+                        <div className="flex h-[84%] w-[84%] items-center justify-center rounded-full border-2 border-dashed border-orange-400 bg-orange-500/20 shadow-[0_0_12px_rgba(249,115,22,0.75),inset_0_0_8px_rgba(251,191,36,0.55)] animate-spin [animation-duration:6s]">
+                          <div className="h-[58%] w-[58%] rounded-full border border-amber-300/90" />
+                        </div>
+                      </div>
+                    )}
+                    {spiderWebZone && (
+                      <div
+                        data-testid={`spider-web-cell-${row}-${col}`}
+                        title={`Липкая паутина Человека-паука (${spiderWebZone.turnsRemaining}х): обездвиживает вступившего врага на 1 ход`}
+                        className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-slate-100/15"
+                      >
+                        <svg viewBox="0 0 40 40" className="h-[88%] w-[88%] opacity-90" fill="none" aria-hidden="true">
+                          <line x1="2" y1="2" x2="38" y2="38" stroke="#f8fafc" strokeWidth="1.2" />
+                          <line x1="38" y1="2" x2="2" y2="38" stroke="#f8fafc" strokeWidth="1.2" />
+                          <line x1="20" y1="1" x2="20" y2="39" stroke="#e2e8f0" strokeWidth="1.1" />
+                          <line x1="1" y1="20" x2="39" y2="20" stroke="#e2e8f0" strokeWidth="1.1" />
+                          <polygon points="20,6 30,10 34,20 30,30 20,34 10,30 6,20 10,10" stroke="#ffffff" strokeWidth="1.2" />
+                          <polygon points="20,13 25,15 27,20 25,25 20,27 15,25 13,20 15,15" stroke="#cbd5e1" strokeWidth="1.1" />
+                        </svg>
+                      </div>
+                    )}
+                    {shatteredGroundZone && (
+                      <div
+                        data-testid={`shattered-cell-${row}-${col}`}
+                        title={`Расколотая земля Халка (${shatteredGroundZone.turnsRemaining}х): урон/замедление врагов`}
+                        className="pointer-events-none absolute inset-0.5 z-[5] flex items-center justify-center rounded border border-emerald-400/75 bg-emerald-950/45 shadow-[inset_0_0_10px_rgba(74,222,128,0.5)]"
+                      >
+                        <svg viewBox="0 0 40 40" className="h-[85%] w-[85%]" fill="none" aria-hidden="true">
+                          <path d="M4 24 L15 17 L21 25 L36 14 M15 17 L11 6 M21 25 L29 36" stroke="#4ade80" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </div>
+                    )}
+                    {airstrikeZone && (
+                      <div
+                        data-testid={`airstrike-cell-${row}-${col}`}
+                        title={`Ковровая бомбардировка Старскрима: взрыв в начале следующего хода (${airstrikeZone.damage ?? 34} ур.)!`}
+                        className="pointer-events-none absolute inset-0.5 z-[7] flex flex-col items-center justify-center rounded-md border-2 border-amber-400 bg-amber-500/25 shadow-[inset_0_0_14px_rgba(251,191,36,0.75)] animate-pulse"
+                      >
+                        <span className="text-[11px] leading-none">✈️</span>
+                        <span className="mt-0.5 rounded bg-slate-950/90 px-1 text-[7px] font-black text-amber-300">
+                          УДАР
+                        </span>
+                      </div>
+                    )}
+                    {logicMineZone && (
+                      <div
+                        data-testid={`logic-mine-cell-${row}-${col}`}
+                        title={`Логическая мина Шоквейва (${logicMineZone.turnsRemaining}х): блокирует способности вошедшего врага на 2 хода`}
+                        className="pointer-events-none absolute inset-1 z-[6] flex items-center justify-center rounded-lg border-2 border-purple-400 bg-purple-950/60 shadow-[0_0_10px_rgba(168,85,247,0.7)]"
+                      >
+                        <span className="text-[9px] font-black text-fuchsia-200">⬡ БЛОК</span>
+                      </div>
+                    )}
+                    {laserbeakZone && (
+                      <div
+                        data-testid={`laserbeak-cell-${row}-${col}`}
+                        title={`Автономный дрон Лазербик (${laserbeakZone.turnsRemaining}х): атакует врагов и чинит союзников в конце хода`}
+                        className="pointer-events-none absolute inset-1 z-[16] flex flex-col items-center justify-center rounded-full border-2 border-rose-400 bg-slate-950/85 shadow-[0_0_12px_rgba(244,63,94,0.8)] animate-bounce [animation-duration:2.2s]"
+                      >
+                        <span className="text-[10px] leading-none">🦅</span>
+                        <span className="text-[6.5px] font-black text-amber-300">ДРОН {laserbeakZone.turnsRemaining}х</span>
+                      </div>
+                    )}
+                    {glitchHoloZone && (
+                      <div
+                        data-testid={`glitch-holo-cell-${row}-${col}`}
+                        title={`Глитч-голограмма (${glitchHoloZone.turnsRemaining}х): приманка, впитывает удар и взрывается!`}
+                        className="pointer-events-none absolute inset-1 z-[15] flex flex-col items-center justify-center rounded-full border-2 border-dashed border-cyan-300 bg-fuchsia-600/30 shadow-[-2px_0_0_rgba(34,211,238,0.85),2px_0_0_rgba(244,63,94,0.85)] animate-pulse"
+                      >
+                        <span className="text-[8px] font-black text-white">ГЛИТЧ</span>
+                        <span className="text-[6.5px] font-bold text-cyan-200">ПРИМАНКА</span>
+                      </div>
+                    )}
+                    {acidPoolZone && (
+                      <div
+                        data-testid={`acid-pool-cell-${row}-${col}`}
+                        title={`Кислотная лужа Учёного (${acidPoolZone.turnsRemaining}х): разъедает броню и наносит урон`}
+                        className="pointer-events-none absolute inset-0.5 z-[5] flex flex-col items-center justify-center rounded-md border border-lime-400/80 bg-lime-600/35 shadow-[inset_0_0_10px_rgba(132,204,22,0.75)]"
+                      >
+                        <span className="text-[10px] leading-none">🧪</span>
+                        <span className="rounded bg-slate-950/85 px-1 text-[6.5px] font-black text-lime-200">КИСЛОТА</span>
+                      </div>
+                    )}
+                    {sawBleedZone && (
+                      <div
+                        data-testid={`saw-bleed-cell-${row}-${col}`}
+                        title={`Полоса искр Скибиди-Пилы (${sawBleedZone.turnsRemaining}х): кровотечение и срыв щитов`}
+                        className="pointer-events-none absolute inset-0.5 z-[5] flex flex-col items-center justify-center rounded-md border border-orange-400/80 bg-orange-600/30 shadow-[inset_0_0_10px_rgba(249,115,22,0.65)]"
+                      >
+                        <span className="text-[10px] leading-none">⚙️</span>
+                        <span className="rounded bg-slate-950/85 px-1 text-[6.5px] font-black text-orange-200">ИСКРЫ</span>
+                      </div>
+                    )}
 
                     {/* Fog of War dark shroud (transforms into Winter Blizzard when Winter Mode is active) */}
                     {state.fogTurns > 0 && !isCellVisibleInFog(pos) && (
@@ -669,8 +796,92 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   💫 ОГЛУШЁН
                 </div>
               )}
+              {(state.boss.eagleMarkTurns ?? 0) > 0 && (
+                <div
+                  data-testid="board-boss-eagle-mark"
+                  className="absolute left-1 top-1 whitespace-nowrap rounded bg-amber-400/95 px-1 py-0.5 text-[8.5px] font-black text-slate-950 shadow-[0_0_10px_#fbbf24] ring-1 ring-white/80"
+                >
+                  🦅 +35% ({state.boss.eagleMarkTurns}х)
+                </div>
+              )}
+              {(state.boss.glaiveCurseTurns ?? 0) > 0 && (
+                <div
+                  data-testid="board-boss-glaive-curse"
+                  className="absolute right-1 top-1 whitespace-nowrap rounded bg-purple-600/95 px-1 py-0.5 text-[8.5px] font-black text-amber-200 shadow-[0_0_10px_#a855f7] ring-1 ring-amber-300/80"
+                >
+                  ⚔️ +30% ({state.boss.glaiveCurseTurns}х)
+                </div>
+              )}
             </div>
           )}
+
+          {/* Layer 2B (z-16): Multi-tile 2×2 Allied Titan Overlay (Autonomous 2×2 NPC Optimus Prime in Megatron Raid!) */}
+          {isBossMode &&
+            state.pieces
+              .filter((p) => (p.width ?? 1) > 1 || (p.height ?? 1) > 1)
+              .map((titan) => {
+                const w = Math.max(1, titan.width ?? 1);
+                const h = Math.max(1, titan.height ?? 1);
+                const leftCol = flipped ? boardSize - (titan.pos.col + w) : titan.pos.col;
+                const topRow = flipped ? boardSize - (titan.pos.row + h) : titan.pos.row;
+                const hpPct = Math.max(0, Math.min(100, (titan.hp / titan.maxHp) * 100));
+                const charge = titan.matrixCharge ?? 0;
+                return (
+                  <div
+                    key={`titan-${titan.id}`}
+                    data-testid={`allied-titan-2x2-${titan.id}`}
+                    data-row={titan.pos.row}
+                    data-col={titan.pos.col}
+                    style={{
+                      left: `${leftCol * cellPct}%`,
+                      top: `${topRow * cellPct}%`,
+                      width: `${w * cellPct}%`,
+                      height: `${h * cellPct}%`,
+                    }}
+                    className="pointer-events-none absolute z-[16] p-1 transition-all duration-300 ease-out"
+                  >
+                    <div className="relative flex h-full w-full flex-col items-center justify-center rounded-xl border-2 border-sky-400/90 bg-gradient-to-b from-sky-950/60 via-blue-950/50 to-slate-950/75 shadow-[0_0_24px_rgba(56,189,248,0.5),inset_0_0_14px_rgba(250,204,21,0.22)] ring-1 ring-amber-300/75">
+                      <OptimusTitanSprite
+                        matrixCharged={charge >= 2}
+                        className="h-[88%] w-[88%] drop-shadow-[0_4px_12px_rgba(56,189,248,0.6)]"
+                      />
+                      {/* Top Allied Titan Badge */}
+                      <div
+                        data-testid={`player-ally-badge-${titan.id}`}
+                        className="absolute -top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-gradient-to-r from-sky-600 via-blue-600 to-amber-500 px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-white ring-1 ring-amber-200/90 shadow-[0_0_10px_rgba(56,189,248,0.7)]"
+                      >
+                        ОПТИМУС 2×2
+                      </div>
+                      {/* Bottom HP Bar + Matrix Charge Pips */}
+                      <div className="absolute bottom-1 left-1.5 right-1.5 space-y-0.5 rounded-md bg-slate-950/90 px-1.5 py-0.5 ring-1 ring-sky-400/55">
+                        <div className="flex items-center justify-between text-[7.5px] font-black leading-none">
+                          <span className="text-emerald-300">
+                            {titan.hp}/{titan.maxHp}
+                          </span>
+                          <span
+                            data-testid={`player-ally-matrix-${titan.id}`}
+                            className="text-amber-300"
+                          >
+                            ⚡{charge}/3
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              hpPct > 50
+                                ? 'bg-gradient-to-r from-sky-400 to-emerald-400'
+                                : hpPct > 25
+                                  ? 'bg-amber-400'
+                                  : 'bg-rose-500'
+                            }`}
+                            style={{ width: `${hpPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
 
           {/* Layer 3 (z-20): GPU-Composited Piece, Minion & Neutral Entity Animation Layer (Chessground pattern) */}
           <div
@@ -760,8 +971,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               );
             })}
 
-            {/* Playable Pieces */}
-            {state.pieces.map((piece) => {
+            {/* Playable Pieces (1×1 units; 2×2 allied titans render in Layer 2B above) */}
+            {state.pieces
+              .filter((piece) => (piece.width ?? 1) === 1 && (piece.height ?? 1) === 1)
+              .map((piece) => {
               if (
                 state.fogTurns > 0 &&
                 piece.team !== effectiveViewer &&
@@ -823,7 +1036,23 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       isBossMode && !piece.isBossAlly && piece.hasActedThisTurn && !piece.sandevistanActive
                         ? 'opacity-65 saturate-50'
                         : ''
-                    } ${piece.disguisedTurns && piece.disguisedTurns > 0 ? 'opacity-75 ring-2 ring-indigo-400' : ''}`}
+                    } ${piece.disguisedTurns && piece.disguisedTurns > 0 ? 'opacity-75 ring-2 ring-indigo-400' : ''} ${
+                      (piece.quantumRealmTurns ?? 0) > 0
+                        ? 'scale-50 opacity-75 ring-2 ring-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.9)]'
+                        : ''
+                    } ${
+                      (piece.forceReflectTurns ?? 0) > 0
+                        ? 'ring-2 ring-sky-300 shadow-[0_0_14px_rgba(56,189,248,0.85)]'
+                        : ''
+                    } ${
+                      (piece.kobaCounterTurns ?? 0) > 0
+                        ? 'ring-2 ring-orange-400 shadow-[0_0_12px_rgba(249,115,22,0.8)]'
+                        : ''
+                    } ${
+                      (piece.packOnslaughtTurns ?? 0) > 0
+                        ? 'ring-2 ring-amber-300 shadow-[0_0_12px_rgba(250,204,21,0.75)]'
+                        : ''
+                    }`}
                   >
                     <CharacterIcon
                       type={piece.type}
@@ -967,6 +1196,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         }`}
                       >
                         KR
+                      </span>
+                    )}
+                    {(piece.eagleMarkTurns ?? 0) > 0 && (
+                      <span
+                        title="Метка орла: +35% урона от всех союзников"
+                        className="absolute -right-0.5 -bottom-0.5 rounded bg-amber-400 px-0.5 text-[7px] font-black text-slate-950 shadow"
+                      >
+                        🦅
+                      </span>
+                    )}
+                    {(piece.glaiveCurseTurns ?? 0) > 0 && (
+                      <span
+                        title="Проклятие глефы: +30% входящего урона"
+                        className="absolute -left-0.5 -top-0.5 rounded bg-purple-700 px-0.5 text-[7px] font-black text-amber-200 ring-1 ring-amber-300"
+                      >
+                        ⚔️
+                      </span>
+                    )}
+                    {(piece.forceReflectTurns ?? 0) > 0 && (
+                      <span
+                        title="Отражение Силы: отражает 1-й дальний удар во врага"
+                        className="absolute -right-0.5 -bottom-0.5 rounded bg-sky-500 px-0.5 text-[7px] font-black text-slate-950 ring-1 ring-white"
+                      >
+                        🛡⚡
                       </span>
                     )}
 

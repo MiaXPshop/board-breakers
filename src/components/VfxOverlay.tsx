@@ -558,6 +558,398 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
               </g>
             );
 
+          // === Polish Pass 5A v1.5.0 Signature Faction Beams ===
+          case 'blaster_red':
+          case 'blaster_purple': {
+            const outerC = beam.kind === 'blaster_purple' ? '#a855f7' : '#ef4444';
+            const coreC = beam.kind === 'blaster_purple' ? '#f5d0fe' : '#fef2f2';
+            const p1x = a.x + dx * 0.25;
+            const p1y = a.y + dy * 0.25;
+            const p2x = a.x + dx * 0.72;
+            const p2y = a.y + dy * 0.72;
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={outerC} strokeWidth="14" strokeOpacity="0.32" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={p1x} y2={p1y} stroke={outerC} strokeWidth="9" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={p1x} y2={p1y} stroke={coreC} strokeWidth="3.5" strokeLinecap="round" />
+                <line x1={mx} y1={my} x2={p2x} y2={p2y} stroke={outerC} strokeWidth="10" strokeLinecap="round" />
+                <line x1={mx} y1={my} x2={p2x} y2={p2y} stroke={coreC} strokeWidth="4" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="18" fill={outerC} fillOpacity="0.6" />
+                <circle cx={b.x} cy={b.y} r="7" fill={coreC} />
+              </g>
+            );
+          }
+
+          case 'bowcaster_bolt':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#16a34a" strokeWidth="22" strokeOpacity="0.4" strokeLinecap="round" />
+                <line x1={a.x + nx * 9} y1={a.y + ny * 9} x2={b.x + nx * 4} y2={b.y + ny * 4} stroke="#4ade80" strokeWidth="5" strokeDasharray="18 10" strokeLinecap="round" />
+                <line x1={a.x - nx * 9} y1={a.y - ny * 9} x2={b.x - nx * 4} y2={b.y - ny * 4} stroke="#facc15" strokeWidth="5" strokeDasharray="18 10" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ffffff" strokeWidth="5" strokeLinecap="round" />
+                <polygon
+                  points={`${b.x + (dx / len) * 24},${b.y + (dy / len) * 24} ${b.x + nx * 16},${b.y + ny * 16} ${b.x - (dx / len) * 14},${b.y - (dy / len) * 14} ${b.x - nx * 16},${b.y - ny * 16}`}
+                  fill="#4ade80"
+                  stroke="#fef08a"
+                  strokeWidth="3"
+                />
+              </g>
+            );
+
+          case 'saber_blue_arc':
+          case 'saber_red_arc':
+          case 'saber_green_arc': {
+            const bladeOuter =
+              beam.kind === 'saber_blue_arc' ? '#38bdf8' : beam.kind === 'saber_green_arc' ? '#22c55e' : '#ef4444';
+            const bladeMid =
+              beam.kind === 'saber_blue_arc' ? '#7dd3fc' : beam.kind === 'saber_green_arc' ? '#86efac' : '#fca5a5';
+            const cx1 = mx + nx * 48;
+            const cy1 = my + ny * 48;
+            const cx2 = mx - nx * 36;
+            const cy2 = my - ny * 36;
+            const arcMain = `M ${a.x} ${a.y} Q ${cx1} ${cy1} ${b.x} ${b.y}`;
+            const arcTrail = `M ${a.x} ${a.y} Q ${cx2} ${cy2} ${b.x} ${b.y}`;
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <path d={arcTrail} fill="none" stroke={bladeOuter} strokeWidth="14" strokeOpacity="0.28" strokeLinecap="round" />
+                <path d={arcMain} fill="none" stroke={bladeOuter} strokeWidth="22" strokeOpacity="0.58" strokeLinecap="round" />
+                <path d={arcMain} fill="none" stroke={bladeMid} strokeWidth="10" strokeLinecap="round" />
+                <path d={arcMain} fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="20" fill={bladeOuter} fillOpacity="0.5" />
+              </g>
+            );
+          }
+
+          case 'dark_chain':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#18181b" strokeWidth="18" strokeOpacity="0.7" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#f59e0b" strokeWidth="10" strokeDasharray="14 10" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fef08a" strokeWidth="3.5" strokeDasharray="6 18" strokeLinecap="round" />
+                {[0.25, 0.5, 0.75].map((t, i) => (
+                  <polygon
+                    key={i}
+                    points={`${a.x + dx * t + nx * 13},${a.y + dy * t + ny * 13} ${a.x + dx * t + (dx / len) * 10},${a.y + dy * t + (dy / len) * 10} ${a.x + dx * t - nx * 13},${a.y + dy * t - ny * 13}`}
+                    fill="#fbbf24"
+                    stroke="#78350f"
+                    strokeWidth="2"
+                  />
+                ))}
+                <circle cx={b.x} cy={b.y} r="24" fill="#d97706" fillOpacity="0.55" stroke="#fef08a" strokeWidth="4" />
+              </g>
+            );
+
+          case 'psychic_beam': {
+            const wavePts = buildZigzagPoints(a, b, 8, 16);
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <polyline points={wavePts} fill="none" stroke="#9333ea" strokeWidth="18" strokeOpacity="0.45" strokeLinejoin="round" />
+                <polyline points={wavePts} fill="none" stroke="#e879f9" strokeWidth="7" strokeLinejoin="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#34d399" strokeWidth="3.5" strokeDasharray="10 10" />
+                {[0.33, 0.67, 1].map((t, idx) => (
+                  <ellipse
+                    key={idx}
+                    cx={a.x + dx * t}
+                    cy={a.y + dy * t}
+                    rx={12 + idx * 8}
+                    ry={22 + idx * 8}
+                    fill="none"
+                    stroke={idx === 1 ? '#34d399' : '#e879f9'}
+                    strokeWidth="3.5"
+                    strokeDasharray="8 6"
+                  />
+                ))}
+              </g>
+            );
+          }
+
+          case 'glaive_gold_arc': {
+            const qx = mx + nx * 46;
+            const qy = my + ny * 46;
+            const dCurve = `M ${a.x} ${a.y} Q ${qx} ${qy} ${b.x} ${b.y}`;
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <path d={dCurve} fill="none" stroke="#713f12" strokeWidth="26" strokeOpacity="0.5" strokeLinecap="round" />
+                <path d={dCurve} fill="none" stroke="#facc15" strokeWidth="13" strokeLinecap="round" />
+                <path d={dCurve} fill="none" stroke="#fef9c3" strokeWidth="4.5" strokeLinecap="round" />
+                <polygon
+                  points={`${b.x + (dx / len) * 28},${b.y + (dy / len) * 28} ${b.x + nx * 20},${b.y + ny * 20} ${b.x - (dx / len) * 10},${b.y - (dy / len) * 10} ${b.x - nx * 20},${b.y - ny * 20}`}
+                  fill="#fde047"
+                  stroke="#a16207"
+                  strokeWidth="3"
+                />
+              </g>
+            );
+          }
+
+          case 'telekinesis_throw': {
+            const qx = mx - nx * 36;
+            const qy = my - ny * 36;
+            const arc = `M ${a.x} ${a.y} Q ${qx} ${qy} ${b.x} ${b.y}`;
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <path d={arc} fill="none" stroke="#7c3aed" strokeWidth="20" strokeOpacity="0.42" strokeDasharray="16 10" strokeLinecap="round" />
+                <path d={arc} fill="none" stroke="#c084fc" strokeWidth="7" strokeLinecap="round" />
+                {/* Levitating stone shards along trajectory */}
+                {[0.25, 0.55, 0.85].map((t, i) => {
+                  const sx = a.x + dx * t - nx * (18 * Math.sin(t * Math.PI));
+                  const sy = a.y + dy * t - ny * (18 * Math.sin(t * Math.PI));
+                  return (
+                    <polygon
+                      key={i}
+                      points={`${sx},${sy - 11} ${sx + 10},${sy - 2} ${sx + 5},${sy + 10} ${sx - 9},${sy + 6}`}
+                      fill="#475569"
+                      stroke="#d8b4fe"
+                      strokeWidth="3"
+                    />
+                  );
+                })}
+                <circle cx={b.x} cy={b.y} r="28" fill="#a855f7" fillOpacity="0.38" stroke="#e9d5ff" strokeWidth="4" />
+              </g>
+            );
+          }
+
+          case 'spider_web_line':
+            return (
+              <g key={beam.id} className="animate-beam-fade">
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ffffff" strokeWidth="6" strokeOpacity="0.92" strokeLinecap="round" />
+                <line x1={a.x + nx * 12} y1={a.y + ny * 12} x2={b.x - nx * 8} y2={b.y - ny * 8} stroke="#e2e8f0" strokeWidth="2.8" strokeDasharray="10 6" />
+                <line x1={a.x - nx * 12} y1={a.y - ny * 12} x2={b.x + nx * 8} y2={b.y + ny * 8} stroke="#e2e8f0" strokeWidth="2.8" strokeDasharray="10 6" />
+                {/* Web fan at impact */}
+                <g transform={`translate(${b.x}, ${b.y})`}>
+                  <circle r="30" fill="#f8fafc" fillOpacity="0.16" stroke="#ffffff" strokeWidth="3" strokeDasharray="7 5" />
+                  <circle r="16" fill="none" stroke="#cbd5e1" strokeWidth="2.5" />
+                  {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+                    const rad = (deg * Math.PI) / 180;
+                    return <line key={deg} x1="0" y1="0" x2={Math.cos(rad) * 32} y2={Math.sin(rad) * 32} stroke="#ffffff" strokeWidth="2.2" />;
+                  })}
+                </g>
+              </g>
+            );
+
+          case 'thor_chain_lightning': {
+            const mainBolt = buildZigzagPoints(a, b, 8, 22);
+            const forkBolt = buildZigzagPoints(a, b, 6, -15);
+            return (
+              <g key={beam.id} className="animate-lightning" filter={glowFilter}>
+                <polyline points={mainBolt} fill="none" stroke="#2563eb" strokeWidth="22" strokeOpacity="0.48" strokeLinejoin="round" />
+                <polyline points={forkBolt} fill="none" stroke="#38bdf8" strokeWidth="7" strokeOpacity="0.8" strokeLinejoin="round" />
+                <polyline points={mainBolt} fill="none" stroke="#7dd3fc" strokeWidth="10" strokeLinejoin="round" />
+                <polyline points={mainBolt} fill="none" stroke="#ffffff" strokeWidth="4" strokeLinejoin="round" />
+                <circle cx={b.x} cy={b.y} r="28" fill="#38bdf8" fillOpacity="0.55" stroke="#ffffff" strokeWidth="3.5" />
+              </g>
+            );
+          }
+
+          case 'ironman_unibeam': {
+            const wScale = beam.width ?? 1.25;
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#0284c7" strokeWidth={40 * wScale} strokeOpacity="0.38" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#22d3ee" strokeWidth={20 * wScale} strokeOpacity="0.85" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#e0f2fe" strokeWidth={8 * wScale} strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ffffff" strokeWidth={3.5 * wScale} strokeLinecap="round" />
+                <circle cx={a.x} cy={a.y} r={22 * wScale} fill="#38bdf8" fillOpacity="0.7" stroke="#ffffff" strokeWidth="4" />
+                <circle cx={b.x} cy={b.y} r={30 * wScale} fill="#22d3ee" fillOpacity="0.58" stroke="#fef08a" strokeWidth="4" />
+              </g>
+            );
+          }
+
+          case 'transform_drift': {
+            const qx = mx + nx * 42;
+            const qy = my + ny * 42;
+            const tire1 = `M ${a.x + nx * 9} ${a.y + ny * 9} Q ${qx + nx * 9} ${qy + ny * 9} ${b.x + nx * 9} ${b.y + ny * 9}`;
+            const tire2 = `M ${a.x - nx * 9} ${a.y - ny * 9} Q ${qx - nx * 9} ${qy - ny * 9} ${b.x - nx * 9} ${b.y - ny * 9}`;
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <path d={tire1} fill="none" stroke="#f59e0b" strokeWidth="8" strokeDasharray="16 8" strokeLinecap="round" />
+                <path d={tire2} fill="none" stroke="#38bdf8" strokeWidth="8" strokeDasharray="16 8" strokeLinecap="round" />
+                <path d={tire1} fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="24" fill="#facc15" fillOpacity="0.45" stroke="#ffffff" strokeWidth="3" strokeDasharray="8 6" />
+              </g>
+            );
+          }
+
+          case 'airstrike_run':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#f97316" strokeWidth="32" strokeOpacity="0.32" strokeLinecap="round" />
+                <line x1={a.x + nx * 18} y1={a.y + ny * 18} x2={b.x + nx * 18} y2={b.y + ny * 18} stroke="#e2e8f0" strokeWidth="5" strokeDasharray="18 10" />
+                <line x1={a.x - nx * 18} y1={a.y - ny * 18} x2={b.x - nx * 18} y2={b.y - ny * 18} stroke="#e2e8f0" strokeWidth="5" strokeDasharray="18 10" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fbbf24" strokeWidth="9" strokeDasharray="12 10" strokeLinecap="round" />
+                {/* Jet delta silhouette */}
+                <polygon
+                  points={`${b.x + (dx / len) * 28},${b.y + (dy / len) * 28} ${b.x - (dx / len) * 14 + nx * 24},${b.y - (dy / len) * 14 + ny * 24} ${b.x - (dx / len) * 6},${b.y - (dy / len) * 6} ${b.x - (dx / len) * 14 - nx * 24},${b.y - (dy / len) * 14 - ny * 24}`}
+                  fill="#ef4444"
+                  stroke="#fef08a"
+                  strokeWidth="3"
+                />
+              </g>
+            );
+
+          case 'twin_cannons':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                {[-12, 12].map((off, idx) => (
+                  <g key={idx}>
+                    <line x1={a.x + nx * off} y1={a.y + ny * off} x2={b.x + nx * off} y2={b.y + ny * off} stroke="#ea580c" strokeWidth="14" strokeOpacity="0.55" strokeLinecap="round" />
+                    <line x1={a.x + nx * off} y1={a.y + ny * off} x2={b.x + nx * off} y2={b.y + ny * off} stroke="#facc15" strokeWidth="6" strokeLinecap="round" />
+                    <line x1={a.x + nx * off} y1={a.y + ny * off} x2={b.x + nx * off} y2={b.y + ny * off} stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+                  </g>
+                ))}
+                <circle cx={b.x} cy={b.y} r="28" fill="#f97316" fillOpacity="0.6" stroke="#fef08a" strokeWidth="4" />
+              </g>
+            );
+
+          case 'shockwave_orbital':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#7c3aed" strokeWidth="36" strokeOpacity="0.45" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#c084fc" strokeWidth="16" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ffffff" strokeWidth="5.5" strokeLinecap="round" />
+                {/* Orbital targeting reticle over target */}
+                <g transform={`translate(${b.x}, ${b.y})`}>
+                  <circle r="38" fill="#a855f7" fillOpacity="0.35" stroke="#e9d5ff" strokeWidth="4" strokeDasharray="14 8" />
+                  <circle r="18" fill="#f0abfc" fillOpacity="0.7" />
+                </g>
+              </g>
+            );
+
+          case 'soundwave_sonic':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#0284c7" strokeWidth="12" strokeOpacity="0.35" strokeDasharray="8 12" />
+                {[0.25, 0.5, 0.75, 1].map((t, idx) => {
+                  const cx = a.x + dx * t;
+                  const cy = a.y + dy * t;
+                  const r = 12 + idx * 8;
+                  return (
+                    <circle
+                      key={idx}
+                      cx={cx}
+                      cy={cy}
+                      r={r}
+                      fill="none"
+                      stroke={idx % 2 === 0 ? '#38bdf8' : '#a5f3fc'}
+                      strokeWidth="4.5"
+                      strokeDasharray="14 8"
+                    />
+                  );
+                })}
+              </g>
+            );
+
+          case 'eagle_dive': {
+            const qx = mx + nx * 38;
+            const qy = my + ny * 38;
+            const diveArc = `M ${a.x} ${a.y} Q ${qx} ${qy} ${b.x} ${b.y}`;
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <path d={diveArc} fill="none" stroke="#f59e0b" strokeWidth="14" strokeOpacity="0.45" strokeDasharray="14 8" strokeLinecap="round" />
+                <path d={diveArc} fill="none" stroke="#fef08a" strokeWidth="5" strokeLinecap="round" />
+                {/* Golden swooping eagle wings at target */}
+                <g transform={`translate(${b.x}, ${b.y})`}>
+                  <path
+                    d="M -38 -12 Q -18 -30 0 -6 Q 18 -30 38 -12 Q 18 -4 0 10 Q -18 -4 -38 -12 Z"
+                    fill="#fbbf24"
+                    fillOpacity="0.88"
+                    stroke="#ffffff"
+                    strokeWidth="2.8"
+                  />
+                  <circle r="24" fill="none" stroke="#f59e0b" strokeWidth="3.5" strokeDasharray="8 6" />
+                </g>
+              </g>
+            );
+          }
+
+          case 'ape_spear':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#854d0e" strokeWidth="11" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#4ade80" strokeWidth="4.5" strokeDasharray="16 8" strokeLinecap="round" />
+                <polygon
+                  points={`${b.x + (dx / len) * 26},${b.y + (dy / len) * 26} ${b.x + nx * 13},${b.y + ny * 13} ${b.x - (dx / len) * 10},${b.y - (dy / len) * 10} ${b.x - nx * 13},${b.y - ny * 13}`}
+                  fill="#e2e8f0"
+                  stroke="#22c55e"
+                  strokeWidth="3"
+                />
+              </g>
+            );
+
+          case 'koba_tracer_burst':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                {[-10, 0, 10].map((off, idx) => (
+                  <g key={idx}>
+                    <line
+                      x1={a.x + nx * off}
+                      y1={a.y + ny * off}
+                      x2={b.x + nx * off}
+                      y2={b.y + ny * off}
+                      stroke="#dc2626"
+                      strokeWidth="8"
+                      strokeDasharray={idx === 1 ? '20 10' : '12 16'}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={a.x + nx * off}
+                      y1={a.y + ny * off}
+                      x2={b.x + nx * off}
+                      y2={b.y + ny * off}
+                      stroke="#fde047"
+                      strokeWidth="3"
+                      strokeDasharray={idx === 1 ? '20 10' : '12 16'}
+                    />
+                  </g>
+                ))}
+                <circle cx={b.x} cy={b.y} r="22" fill="#ef4444" fillOpacity="0.58" stroke="#fef08a" strokeWidth="3" />
+              </g>
+            );
+
+          case 'rgb_glitch_beam': {
+            const pts = buildZigzagPoints(a, b, 7, 16);
+            return (
+              <g key={beam.id} className="animate-lightning">
+                <polyline points={pts} fill="none" stroke="#ff0055" strokeWidth="10" strokeOpacity="0.72" transform="translate(-5, -3)" />
+                <polyline points={pts} fill="none" stroke="#00f0ff" strokeWidth="10" strokeOpacity="0.72" transform="translate(5, 3)" />
+                <polyline points={pts} fill="none" stroke="#a3e635" strokeWidth="6" strokeOpacity="0.85" />
+                <polyline points={pts} fill="none" stroke="#ffffff" strokeWidth="2.5" />
+                <rect x={b.x - 24} y={b.y - 10} width="48" height="8" fill="#ff0055" fillOpacity="0.65" />
+                <rect x={b.x - 20} y={b.y + 4} width="44" height="8" fill="#00f0ff" fillOpacity="0.65" />
+              </g>
+            );
+          }
+
+          case 'saw_spark_trail':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ea580c" strokeWidth="20" strokeOpacity="0.48" strokeLinecap="round" />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fbbf24" strokeWidth="9" strokeDasharray="10 8" strokeLinecap="round" />
+                <line x1={a.x + nx * 14} y1={a.y + ny * 14} x2={b.x + nx * 14} y2={b.y + ny * 14} stroke="#fef08a" strokeWidth="3.5" strokeDasharray="6 14" />
+                <line x1={a.x - nx * 14} y1={a.y - ny * 14} x2={b.x - nx * 14} y2={b.y - ny * 14} stroke="#f97316" strokeWidth="3.5" strokeDasharray="6 14" />
+                <g transform={`translate(${b.x}, ${b.y})`}>
+                  <g className="animate-spin-blade">
+                    <circle r="24" fill="#94a3b8" fillOpacity="0.55" stroke="#fef08a" strokeWidth="4" strokeDasharray="8 6" />
+                    <circle r="8" fill="#f97316" />
+                  </g>
+                </g>
+              </g>
+            );
+
+          case 'gman_dual_laser':
+            return (
+              <g key={beam.id} className="animate-beam-fade" filter={glowFilter}>
+                {/* Twin converging golden eye beams */}
+                <line x1={a.x + nx * 16} y1={a.y + ny * 16} x2={b.x} y2={b.y} stroke="#d97706" strokeWidth="18" strokeOpacity="0.5" strokeLinecap="round" />
+                <line x1={a.x - nx * 16} y1={a.y - ny * 16} x2={b.x} y2={b.y} stroke="#d97706" strokeWidth="18" strokeOpacity="0.5" strokeLinecap="round" />
+                <line x1={a.x + nx * 16} y1={a.y + ny * 16} x2={b.x} y2={b.y} stroke="#facc15" strokeWidth="8" strokeLinecap="round" />
+                <line x1={a.x - nx * 16} y1={a.y - ny * 16} x2={b.x} y2={b.y} stroke="#facc15" strokeWidth="8" strokeLinecap="round" />
+                <line x1={a.x + nx * 16} y1={a.y + ny * 16} x2={b.x} y2={b.y} stroke="#ffffff" strokeWidth="3" strokeLinecap="round" />
+                <line x1={a.x - nx * 16} y1={a.y - ny * 16} x2={b.x} y2={b.y} stroke="#ffffff" strokeWidth="3" strokeLinecap="round" />
+                <circle cx={b.x} cy={b.y} r="34" fill="#facc15" fillOpacity="0.62" stroke="#ffffff" strokeWidth="4" />
+              </g>
+            );
+
           case 'eye_dash':
           default:
             return (
@@ -1009,6 +1401,235 @@ export const VfxOverlay: React.FC<VfxOverlayProps> = ({
                 <g className="animate-shockwave">
                   <circle r="46" fill="#38bdf8" fillOpacity="0.22" stroke="#7dd3fc" strokeWidth="5" />
                   <circle r="30" fill="none" stroke="#e0f2fe" strokeWidth="3" strokeDasharray="8 6" />
+                </g>
+              </g>
+            );
+
+          // === Polish Pass 5A v1.5.0 Signature Faction Bursts ===
+          case 'saber_whirl_red':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-whirl">
+                  <circle r="54" fill="#dc2626" fillOpacity="0.2" stroke="#ef4444" strokeWidth="10" strokeDasharray="34 18" />
+                  <circle r="40" fill="none" stroke="#fca5a5" strokeWidth="5" strokeDasharray="24 14" />
+                  <line x1="-48" y1="-10" x2="48" y2="10" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" />
+                  <line x1="-10" y1="48" x2="10" y2="-48" stroke="#ef4444" strokeWidth="6" strokeLinecap="round" />
+                </g>
+              </g>
+            );
+
+          case 'force_reflect':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <polygon points="0,-46 40,-23 40,23 0,46 -40,23 -40,-23" fill="#0ea5e9" fillOpacity="0.22" stroke="#38bdf8" strokeWidth="5" />
+                  <circle r="28" fill="none" stroke="#e0f2fe" strokeWidth="4" strokeDasharray="10 6" />
+                  <line x1="-22" y1="22" x2="22" y2="-22" stroke="#ffffff" strokeWidth="4.5" strokeLinecap="round" />
+                </g>
+              </g>
+            );
+
+          case 'force_push_wave':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="56" fill="#22d3ee" fillOpacity="0.16" stroke="#7dd3fc" strokeWidth="5" strokeDasharray="16 10" />
+                  <circle r="36" fill="none" stroke="#86efac" strokeWidth="4" />
+                  <circle r="18" fill="#e0f2fe" fillOpacity="0.45" />
+                </g>
+              </g>
+            );
+
+          case 'psychic_ring':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-whirl">
+                  <circle r="50" fill="#7e22ce" fillOpacity="0.22" stroke="#e879f9" strokeWidth="5" strokeDasharray="14 8" />
+                  <circle r="32" fill="none" stroke="#34d399" strokeWidth="4" strokeDasharray="8 6" />
+                  <circle r="14" fill="#c084fc" fillOpacity="0.55" />
+                </g>
+              </g>
+            );
+
+          case 'cull_impact':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="60" fill="#b45309" fillOpacity="0.3" stroke="#f59e0b" strokeWidth="7" />
+                  {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+                    const rad = (deg * Math.PI) / 180;
+                    return (
+                      <line
+                        key={deg}
+                        x1={Math.cos(rad) * 16}
+                        y1={Math.sin(rad) * 16}
+                        x2={Math.cos(rad) * 56}
+                        y2={Math.sin(rad) * 56}
+                        stroke="#fde047"
+                        strokeWidth="4.5"
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
+                </g>
+              </g>
+            );
+
+          case 'glaive_curse':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <polygon points="0,-46 14,-14 46,0 14,14 0,46 -14,14 -46,0 -14,-14" fill="#ca8a04" fillOpacity="0.35" stroke="#fef08a" strokeWidth="4" />
+                  <circle r="22" fill="none" stroke="#a855f7" strokeWidth="4" strokeDasharray="8 5" />
+                </g>
+              </g>
+            );
+
+          case 'quantum_shrink':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-whirl">
+                  <circle r="48" fill="#06b6d4" fillOpacity="0.18" stroke="#22d3ee" strokeWidth="5" strokeDasharray="10 8" />
+                  <circle r="30" fill="#ef4444" fillOpacity="0.22" stroke="#f43f5e" strokeWidth="4" strokeDasharray="6 6" />
+                  <circle r="12" fill="#ffffff" fillOpacity="0.85" />
+                </g>
+              </g>
+            );
+
+          case 'strange_portal_rune':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-whirl">
+                  <circle r="48" fill="#ea580c" fillOpacity="0.24" stroke="#fb923c" strokeWidth="6" strokeDasharray="12 6" />
+                  <rect x="-26" y="-26" width="52" height="52" fill="none" stroke="#fde047" strokeWidth="3.5" transform="rotate(45)" />
+                  <rect x="-26" y="-26" width="52" height="52" fill="none" stroke="#f97316" strokeWidth="3.5" />
+                  <circle r="18" fill="#fbbf24" fillOpacity="0.35" stroke="#ffffff" strokeWidth="2.5" />
+                </g>
+              </g>
+            );
+
+          case 'hulk_smash_wave':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="66" fill="#16a34a" fillOpacity="0.28" stroke="#4ade80" strokeWidth="8" />
+                  <circle r="40" fill="#22c55e" fillOpacity="0.3" stroke="#bbf7d0" strokeWidth="4" strokeDasharray="16 8" />
+                  {[0, 60, 120, 180, 240, 300].map((deg) => {
+                    const rad = (deg * Math.PI) / 180;
+                    return (
+                      <polyline
+                        key={deg}
+                        points={`${Math.cos(rad) * 14},${Math.sin(rad) * 14} ${Math.cos(rad + 0.14) * 36},${Math.sin(rad + 0.14) * 36} ${Math.cos(rad) * 60},${Math.sin(rad) * 60}`}
+                        fill="none"
+                        stroke="#dcfce7"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
+                </g>
+              </g>
+            );
+
+          case 'bifrost_strike':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="64" fill="#0ea5e9" fillOpacity="0.26" stroke="#38bdf8" strokeWidth="7" />
+                  <circle r="44" fill="none" stroke="#facc15" strokeWidth="5" strokeDasharray="12 8" />
+                  <polygon points="0,-54 14,-16 54,0 14,16 0,54 -14,16 -54,0 -14,-16" fill="#e0f2fe" fillOpacity="0.72" />
+                </g>
+              </g>
+            );
+
+          case 'morris_barrier':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="54" fill="#d97706" fillOpacity="0.2" stroke="#34d399" strokeWidth="6" />
+                  <polygon points="0,-38 33,-19 33,19 0,38 -33,19 -33,-19" fill="#10b981" fillOpacity="0.25" stroke="#fef08a" strokeWidth="3.5" />
+                </g>
+              </g>
+            );
+
+          case 'koba_counter':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="46" fill="#dc2626" fillOpacity="0.28" stroke="#ef4444" strokeWidth="5" />
+                  <line x1="-28" y1="-28" x2="28" y2="28" stroke="#fde047" strokeWidth="6" strokeLinecap="round" />
+                  <line x1="28" y1="-28" x2="-28" y2="28" stroke="#ef4444" strokeWidth="6" strokeLinecap="round" />
+                </g>
+              </g>
+            );
+
+          case 'caesar_war_cry':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="68" fill="#15803d" fillOpacity="0.22" stroke="#4ade80" strokeWidth="6" strokeDasharray="18 8" />
+                  <circle r="44" fill="none" stroke="#facc15" strokeWidth="4.5" />
+                  <circle r="22" fill="#86efac" fillOpacity="0.4" />
+                </g>
+              </g>
+            );
+
+          case 'pack_aura':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="44" fill="#22c55e" fillOpacity="0.2" stroke="#86efac" strokeWidth="4.5" strokeDasharray="10 6" />
+                  <polygon points="0,-24 14,4 0,18 -14,4" fill="#4ade80" fillOpacity="0.72" stroke="#fef08a" strokeWidth="2.5" />
+                </g>
+              </g>
+            );
+
+          case 'rgb_glitch_burst':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`}>
+                <g className="animate-lightning">
+                  <rect x="-38" y="-26" width="76" height="14" fill="#ff0055" fillOpacity="0.65" />
+                  <rect x="-30" y="-6" width="68" height="14" fill="#00f0ff" fillOpacity="0.65" />
+                  <rect x="-36" y="14" width="72" height="12" fill="#a3e635" fillOpacity="0.65" />
+                  <circle r="38" fill="none" stroke="#ffffff" strokeWidth="3" strokeDasharray="12 8" />
+                </g>
+              </g>
+            );
+
+          case 'acid_splash':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-shockwave">
+                  <circle r="46" fill="#65a30d" fillOpacity="0.34" stroke="#a3e635" strokeWidth="5" strokeDasharray="10 6" />
+                  <circle cx="-18" cy="-16" r="10" fill="#bef264" fillOpacity="0.82" />
+                  <circle cx="20" cy="-10" r="8" fill="#84cc16" fillOpacity="0.85" />
+                  <circle cx="-10" cy="20" r="9" fill="#d9f99d" fillOpacity="0.82" />
+                  <circle cx="16" cy="18" r="7" fill="#a3e635" fillOpacity="0.85" />
+                </g>
+              </g>
+            );
+
+          case 'saw_spark_burst':
+            return (
+              <g key={burst.id} transform={`translate(${c.x}, ${c.y})`} filter={glowFilter}>
+                <g className="animate-whirl">
+                  <circle r="52" fill="#ea580c" fillOpacity="0.22" stroke="#fb923c" strokeWidth="7" strokeDasharray="12 8" />
+                  <circle r="30" fill="#cbd5e1" fillOpacity="0.45" stroke="#fef08a" strokeWidth="5" strokeDasharray="8 6" />
+                  {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+                    const rad = (deg * Math.PI) / 180;
+                    return (
+                      <line
+                        key={deg}
+                        x1={Math.cos(rad) * 28}
+                        y1={Math.sin(rad) * 28}
+                        x2={Math.cos(rad) * 56}
+                        y2={Math.sin(rad) * 56}
+                        stroke="#fef08a"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
                 </g>
               </g>
             );

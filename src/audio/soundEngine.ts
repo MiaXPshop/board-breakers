@@ -1,4 +1,4 @@
-import { SfxName } from '../engine/types';
+import { AbilityId, BossId, CharacterSfxCue, SfxName, UnitId } from '../engine/types';
 import {
   AUDIO_ASSET_CACHE_VERSION,
   AUDIO_SETTINGS_VERSION,
@@ -20,6 +20,7 @@ import {
   resolveAudioAssetUrl,
   saveAudioSettings,
 } from './audioSettings';
+import { playCharacterFallbackSynth } from './characterSynth';
 import { playClassicSfx } from './classicSynth';
 import {
   AddCustomTrackInput,
@@ -292,6 +293,139 @@ export const ALL_SFX_ASSET_PATHS: readonly string[] = [
     .filter((p): p is string => Boolean(p)),
 ];
 
+/**
+ * 24 live CC0 / Public Domain MP3 character & boss signature SFX samples (Polish Pass 5A v1.5.0).
+ * Stored separately from `SFX_VARIANT_PATHS` / `ALL_SFX_ASSET_PATHS` so all 29 core SFX categories
+ * and 89 studio samples stay 100% untouched.
+ */
+export const CHAR_SFX_SAMPLE_PATHS = {
+  acid_hiss: 'audio/sfx/chars/acid_hiss.mp3',
+  beast_roar: 'audio/sfx/chars/beast_roar.mp3',
+  blaster_bolt: 'audio/sfx/chars/blaster_bolt.mp3',
+  chainsaw_whine: 'audio/sfx/chars/chainsaw_whine.mp3',
+  cyber_transform: 'audio/sfx/chars/cyber_transform.mp3',
+  eagle_screech: 'audio/sfx/chars/eagle_screech.mp3',
+  energy_beam: 'audio/sfx/chars/energy_beam.mp3',
+  force_push: 'audio/sfx/chars/force_push.mp3',
+  glitch_stutter: 'audio/sfx/chars/glitch_stutter.mp3',
+  heavy_sandvich: 'audio/sfx/chars/heavy_sandvich.mp3',
+  heavy_spinup: 'audio/sfx/chars/heavy_spinup.mp3',
+  infinity_snap: 'audio/sfx/chars/infinity_snap.mp3',
+  jet_airstrike: 'audio/sfx/chars/jet_airstrike.mp3',
+  kaiju_roar: 'audio/sfx/chars/kaiju_roar.mp3',
+  matrix_chord: 'audio/sfx/chars/matrix_chord.mp3',
+  portal_chime: 'audio/sfx/chars/portal_chime.mp3',
+  quantum_shift: 'audio/sfx/chars/quantum_shift.mp3',
+  rifle_burst: 'audio/sfx/chars/rifle_burst.mp3',
+  saber_swing: 'audio/sfx/chars/saber_swing.mp3',
+  spear_whoosh: 'audio/sfx/chars/spear_whoosh.mp3',
+  thunder_bolt: 'audio/sfx/chars/thunder_bolt.mp3',
+  titan_hammer: 'audio/sfx/chars/titan_hammer.mp3',
+  turret_burst: 'audio/sfx/chars/turret_burst.mp3',
+  web_thwip: 'audio/sfx/chars/web_thwip.mp3',
+} as const;
+
+export const ALL_CHAR_SFX_ASSET_PATHS: readonly string[] = Object.values(CHAR_SFX_SAMPLE_PATHS);
+
+export interface CharacterSfxProfile {
+  /** Path to live CC0 MP3 sample (or `null` to use core studio SfxName variants, e.g. Heavy's fixed minigun). */
+  path: string | null;
+  playbackRate: number;
+  gain: number;
+  reverbSend: number;
+  lowBoostDb: number;
+  highBoostDb?: number;
+  maxDurationSec?: number;
+  silenceThreshold: number;
+}
+
+export const CHARACTER_SFX_PROFILES: Record<CharacterSfxCue, CharacterSfxProfile> = {
+  // TF2 Heavy & Engineer (decoupled turret vs rotary minigun)
+  heavy_spinup: { path: CHAR_SFX_SAMPLE_PATHS.heavy_spinup, playbackRate: 1.0, gain: 0.88, reverbSend: 0.12, lowBoostDb: 1.5, maxDurationSec: 1.4, silenceThreshold: 0.002 },
+  heavy_minigun: { path: null, playbackRate: 1.0, gain: 0.86, reverbSend: 0.14, lowBoostDb: 1.8, highBoostDb: 1.2, maxDurationSec: 1.85, silenceThreshold: 0.002 },
+  heavy_sandvich: { path: CHAR_SFX_SAMPLE_PATHS.heavy_sandvich, playbackRate: 1.0, gain: 0.92, reverbSend: 0.08, lowBoostDb: 1.0, maxDurationSec: 1.8, silenceThreshold: 0.004 },
+  tf2_turret_fire: { path: CHAR_SFX_SAMPLE_PATHS.turret_burst, playbackRate: 1.08, gain: 0.84, reverbSend: 0.12, lowBoostDb: 0.8, highBoostDb: 1.6, maxDurationSec: 1.2, silenceThreshold: 0.004 },
+  // Star Wars
+  sw_saber_blue: { path: CHAR_SFX_SAMPLE_PATHS.saber_swing, playbackRate: 1.04, gain: 0.92, reverbSend: 0.2, lowBoostDb: 1.4, highBoostDb: 1.8, maxDurationSec: 1.6, silenceThreshold: 0.004 },
+  sw_saber_green: { path: CHAR_SFX_SAMPLE_PATHS.saber_swing, playbackRate: 1.18, gain: 0.9, reverbSend: 0.22, lowBoostDb: 1.0, highBoostDb: 2.2, maxDurationSec: 1.5, silenceThreshold: 0.004 },
+  sw_saber_red: { path: CHAR_SFX_SAMPLE_PATHS.saber_swing, playbackRate: 0.82, gain: 0.96, reverbSend: 0.22, lowBoostDb: 2.8, highBoostDb: 1.2, maxDurationSec: 1.7, silenceThreshold: 0.004 },
+  sw_blaster: { path: CHAR_SFX_SAMPLE_PATHS.blaster_bolt, playbackRate: 1.02, gain: 0.9, reverbSend: 0.16, lowBoostDb: 1.2, highBoostDb: 1.8, maxDurationSec: 1.3, silenceThreshold: 0.004 },
+  sw_chewbacca: { path: CHAR_SFX_SAMPLE_PATHS.beast_roar, playbackRate: 1.06, gain: 0.94, reverbSend: 0.22, lowBoostDb: 2.2, maxDurationSec: 2.0, silenceThreshold: 0.004 },
+  sw_force: { path: CHAR_SFX_SAMPLE_PATHS.force_push, playbackRate: 0.98, gain: 0.92, reverbSend: 0.28, lowBoostDb: 2.4, maxDurationSec: 1.8, silenceThreshold: 0.004 },
+  // Black Order
+  bo_telekinesis: { path: CHAR_SFX_SAMPLE_PATHS.force_push, playbackRate: 0.78, gain: 0.94, reverbSend: 0.3, lowBoostDb: 2.8, maxDurationSec: 1.9, silenceThreshold: 0.004 },
+  bo_psychic: { path: CHAR_SFX_SAMPLE_PATHS.portal_chime, playbackRate: 0.76, gain: 0.9, reverbSend: 0.32, lowBoostDb: 1.5, maxDurationSec: 1.8, silenceThreshold: 0.004 },
+  bo_glaive: { path: CHAR_SFX_SAMPLE_PATHS.saber_swing, playbackRate: 0.92, gain: 0.92, reverbSend: 0.18, lowBoostDb: 1.8, highBoostDb: 2.4, maxDurationSec: 1.5, silenceThreshold: 0.004 },
+  bo_chain_hammer: { path: CHAR_SFX_SAMPLE_PATHS.titan_hammer, playbackRate: 0.94, gain: 0.95, reverbSend: 0.22, lowBoostDb: 3.0, maxDurationSec: 1.9, silenceThreshold: 0.004 },
+  bo_spear: { path: CHAR_SFX_SAMPLE_PATHS.spear_whoosh, playbackRate: 1.08, gain: 0.9, reverbSend: 0.16, lowBoostDb: 1.0, highBoostDb: 1.8, maxDurationSec: 1.4, silenceThreshold: 0.004 },
+  bo_feral: { path: CHAR_SFX_SAMPLE_PATHS.beast_roar, playbackRate: 1.24, gain: 0.88, reverbSend: 0.18, lowBoostDb: 1.6, maxDurationSec: 1.6, silenceThreshold: 0.004 },
+  // Avengers
+  av_repulsor: { path: CHAR_SFX_SAMPLE_PATHS.blaster_bolt, playbackRate: 1.18, gain: 0.9, reverbSend: 0.18, lowBoostDb: 1.0, highBoostDb: 2.0, maxDurationSec: 1.3, silenceThreshold: 0.004 },
+  av_unibeam: { path: CHAR_SFX_SAMPLE_PATHS.energy_beam, playbackRate: 1.06, gain: 0.96, reverbSend: 0.24, lowBoostDb: 2.4, highBoostDb: 1.6, maxDurationSec: 2.0, silenceThreshold: 0.004 },
+  av_thor_thunder: { path: CHAR_SFX_SAMPLE_PATHS.thunder_bolt, playbackRate: 1.0, gain: 0.96, reverbSend: 0.28, lowBoostDb: 2.6, highBoostDb: 1.8, maxDurationSec: 2.1, silenceThreshold: 0.004 },
+  av_hulk_smash: { path: CHAR_SFX_SAMPLE_PATHS.titan_hammer, playbackRate: 0.8, gain: 0.98, reverbSend: 0.24, lowBoostDb: 3.6, maxDurationSec: 2.0, silenceThreshold: 0.004 },
+  av_spider_thwip: { path: CHAR_SFX_SAMPLE_PATHS.web_thwip, playbackRate: 1.02, gain: 0.92, reverbSend: 0.14, lowBoostDb: 0.8, highBoostDb: 1.8, maxDurationSec: 1.2, silenceThreshold: 0.004 },
+  av_strange_portal: { path: CHAR_SFX_SAMPLE_PATHS.portal_chime, playbackRate: 1.04, gain: 0.92, reverbSend: 0.34, lowBoostDb: 1.2, highBoostDb: 2.0, maxDurationSec: 2.0, silenceThreshold: 0.004 },
+  av_antman_quantum: { path: CHAR_SFX_SAMPLE_PATHS.quantum_shift, playbackRate: 1.02, gain: 0.9, reverbSend: 0.22, lowBoostDb: 1.4, highBoostDb: 1.6, maxDurationSec: 1.6, silenceThreshold: 0.004 },
+  // Cybertron & 2x2 Optimus Prime
+  cyb_transform: { path: CHAR_SFX_SAMPLE_PATHS.cyber_transform, playbackRate: 1.0, gain: 0.94, reverbSend: 0.18, lowBoostDb: 2.0, highBoostDb: 1.4, maxDurationSec: 1.8, silenceThreshold: 0.004 },
+  cyb_soundwave: { path: CHAR_SFX_SAMPLE_PATHS.quantum_shift, playbackRate: 0.84, gain: 0.92, reverbSend: 0.26, lowBoostDb: 2.4, maxDurationSec: 1.8, silenceThreshold: 0.004 },
+  cyb_shockwave: { path: CHAR_SFX_SAMPLE_PATHS.energy_beam, playbackRate: 0.86, gain: 0.94, reverbSend: 0.24, lowBoostDb: 2.6, maxDurationSec: 1.9, silenceThreshold: 0.004 },
+  cyb_starscream: { path: CHAR_SFX_SAMPLE_PATHS.jet_airstrike, playbackRate: 1.02, gain: 0.94, reverbSend: 0.22, lowBoostDb: 2.2, maxDurationSec: 2.0, silenceThreshold: 0.004 },
+  cyb_ironhide: { path: CHAR_SFX_SAMPLE_PATHS.turret_burst, playbackRate: 0.8, gain: 0.94, reverbSend: 0.18, lowBoostDb: 3.2, maxDurationSec: 1.6, silenceThreshold: 0.004 },
+  optimus_axe: { path: CHAR_SFX_SAMPLE_PATHS.cyber_transform, playbackRate: 0.88, gain: 0.94, reverbSend: 0.2, lowBoostDb: 2.6, maxDurationSec: 1.7, silenceThreshold: 0.004 },
+  optimus_matrix: { path: CHAR_SFX_SAMPLE_PATHS.matrix_chord, playbackRate: 1.0, gain: 0.96, reverbSend: 0.34, lowBoostDb: 2.2, highBoostDb: 1.8, maxDurationSec: 2.4, silenceThreshold: 0.004 },
+  // Planet of the Apes
+  ape_spear: { path: CHAR_SFX_SAMPLE_PATHS.spear_whoosh, playbackRate: 0.96, gain: 0.92, reverbSend: 0.16, lowBoostDb: 1.4, maxDurationSec: 1.5, silenceThreshold: 0.004 },
+  ape_eagle_screech: { path: CHAR_SFX_SAMPLE_PATHS.eagle_screech, playbackRate: 1.0, gain: 0.9, reverbSend: 0.24, lowBoostDb: 0.5, highBoostDb: 1.6, maxDurationSec: 2.0, silenceThreshold: 0.004 },
+  ape_war_cry: { path: CHAR_SFX_SAMPLE_PATHS.beast_roar, playbackRate: 0.96, gain: 0.95, reverbSend: 0.26, lowBoostDb: 2.6, maxDurationSec: 2.1, silenceThreshold: 0.004 },
+  ape_morris_barrier: { path: CHAR_SFX_SAMPLE_PATHS.matrix_chord, playbackRate: 0.82, gain: 0.88, reverbSend: 0.3, lowBoostDb: 2.0, maxDurationSec: 2.0, silenceThreshold: 0.004 },
+  ape_koba_rifle: { path: CHAR_SFX_SAMPLE_PATHS.rifle_burst, playbackRate: 1.0, gain: 0.9, reverbSend: 0.16, lowBoostDb: 2.0, highBoostDb: 1.4, maxDurationSec: 1.6, silenceThreshold: 0.004 },
+  // Skibidi Toilets
+  sk_saw: { path: CHAR_SFX_SAMPLE_PATHS.chainsaw_whine, playbackRate: 1.04, gain: 0.9, reverbSend: 0.16, lowBoostDb: 1.4, highBoostDb: 1.6, maxDurationSec: 1.8, silenceThreshold: 0.004 },
+  sk_glitch: { path: CHAR_SFX_SAMPLE_PATHS.glitch_stutter, playbackRate: 1.02, gain: 0.92, reverbSend: 0.18, lowBoostDb: 1.2, highBoostDb: 2.0, maxDurationSec: 1.5, silenceThreshold: 0.004 },
+  sk_acid: { path: CHAR_SFX_SAMPLE_PATHS.acid_hiss, playbackRate: 1.0, gain: 0.9, reverbSend: 0.18, lowBoostDb: 0.8, highBoostDb: 1.6, maxDurationSec: 1.8, silenceThreshold: 0.004 },
+  sk_gman_laser: { path: CHAR_SFX_SAMPLE_PATHS.energy_beam, playbackRate: 0.92, gain: 0.96, reverbSend: 0.24, lowBoostDb: 2.8, maxDurationSec: 2.0, silenceThreshold: 0.004 },
+  sk_ram: { path: CHAR_SFX_SAMPLE_PATHS.titan_hammer, playbackRate: 1.08, gain: 0.9, reverbSend: 0.16, lowBoostDb: 2.2, maxDurationSec: 1.6, silenceThreshold: 0.004 },
+  // All 9 Bosses
+  boss_eye: { path: CHAR_SFX_SAMPLE_PATHS.beast_roar, playbackRate: 1.15, gain: 0.92, reverbSend: 0.26, lowBoostDb: 2.4, maxDurationSec: 2.2, silenceThreshold: 0.004 },
+  boss_wall: { path: CHAR_SFX_SAMPLE_PATHS.kaiju_roar, playbackRate: 0.76, gain: 0.96, reverbSend: 0.28, lowBoostDb: 3.4, maxDurationSec: 2.5, silenceThreshold: 0.004 },
+  boss_sans: { path: CHAR_SFX_SAMPLE_PATHS.glitch_stutter, playbackRate: 1.22, gain: 0.9, reverbSend: 0.2, lowBoostDb: 1.0, highBoostDb: 2.2, maxDurationSec: 1.6, silenceThreshold: 0.004 },
+  boss_sidious: { path: CHAR_SFX_SAMPLE_PATHS.thunder_bolt, playbackRate: 1.12, gain: 0.94, reverbSend: 0.3, lowBoostDb: 2.2, highBoostDb: 2.0, maxDurationSec: 2.2, silenceThreshold: 0.004 },
+  boss_thanos_snap: { path: CHAR_SFX_SAMPLE_PATHS.infinity_snap, playbackRate: 1.0, gain: 0.96, reverbSend: 0.34, lowBoostDb: 2.8, maxDurationSec: 2.4, silenceThreshold: 0.004 },
+  boss_megatron: { path: CHAR_SFX_SAMPLE_PATHS.energy_beam, playbackRate: 0.76, gain: 0.98, reverbSend: 0.26, lowBoostDb: 3.6, maxDurationSec: 2.2, silenceThreshold: 0.004 },
+  boss_kong: { path: CHAR_SFX_SAMPLE_PATHS.beast_roar, playbackRate: 0.72, gain: 0.98, reverbSend: 0.28, lowBoostDb: 3.8, maxDurationSec: 2.4, silenceThreshold: 0.004 },
+  boss_godzilla: { path: CHAR_SFX_SAMPLE_PATHS.kaiju_roar, playbackRate: 0.96, gain: 0.98, reverbSend: 0.3, lowBoostDb: 3.6, maxDurationSec: 2.6, silenceThreshold: 0.004 },
+  boss_titan_cameraman: { path: CHAR_SFX_SAMPLE_PATHS.titan_hammer, playbackRate: 0.84, gain: 0.96, reverbSend: 0.26, lowBoostDb: 3.2, maxDurationSec: 2.2, silenceThreshold: 0.004 },
+};
+
+export interface PlaySfxContext {
+  unitId?: UnitId;
+  abilityId?: AbilityId;
+  bossId?: BossId;
+  cue?: CharacterSfxCue;
+}
+
+export function resolveCharacterSfxCue(ctx?: PlaySfxContext): CharacterSfxCue | null {
+  if (!ctx) return null;
+  if (ctx.cue) return ctx.cue;
+  if (ctx.bossId) {
+    const bossMap: Record<BossId, CharacterSfxCue> = {
+      eye_of_cthulhu: 'boss_eye',
+      wall_of_flesh: 'boss_wall',
+      sans: 'boss_sans',
+      sidious: 'boss_sidious',
+      thanos: 'boss_thanos_snap',
+      megatron: 'boss_megatron',
+      king_kong: 'boss_kong',
+      godzilla: 'boss_godzilla',
+      titan_cameraman: 'boss_titan_cameraman',
+    };
+    return bossMap[ctx.bossId] ?? null;
+  }
+  return null;
+}
+
 export const PREVIEW_SHOWCASE_SFX: readonly SfxName[] = [
   'sandevistan',
   'silentSlash',
@@ -504,13 +638,14 @@ const SFX_MIX_PROFILES: Record<SfxName, SfxMixProfile> = {
     silenceThreshold: 0.015,
   },
   minigun: {
-    gain: 1.24,
-    reverbSend: 0.16,
-    lowBoostDb: 3.8,
-    highBoostDb: 2.2,
+    gain: 0.86,
+    reverbSend: 0.14,
+    lowBoostDb: 1.8,
+    highBoostDb: 1.2,
     maxDurationSec: 1.85,
+    fadeInSec: 0.004,
     fadeOutSec: 0.18,
-    silenceThreshold: 0.012,
+    silenceThreshold: 0.002,
   },
   lightning: {
     gain: 0.98,
@@ -1468,6 +1603,10 @@ export class ArcadeSoundEngine {
         }
       }
     }
+    // Queue the 24 live CC0 character/boss MP3 samples right after core studio SFX
+    for (const charPath of ALL_CHAR_SFX_ASSET_PATHS) {
+      queue.push({ path: charPath, threshold: 0.004 });
+    }
 
     let cursor = 0;
     const runWorker = async (): Promise<void> => {
@@ -1503,7 +1642,7 @@ export class ArcadeSoundEngine {
    * Plays a sound effect using either 'classic' (100% preserved synth) or 'epic'
    * (pure local studio MP3 samples — 3 variants per SFX — through mastering bus, zero synth overlays!).
    */
-  public play(name: SfxName): void {
+  public play(name: SfxName, context?: PlaySfxContext): void {
     if (this.settings.sfxMuted || this.settings.sfxVolume <= 0) return;
 
     const nowMs = Date.now();
@@ -1512,7 +1651,8 @@ export class ArcadeSoundEngine {
     this.lastPlayedAt.set(name, nowMs);
 
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxMasterGain) {
+    const sfxBus = this.sfxCompressor ?? this.sfxMasterGain;
+    if (!ctx || !sfxBus) {
       if (this.settings.soundPack === 'epic') {
         const chosen = this.pickVariantIndexFor(name);
         this.lastSfxName = name;
@@ -1531,13 +1671,23 @@ export class ArcadeSoundEngine {
       this.lastSfxName = name;
       this.lastSfxVariantIndex = null;
       this.lastSfxSource = 'classic';
-      playClassicSfx(ctx, this.sfxMasterGain, name);
+      playClassicSfx(ctx, sfxBus, name);
       return;
     }
 
     // Epic profile: ensure background preloader is running
     if (!this.allSfxPreloadPromise) {
       void this.preloadAllEpicSfx();
+    }
+
+    // Signature Character / Boss Live CC0 MP3 Dispatch (when cue maps to a dedicated CC0 MP3)
+    const charCue = resolveCharacterSfxCue(context);
+    if (charCue) {
+      const charProfile = CHARACTER_SFX_PROFILES[charCue];
+      if (charProfile && charProfile.path) {
+        this.playCharacterCue(ctx, sfxBus, name, charCue, charProfile);
+        return;
+      }
     }
 
     const variantIdx = this.pickVariantIndexFor(name);
@@ -1570,7 +1720,7 @@ export class ArcadeSoundEngine {
       this.lastSfxVariantIndex = variantIdx;
       this.lastSfxSource = 'fallback';
       this.onFallback?.('sfx', name);
-      this.epicSynth.play(ctx, this.sfxMasterGain, name, false);
+      this.epicSynth.play(ctx, sfxBus, name, false);
       return;
     }
 
@@ -1586,12 +1736,13 @@ export class ArcadeSoundEngine {
         ? window.setTimeout(() => {
             if (settled) return;
             settled = true;
-            if (!this.settings.sfxMuted && this.settings.soundPack === 'epic' && this.sfxMasterGain) {
+            const liveBus = this.sfxCompressor ?? this.sfxMasterGain;
+            if (!this.settings.sfxMuted && this.settings.soundPack === 'epic' && liveBus) {
               this.lastSfxName = name;
               this.lastSfxVariantIndex = variantIdx;
               this.lastSfxSource = 'fallback';
               this.onFallback?.('sfx', name);
-              this.epicSynth.play(ctx, this.sfxMasterGain, name, false);
+              this.epicSynth.play(ctx, liveBus, name, false);
             }
           }, INFLIGHT_WAIT_MS)
         : undefined;
@@ -1604,16 +1755,180 @@ export class ArcadeSoundEngine {
       settled = true;
       if (this.settings.sfxMuted || this.settings.soundPack !== 'epic') return;
 
+      const liveBus = this.sfxCompressor ?? this.sfxMasterGain;
       if (decoded) {
         this.playMasteredSample(ctx, name, variantIdx, decoded, layerDecoded);
-      } else if (this.sfxMasterGain) {
+      } else if (liveBus) {
         this.lastSfxName = name;
         this.lastSfxVariantIndex = variantIdx;
         this.lastSfxSource = 'fallback';
         this.onFallback?.('sfx', name);
-        this.epicSynth.play(ctx, this.sfxMasterGain, name, false);
+        this.epicSynth.play(ctx, liveBus, name, false);
       }
     });
+  }
+
+  /**
+   * Plays a live CC0 character/boss MP3 sample with custom pitch (`playbackRate`) and mastering EQ.
+   * Procedural fallback (`playCharacterFallbackSynth`) runs ONLY if the live MP3 fails to load/decode.
+   */
+  private playCharacterCue(
+    ctx: AudioContext,
+    sfxBus: AudioNode,
+    fallbackName: SfxName,
+    cue: CharacterSfxCue,
+    profile: CharacterSfxProfile
+  ): void {
+    const samplePath = profile.path;
+    if (!samplePath) return;
+
+    const cached = this.decodedSamples.get(samplePath);
+    if (cached) {
+      this.playMasteredCharacterSample(ctx, fallbackName, cached, profile);
+      return;
+    }
+
+    if (this.failedSamples.has(samplePath)) {
+      this.lastSfxName = fallbackName;
+      this.lastSfxVariantIndex = null;
+      this.lastSfxSource = 'fallback';
+      if (!playCharacterFallbackSynth(ctx, sfxBus, cue)) {
+        this.epicSynth.play(ctx, sfxBus, fallbackName, false);
+      }
+      return;
+    }
+
+    let settled = false;
+    const timeoutId =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            const liveBus = this.sfxCompressor ?? this.sfxMasterGain;
+            if (!this.settings.sfxMuted && this.settings.soundPack === 'epic' && liveBus) {
+              this.lastSfxName = fallbackName;
+              this.lastSfxVariantIndex = null;
+              this.lastSfxSource = 'fallback';
+              if (!playCharacterFallbackSynth(ctx, liveBus, cue)) {
+                this.epicSynth.play(ctx, liveBus, fallbackName, false);
+              }
+            }
+          }, INFLIGHT_WAIT_MS)
+        : undefined;
+
+    this.loadSample(ctx, samplePath, profile.silenceThreshold).then((decoded) => {
+      if (timeoutId !== undefined && typeof window !== 'undefined') {
+        window.clearTimeout(timeoutId);
+      }
+      if (settled) return;
+      settled = true;
+      if (this.settings.sfxMuted || this.settings.soundPack !== 'epic') return;
+
+      const liveBus = this.sfxCompressor ?? this.sfxMasterGain;
+      if (decoded) {
+        this.playMasteredCharacterSample(ctx, fallbackName, decoded, profile);
+      } else if (liveBus) {
+        this.lastSfxName = fallbackName;
+        this.lastSfxVariantIndex = null;
+        this.lastSfxSource = 'fallback';
+        if (!playCharacterFallbackSynth(ctx, liveBus, cue)) {
+          this.epicSynth.play(ctx, liveBus, fallbackName, false);
+        }
+      }
+    });
+  }
+
+  private playMasteredCharacterSample(
+    ctx: AudioContext,
+    name: SfxName,
+    sample: DecodedSfxSample,
+    profile: CharacterSfxProfile
+  ): void {
+    const masterBus = this.sfxCompressor ?? this.sfxMasterGain;
+    if (!masterBus) return;
+
+    this.duckPreviousVoices(ctx, name);
+
+    const now = ctx.currentTime;
+    const rate = Math.max(0.5, Math.min(2.0, profile.playbackRate || 1.0));
+    const sources: AudioBufferSourceNode[] = [];
+
+    try {
+      const voiceGain = ctx.createGain();
+      const rawAvailSec = Math.max(0.05, (sample.buffer.duration - sample.trimOffsetSec) / rate);
+      const effectiveDur = profile.maxDurationSec
+        ? Math.min(rawAvailSec, profile.maxDurationSec)
+        : rawAvailSec;
+
+      const fadeIn = 0.004;
+      const fadeOut = Math.min(0.18, effectiveDur * 0.42);
+      voiceGain.gain.setValueAtTime(0.0001, now);
+      voiceGain.gain.linearRampToValueAtTime(profile.gain, now + fadeIn);
+
+      const fadeOutStart = Math.max(now + fadeIn + 0.01, now + effectiveDur - fadeOut);
+      voiceGain.gain.setValueAtTime(profile.gain, fadeOutStart);
+      voiceGain.gain.linearRampToValueAtTime(0.0001, now + effectiveDur);
+
+      let busNode: AudioNode = voiceGain;
+      if (profile.lowBoostDb > 0 && typeof ctx.createBiquadFilter === 'function') {
+        const lowShelf = ctx.createBiquadFilter();
+        lowShelf.type = 'lowshelf';
+        lowShelf.frequency.value = 80;
+        lowShelf.gain.value = profile.lowBoostDb;
+        busNode.connect(lowShelf);
+        busNode = lowShelf;
+      }
+      if (profile.highBoostDb && profile.highBoostDb > 0 && typeof ctx.createBiquadFilter === 'function') {
+        const highShelf = ctx.createBiquadFilter();
+        highShelf.type = 'highshelf';
+        highShelf.frequency.value = 4200;
+        highShelf.gain.value = profile.highBoostDb;
+        busNode.connect(highShelf);
+        busNode = highShelf;
+      }
+
+      busNode.connect(masterBus);
+
+      if (profile.reverbSend > 0 && this.sfxReverbNode && this.sfxReverbReturn) {
+        const sendGain = ctx.createGain();
+        sendGain.gain.value = profile.reverbSend;
+        busNode.connect(sendGain);
+        sendGain.connect(this.sfxReverbNode);
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = sample.buffer;
+      src.playbackRate.setValueAtTime(rate, now);
+      src.connect(voiceGain);
+      src.start(now, sample.trimOffsetSec, effectiveDur * rate + 0.02);
+      sources.push(src);
+
+      const voice: ActiveSfxVoice = { sources, voiceGain };
+      const list = this.activeSfxVoices.get(name) ?? [];
+      list.push(voice);
+      this.activeSfxVoices.set(name, list);
+
+      const removeVoice = () => {
+        const current = this.activeSfxVoices.get(name);
+        if (!current) return;
+        const idx = current.indexOf(voice);
+        if (idx >= 0) current.splice(idx, 1);
+      };
+
+      src.onended = removeVoice;
+      if (typeof window !== 'undefined') {
+        voice.cleanupTimer = window.setTimeout(
+          removeVoice,
+          Math.ceil((effectiveDur + 0.15) * 1000)
+        );
+      }
+
+      this.lastSfxName = name;
+      this.lastSfxVariantIndex = null;
+      this.lastSfxSource = 'sample';
+    } catch {
+      // Ignore Web Audio scheduling race
+    }
   }
 
   /**

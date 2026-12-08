@@ -319,6 +319,15 @@ function isValidPieceExtraFields(piece: unknown): boolean {
   if (piece.glaiveReviveUsed !== undefined && typeof piece.glaiveReviveUsed !== 'boolean') {
     return false;
   }
+  if (piece.quantumEmpowered !== undefined && typeof piece.quantumEmpowered !== 'boolean') {
+    return false;
+  }
+  for (const dimField of ['width', 'height'] as const) {
+    const dim = piece[dimField];
+    if (dim !== undefined && (typeof dim !== 'number' || !Number.isInteger(dim) || dim < 1 || dim > 2)) {
+      return false;
+    }
+  }
   for (const cdField of [
     'imperialDrillCd',
     'soresuCd',
@@ -331,6 +340,12 @@ function isValidPieceExtraFields(piece: unknown): boolean {
     'apeStealthCd',
     'glitchDodgeCd',
     'caesarRallyTurns',
+    'forceReflectTurns',
+    'glaiveCurseTurns',
+    'quantumRealmTurns',
+    'eagleMarkTurns',
+    'kobaCounterTurns',
+    'packOnslaughtTurns',
   ] as const) {
     const val = piece[cdField];
     if (val !== undefined && (typeof val !== 'number' || !Number.isInteger(val) || val < 0)) {
@@ -427,6 +442,50 @@ function isValidFactionsField(val: unknown): boolean {
   );
 }
 
+const VALID_BOARD_ZONE_KINDS = new Set([
+  'hellfire',
+  'web',
+  'mine',
+  'blood',
+  'portal',
+  'fire_telegraph',
+  'fire_active',
+  'ice',
+  'black_hole',
+  'gift',
+  'turret_crate',
+  'sniper_sight',
+  'scorched_lava',
+  'electrified_tile',
+  'emp_zone',
+  'radiation_zone',
+  'core_burn_zone',
+  'overwatch_sector',
+  'strange_portal',
+  'spider_web',
+  'shattered_ground',
+  'airstrike_telegraph',
+  'logic_mine',
+  'laserbeak_drone',
+  'glitch_hologram',
+  'acid_pool',
+  'saw_bleed_strip',
+]);
+
+function isValidBoardZone(val: unknown): boolean {
+  if (!isRecord(val)) return false;
+  if (typeof val.id !== 'string' || val.id.length === 0) return false;
+  if (typeof val.kind !== 'string' || !VALID_BOARD_ZONE_KINDS.has(val.kind)) return false;
+  if (!isValidPos(val.pos)) return false;
+  if (typeof val.turnsRemaining !== 'number' || !Number.isInteger(val.turnsRemaining) || val.turnsRemaining < 0) {
+    return false;
+  }
+  if (val.damage !== undefined && (typeof val.damage !== 'number' || !Number.isFinite(val.damage) || val.damage < 0)) {
+    return false;
+  }
+  return true;
+}
+
 function isValidGameStateShape(val: unknown): val is GameState {
   if (!isRecord(val)) return false;
   return (
@@ -446,6 +505,7 @@ function isValidGameStateShape(val: unknown): val is GameState {
     Array.isArray(val.pieces) &&
     val.pieces.every(isValidPieceExtraFields) &&
     Array.isArray(val.obstacles) &&
+    (val.zones === undefined || (Array.isArray(val.zones) && val.zones.every(isValidBoardZone))) &&
     (val.neutrals === undefined || (Array.isArray(val.neutrals) && val.neutrals.every(isValidNeutralEntity))) &&
     Array.isArray(val.log) &&
     isRecord(val.stats) &&

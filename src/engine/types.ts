@@ -428,6 +428,16 @@ export interface Piece {
   apeStealthCd?: number; // Ape Scout Pack Stealth 3-turn passive CD
   glitchDodgeCd?: number; // Glitch Skibidi Hyperspeed 3-turn passive CD
   caesarRallyTurns?: number; // Caesar War Cry empowered strike turns
+  // Polish Pass 5A v1.5.0: 2x2 NPC Allied Titan & Signature Faction Statuses
+  width?: number; // Multi-tile piece width (e.g. 2 for 2x2 NPC Optimus Prime)
+  height?: number; // Multi-tile piece height (e.g. 2 for 2x2 NPC Optimus Prime)
+  forceReflectTurns?: number; // Obi-Wan Force Reflection stance (reflects 1st ranged hit/telegraph)
+  glaiveCurseTurns?: number; // Corvus Glaive Curse (+30% damage / strips shields)
+  quantumRealmTurns?: number; // Ant-Man Quantum Realm (miniature & invulnerable 1 turn)
+  quantumEmpowered?: boolean; // Ant-Man Giant-Man bonus strike after emerging from Quantum Realm
+  eagleMarkTurns?: number; // Noa Eagle Mark (+35% damage from all allies for 2 turns)
+  kobaCounterTurns?: number; // Koba ferocious counter-attack stance
+  packOnslaughtTurns?: number; // Caesar Pack Onslaught (+6 bonus damage / surge)
 }
 
 export interface Obstacle {
@@ -456,7 +466,18 @@ export type BoardZoneKind =
   | 'electrified_tile'
   | 'emp_zone'
   | 'radiation_zone'
-  | 'core_burn_zone';
+  | 'core_burn_zone'
+  // Polish Pass 5A v1.5.0: Interactive Faction Board Zones
+  | 'overwatch_sector'
+  | 'strange_portal'
+  | 'spider_web'
+  | 'shattered_ground'
+  | 'airstrike_telegraph'
+  | 'logic_mine'
+  | 'laserbeak_drone'
+  | 'glitch_hologram'
+  | 'acid_pool'
+  | 'saw_bleed_strip';
 
 export interface BoardZone {
   id: string;
@@ -467,6 +488,7 @@ export interface BoardZone {
   turnsRemaining: number;
   pairId?: string;
   radius?: number;
+  damage?: number;
 }
 
 export interface NeutralEntity {
@@ -573,6 +595,9 @@ export interface BossState {
   kongAxeCooldown?: number;
   // Wave 4 Boss fields (Godzilla Alpha Scales)
   alphaScalesActive?: boolean;
+  // Polish Pass 5A v1.5.0 Boss Debuffs
+  eagleMarkTurns?: number; // Noa Eagle Mark (+35% damage taken from all allies for 2 turns)
+  glaiveCurseTurns?: number; // Corvus Glaive Curse (+30% damage taken for 2 turns)
 }
 
 export type LogTone =
@@ -622,6 +647,65 @@ export type SfxName =
   | 'buffFestive'
   | 'corpseBite';
 
+export type CharacterSfxCue =
+  // TF2 Heavy & Mercs
+  | 'heavy_spinup'
+  | 'heavy_minigun'
+  | 'heavy_sandvich'
+  | 'tf2_turret_fire'
+  // Star Wars
+  | 'sw_saber_blue'
+  | 'sw_saber_red'
+  | 'sw_saber_green'
+  | 'sw_blaster'
+  | 'sw_chewbacca'
+  | 'sw_force'
+  // Black Order
+  | 'bo_telekinesis'
+  | 'bo_psychic'
+  | 'bo_glaive'
+  | 'bo_chain_hammer'
+  | 'bo_spear'
+  | 'bo_feral'
+  // Avengers
+  | 'av_repulsor'
+  | 'av_unibeam'
+  | 'av_thor_thunder'
+  | 'av_hulk_smash'
+  | 'av_spider_thwip'
+  | 'av_strange_portal'
+  | 'av_antman_quantum'
+  // Cybertron & Optimus
+  | 'cyb_transform'
+  | 'cyb_soundwave'
+  | 'cyb_shockwave'
+  | 'cyb_starscream'
+  | 'cyb_ironhide'
+  | 'optimus_axe'
+  | 'optimus_matrix'
+  // Planet of the Apes
+  | 'ape_spear'
+  | 'ape_eagle_screech'
+  | 'ape_war_cry'
+  | 'ape_morris_barrier'
+  | 'ape_koba_rifle'
+  // Skibidi Toilets
+  | 'sk_saw'
+  | 'sk_glitch'
+  | 'sk_acid'
+  | 'sk_gman_laser'
+  | 'sk_ram'
+  // All 9 Bosses
+  | 'boss_eye'
+  | 'boss_wall'
+  | 'boss_sans'
+  | 'boss_sidious'
+  | 'boss_thanos_snap'
+  | 'boss_megatron'
+  | 'boss_kong'
+  | 'boss_godzilla'
+  | 'boss_titan_cameraman';
+
 export type VfxBeamKind =
   | 'laser'
   | 'harpoon'
@@ -661,7 +745,32 @@ export type VfxBeamKind =
   | 'sonic_wave'
   | 'fusion_cannon'
   | 'atomic_breath'
-  | 'core_beam';
+  | 'core_beam'
+  // Polish Pass 5A v1.5.0 Signature Faction Beams
+  | 'blaster_red'
+  | 'blaster_purple'
+  | 'bowcaster_bolt'
+  | 'saber_blue_arc'
+  | 'saber_red_arc'
+  | 'saber_green_arc'
+  | 'dark_chain'
+  | 'psychic_beam'
+  | 'glaive_gold_arc'
+  | 'telekinesis_throw'
+  | 'spider_web_line'
+  | 'thor_chain_lightning'
+  | 'ironman_unibeam'
+  | 'transform_drift'
+  | 'airstrike_run'
+  | 'twin_cannons'
+  | 'shockwave_orbital'
+  | 'soundwave_sonic'
+  | 'eagle_dive'
+  | 'ape_spear'
+  | 'koba_tracer_burst'
+  | 'rgb_glitch_beam'
+  | 'saw_spark_trail'
+  | 'gman_dual_laser';
 
 export type VfxBurstKind =
   | 'obsidian'
@@ -704,7 +813,25 @@ export type VfxBurstKind =
   | 'thermonuclear'
   | 'lens_flash'
   | 'saw_whirl'
-  | 'war_cry';
+  | 'war_cry'
+  // Polish Pass 5A v1.5.0 Signature Faction Bursts
+  | 'saber_whirl_red'
+  | 'force_reflect'
+  | 'force_push_wave'
+  | 'psychic_ring'
+  | 'cull_impact'
+  | 'glaive_curse'
+  | 'quantum_shrink'
+  | 'strange_portal_rune'
+  | 'hulk_smash_wave'
+  | 'bifrost_strike'
+  | 'morris_barrier'
+  | 'koba_counter'
+  | 'caesar_war_cry'
+  | 'pack_aura'
+  | 'rgb_glitch_burst'
+  | 'acid_splash'
+  | 'saw_spark_burst';
 
 export type FloatingColor = 'cyan' | 'red' | 'amber' | 'violet' | 'lime' | 'white';
 
@@ -778,6 +905,10 @@ export type GameEvent =
   | {
       type: 'sound';
       sfx: SfxName;
+      unitId?: UnitId;
+      abilityId?: AbilityId;
+      bossId?: BossId;
+      cue?: CharacterSfxCue;
     }
   | {
       type: 'game_over';

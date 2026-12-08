@@ -19,6 +19,7 @@ import {
   damageBoss,
   damageBossAlly,
   damageMinion,
+  destroyObstacleWithShrapnel,
   eliminateChessPiece,
   isImmuneToKnockback,
   tryBlockControlWithKrypton,
@@ -337,7 +338,7 @@ export function blackOrderAbilityExecutor(
   piece: Piece,
   abilityDef: AbilityDefinition,
   targetPos: Pos | undefined,
-  _secondaryTarget: Pos | undefined,
+  secondaryTarget: Pos | undefined,
   events: GameEvent[]
 ): { handled: boolean; ok: boolean; consumedTurnAction: boolean } {
   if (!abilityDef.id.startsWith('bo_')) {
@@ -352,9 +353,9 @@ export function blackOrderAbilityExecutor(
     piece.cooldowns[abilityDef.id] = abilityDef.cooldown;
     state.stats.abilitiesUsed += 1;
     events.push(
-      { type: 'vfx_burst', kind: 'explosion', pos: { ...piece.pos } },
+      { type: 'vfx_burst', kind: 'cull_impact', pos: { ...piece.pos } },
       { type: 'floating_text', pos: { ...piece.pos }, text: 'УДАР МОЛОТОМ!', color: 'amber' },
-      { type: 'sound', sfx: 'explosion' }
+      { type: 'sound', sfx: 'explosion', unitId: 'bo_cull', abilityId: 'bo_hammer_slam', cue: 'bo_chain_hammer' }
     );
     let hitBossOnce = false;
     for (const d of ALL_EIGHT_DIRS) {
@@ -401,7 +402,7 @@ export function blackOrderAbilityExecutor(
       const bonus = isBossMode && isBossPhase2OrCharging(state) ? 4 : 0;
       events.push(
         { type: 'vfx_beam', kind: 'corpse_lunge', from, to: { ...targetPos } },
-        { type: 'sound', sfx: 'corpseBite' }
+        { type: 'sound', sfx: 'corpseBite', unitId: 'bo_outrider', abilityId: 'bo_pounce_bite', cue: 'bo_feral' }
       );
       if (isBossMode) {
         const m = getMinionAt(state, targetPos);
@@ -440,7 +441,7 @@ export function blackOrderAbilityExecutor(
         }
         events.push(
           { type: 'vfx_beam', kind: 'speed_dash', from: { ...piece.pos }, to: { ...targetPos } },
-          { type: 'sound', sfx: 'capture' }
+          { type: 'sound', sfx: 'capture', unitId: 'bo_outrider', abilityId: 'bo_reckless_charge', cue: 'bo_feral' }
         );
         const m = getMinionAt(state, targetPos);
         const ba = getBossAllyAt(state, targetPos);
@@ -478,8 +479,9 @@ export function blackOrderAbilityExecutor(
 
     case 'bo_chain_pull': {
       events.push(
-        { type: 'vfx_beam', kind: 'chain_pull', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'harpoon' }
+        { type: 'vfx_beam', kind: 'dark_chain', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'cull_impact', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'harpoon', unitId: 'bo_cull', abilityId: 'bo_chain_pull', cue: 'bo_chain_hammer' }
       );
       const dr = Math.sign(targetPos.row - piece.pos.row);
       const dc = Math.sign(targetPos.col - piece.pos.col);
@@ -499,6 +501,16 @@ export function blackOrderAbilityExecutor(
           damageBoss(state, abilityDef.bossDamage, targetPos, 'Цепь Кулла', events);
           stripBossTelegraphsNear(state, targetPos, 1, events);
         }
+        // Impact shockwave around landing cell hits 1 adjacent minion/bossAlly for 10 splash
+        for (const d of ALL_EIGHT_DIRS) {
+          if (state.winner) break;
+          const adj = { row: pullDest.row + d.row, col: pullDest.col + d.col };
+          const adjM = getMinionAt(state, adj);
+          if (adjM) {
+            damageMinion(state, adjM, 10, 'Волна цепи Кулла', events);
+            break;
+          }
+        }
       } else {
         const victim = getPieceAt(state, targetPos);
         if (victim && victim.team !== piece.team) {
@@ -516,6 +528,18 @@ export function blackOrderAbilityExecutor(
               color: 'amber',
             });
           }
+          // Shockwave stuns 1 adjacent enemy near landing!
+          for (const d of ALL_EIGHT_DIRS) {
+            const adj = { row: victim.pos.row + d.row, col: victim.pos.col + d.col };
+            const neighbor = getPieceAt(state, adj);
+            if (neighbor && neighbor.team !== piece.team && neighbor.id !== victim.id) {
+              if (!tryBlockControlWithKrypton(state, neighbor, events)) {
+                neighbor.stunnedTurns = Math.max(neighbor.stunnedTurns ?? 0, 1);
+                events.push({ type: 'floating_text', pos: { ...neighbor.pos }, text: 'УДАР ЦЕПИ!', color: 'amber' });
+              }
+              break;
+            }
+          }
         }
       }
       return { handled: true, ok: true, consumedTurnAction: true };
@@ -525,7 +549,7 @@ export function blackOrderAbilityExecutor(
       const bonus = isBossMode && isBossPhase2OrCharging(state) ? 6 : 0;
       events.push(
         { type: 'vfx_beam', kind: 'energy_spear', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'laser' }
+        { type: 'sound', sfx: 'laser', unitId: 'bo_proxima', abilityId: 'bo_energy_spear', cue: 'bo_spear' }
       );
       if (isBossMode) {
         const m = getMinionAt(state, targetPos);
@@ -558,7 +582,7 @@ export function blackOrderAbilityExecutor(
       const bonus = isBossMode && isBossPhase2OrCharging(state) ? 6 : 0;
       events.push(
         { type: 'vfx_beam', kind: 'energy_spear', from, to: { ...targetPos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'sound', sfx: 'silentSlash', unitId: 'bo_proxima', abilityId: 'bo_swift_lunge', cue: 'bo_spear' }
       );
       if (isCellFree(state, targetPos)) {
         piece.pos = { ...targetPos };
@@ -596,22 +620,55 @@ export function blackOrderAbilityExecutor(
     }
 
     case 'bo_telepathic_stun': {
+      // 2-step Mental Domination (with 1-step fallback when secondaryTarget is omitted!)
       events.push(
-        { type: 'vfx_beam', kind: 'hypnosis_wave', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'hypnosis' }
+        { type: 'vfx_beam', kind: 'psychic_beam', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'psychic_ring', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'hypnosis', unitId: 'bo_supergiant', abilityId: 'bo_telepathic_stun', cue: 'bo_psychic' }
       );
       if (isBossMode) {
         const m = getMinionAt(state, targetPos);
         const ba = getBossAllyAt(state, targetPos);
         if (m) {
-          m.frozenTurns = Math.max(m.frozenTurns, 1);
-          damageMinion(state, m, abilityDef.bossDamage, 'Телепатический захват', events);
+          if (secondaryTarget && chebyshevDist(targetPos, secondaryTarget) === 1) {
+            if (isBossAt(state.boss, secondaryTarget)) {
+              // Slam dominated minion straight into Boss for 24 damage!
+              events.push(
+                { type: 'vfx_beam', kind: 'psychic_beam', from: targetPos, to: secondaryTarget },
+                { type: 'floating_text', pos: secondaryTarget, text: 'КОНТРОЛЬ РАЗУМА! 24', color: 'violet' }
+              );
+              damageBoss(state, 24, secondaryTarget, 'Ментальный контроль Супергиганта', events, { pierceShield: true });
+              damageMinion(state, m, 24, 'Ментальный контроль Супергиганта', events);
+            } else {
+              if (isCellFree(state, secondaryTarget)) m.pos = { ...secondaryTarget };
+              m.frozenTurns = Math.max(m.frozenTurns, 1);
+              damageMinion(state, m, abilityDef.bossDamage, 'Ментальный контроль', events);
+            }
+          } else {
+            m.frozenTurns = Math.max(m.frozenTurns, 1);
+            damageMinion(state, m, abilityDef.bossDamage, 'Ментальный контроль', events);
+          }
         } else if (ba) {
-          ba.stunnedTurns = Math.max(ba.stunnedTurns ?? 0, 1);
-          damageBossAlly(state, ba, abilityDef.bossDamage, 'Телепатический захват', events);
+          if (secondaryTarget && chebyshevDist(targetPos, secondaryTarget) === 1 && isBossAt(state.boss, secondaryTarget)) {
+            events.push(
+              { type: 'vfx_beam', kind: 'psychic_beam', from: targetPos, to: secondaryTarget },
+              { type: 'floating_text', pos: secondaryTarget, text: 'ПРЕДАТЕЛЬСТВО! 24', color: 'violet' }
+            );
+            damageBoss(state, 24, secondaryTarget, 'Ментальный контроль Супергиганта', events, { pierceShield: true });
+            ba.stunnedTurns = Math.max(ba.stunnedTurns ?? 0, 1);
+            damageBossAlly(state, ba, 18, 'Ментальный контроль', events);
+          } else {
+            if (secondaryTarget && chebyshevDist(targetPos, secondaryTarget) === 1 && isCellFree(state, secondaryTarget) && !isImmuneToKnockback(ba, state)) {
+              const prev = { ...ba.pos };
+              ba.pos = { ...secondaryTarget };
+              events.push({ type: 'move', pieceId: ba.id, from: prev, to: { ...secondaryTarget } });
+            }
+            ba.stunnedTurns = Math.max(ba.stunnedTurns ?? 0, 1);
+            damageBossAlly(state, ba, abilityDef.bossDamage, 'Ментальный контроль', events);
+          }
         } else if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, abilityDef.bossDamage, targetPos, 'Телепатический захват', events);
-          stripBossTelegraphsNear(state, targetPos, 1, events);
+          damageBoss(state, abilityDef.bossDamage, targetPos, 'Ментальный контроль', events);
+          stripBossTelegraphsNear(state, targetPos, 2, events);
         }
         healMostWoundedRaidAlly(state, 8, 'Ментальный паразит Супергиганта', events);
       } else {
@@ -619,16 +676,32 @@ export function blackOrderAbilityExecutor(
         if (victim && victim.team !== piece.team) {
           addCooldownPenalty(victim, 1);
           if (!tryBlockControlWithKrypton(state, victim, events)) {
+            if (secondaryTarget && chebyshevDist(targetPos, secondaryTarget) === 1 && !isImmuneToKnockback(victim, state)) {
+              if (isCellFree(state, secondaryTarget)) {
+                const orig = { ...victim.pos };
+                victim.pos = { ...secondaryTarget };
+                events.push(
+                  { type: 'move', pieceId: victim.id, from: orig, to: { ...secondaryTarget } },
+                  { type: 'vfx_burst', kind: 'psychic_ring', pos: { ...secondaryTarget } }
+                );
+              } else {
+                const blocker = getPieceAt(state, secondaryTarget);
+                if (blocker && blocker.team === victim.team && !tryBlockControlWithKrypton(state, blocker, events)) {
+                  blocker.stunnedTurns = Math.max(blocker.stunnedTurns ?? 0, 1);
+                  events.push({ type: 'floating_text', pos: { ...blocker.pos }, text: 'СТОЛКНОВЕНИЕ!', color: 'violet' });
+                }
+              }
+            }
             victim.stunnedTurns = Math.max(victim.stunnedTurns ?? 0, 1);
             events.push({
               type: 'floating_text',
-              pos: { ...targetPos },
-              text: 'ОГЛУШЁН (+1 КД)',
+              pos: { ...victim.pos },
+              text: 'ПОД КОНТРОЛЕМ (+1 КД)',
               color: 'violet',
             });
             addLog(
               state,
-              `Супергигант телепатически оглушила ${getPieceDef(victim).name} (+1 КД)!`,
+              `Супергигант взяла под Ментальный контроль ${getPieceDef(victim).name} (+1 КД)!`,
               'ability'
             );
           }
@@ -639,8 +712,9 @@ export function blackOrderAbilityExecutor(
 
     case 'bo_mind_siphon': {
       events.push(
-        { type: 'vfx_beam', kind: 'dark_tether', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'choke' }
+        { type: 'vfx_beam', kind: 'psychic_beam', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'psychic_ring', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'choke', unitId: 'bo_supergiant', abilityId: 'bo_mind_siphon', cue: 'bo_psychic' }
       );
       if (isBossMode) {
         const m = getMinionAt(state, targetPos);
@@ -683,20 +757,25 @@ export function blackOrderAbilityExecutor(
     case 'bo_cleaving_dash': {
       const from = { ...piece.pos };
       events.push(
-        { type: 'vfx_beam', kind: 'glaive_slash', from, to: { ...targetPos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'glaive_gold_arc', from, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'glaive_curse', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'bo_corvus', abilityId: 'bo_cleaving_dash', cue: 'bo_glaive' }
       );
       if (isBossMode) {
         const m = getMinionAt(state, targetPos);
         const ba = getBossAllyAt(state, targetPos);
         if (m) {
-          const killed = damageMinion(state, m, abilityDef.bossDamage, 'Рассекающий рывок Корвуса', events);
+          const killed = damageMinion(state, m, abilityDef.bossDamage, 'Рывок сквозь строй Корвуса', events);
           if (killed) piece.pos = { ...targetPos };
         } else if (ba) {
-          const killed = damageBossAlly(state, ba, abilityDef.bossDamage, 'Рассекающий рывок Корвуса', events);
+          ba.glaiveCurseTurns = 2;
+          const killed = damageBossAlly(state, ba, abilityDef.bossDamage, 'Рывок сквозь строй Корвуса', events);
           if (killed) piece.pos = { ...targetPos };
+          else events.push({ type: 'floating_text', pos: { ...ba.pos }, text: 'ПРОКЛЯТИЕ +30%', color: 'amber' });
         } else if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, abilityDef.bossDamage, targetPos, 'Рассекающий рывок Корвуса', events);
+          if (state.boss) state.boss.glaiveCurseTurns = 2;
+          damageBoss(state, abilityDef.bossDamage, targetPos, 'Рывок сквозь строй Корвуса', events, { pierceShield: true });
+          events.push({ type: 'floating_text', pos: { ...targetPos }, text: 'ПРОКЛЯТИЕ ГЛЕФЫ +30%', color: 'amber' });
         }
       } else {
         // Check intermediate tile(s) along the straight line for a cleaved enemy
@@ -708,7 +787,8 @@ export function blackOrderAbilityExecutor(
           const p = { row: from.row + dr * step, col: from.col + dc * step };
           const enemy = getPieceAt(state, p);
           if (enemy && enemy.team !== piece.team) {
-            eliminateChessPiece(state, enemy, piece, events, 'Рассекающий рывок Корвуса', {
+            enemy.glaiveCurseTurns = 2;
+            eliminateChessPiece(state, enemy, piece, events, 'Рывок сквозь строй Корвуса', {
               pierceArmor: true,
             });
           }
@@ -725,24 +805,29 @@ export function blackOrderAbilityExecutor(
 
     case 'bo_shadow_strike': {
       events.push(
-        { type: 'vfx_beam', kind: 'glaive_slash', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'vfx_burst', kind: 'silent_slash', pos: { ...targetPos } },
-        { type: 'sound', sfx: 'silentSlash' }
+        { type: 'vfx_beam', kind: 'glaive_gold_arc', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'glaive_curse', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'silentSlash', unitId: 'bo_corvus', abilityId: 'bo_shadow_strike', cue: 'bo_glaive' }
       );
       if (isBossMode) {
         const m = getMinionAt(state, targetPos);
         const ba = getBossAllyAt(state, targetPos);
         if (m) {
-          damageMinion(state, m, m.maxHp, 'Теневой удар Корвуса', events);
+          damageMinion(state, m, m.maxHp, 'Проклятие глефы Корвуса', events);
         } else if (ba) {
-          damageBossAlly(state, ba, abilityDef.bossDamage, 'Теневой удар Корвуса', events);
+          ba.glaiveCurseTurns = 2;
+          damageBossAlly(state, ba, abilityDef.bossDamage, 'Проклятие глефы Корвуса', events);
+          events.push({ type: 'floating_text', pos: { ...ba.pos }, text: 'ПРОКЛЯТИЕ +30%', color: 'amber' });
         } else if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, abilityDef.bossDamage, targetPos, 'Теневой удар Корвуса', events);
+          if (state.boss) state.boss.glaiveCurseTurns = 2;
+          damageBoss(state, abilityDef.bossDamage, targetPos, 'Проклятие глефы Корвуса', events, { pierceShield: true });
+          events.push({ type: 'floating_text', pos: { ...targetPos }, text: 'ПРОКЛЯТИЕ ГЛЕФЫ +30%', color: 'amber' });
         }
       } else {
         const victim = getPieceAt(state, targetPos);
         if (victim && victim.team !== piece.team) {
-          eliminateChessPiece(state, victim, piece, events, 'Теневой удар Корвуса', {
+          victim.glaiveCurseTurns = 2;
+          eliminateChessPiece(state, victim, piece, events, 'Проклятие глефы Корвуса', {
             pierceArmor: true,
           });
         }
@@ -751,45 +836,103 @@ export function blackOrderAbilityExecutor(
     }
 
     case 'bo_tk_throw': {
+      // 2-step Telekinetic Hurl (grab obstacle/boulder/enemy and hurl up to 3 tiles; 1-step fallback when secondaryTarget omitted!)
       events.push(
-        { type: 'vfx_beam', kind: 'force_push', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'choke' }
+        { type: 'vfx_beam', kind: 'telekinesis_throw', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'vfx_burst', kind: 'psychic_ring', pos: { ...targetPos } },
+        { type: 'sound', sfx: 'choke', unitId: 'bo_ebony_maw', abilityId: 'bo_tk_throw', cue: 'bo_telekinesis' }
       );
       const obs = getObstacleAt(state, targetPos);
       if (obs) {
-        state.obstacles = state.obstacles.filter((o) => o.id !== obs.id);
-        events.push(
-          { type: 'vfx_burst', kind: 'obsidian', pos: { ...targetPos } },
-          { type: 'floating_text', pos: { ...targetPos }, text: 'РАЗБИТО!', color: 'violet' }
-        );
+        // Hurl obstacle into secondaryTarget if provided!
+        if (secondaryTarget && !samePos(secondaryTarget, targetPos) && chebyshevDist(targetPos, secondaryTarget) <= 3) {
+          events.push(
+            { type: 'vfx_beam', kind: 'telekinesis_throw', from: { ...targetPos }, to: { ...secondaryTarget } },
+            { type: 'vfx_burst', kind: 'explosion', pos: { ...secondaryTarget } }
+          );
+          destroyObstacleWithShrapnel(state, obs, 'Телекинетический бросок Эбони Мо', events);
+          if (isBossMode) {
+            if (isBossAt(state.boss, secondaryTarget)) {
+              damageBoss(state, 28, secondaryTarget, 'Телекинетический бросок (валун/обломок)', events, { pierceShield: true });
+            } else {
+              const m = getMinionAt(state, secondaryTarget);
+              if (m) damageMinion(state, m, 28, 'Телекинетический бросок', events);
+              const ba = getBossAllyAt(state, secondaryTarget);
+              if (ba) damageBossAlly(state, ba, 28, 'Телекинетический бросок', events);
+            }
+          } else {
+            const impactVictim = getPieceAt(state, secondaryTarget);
+            if (impactVictim && impactVictim.team !== piece.team) {
+              if (isKingUnit(impactVictim)) {
+                if (!tryBlockControlWithKrypton(state, impactVictim, events)) {
+                  impactVictim.stunnedTurns = Math.max(impactVictim.stunnedTurns ?? 0, 1);
+                  events.push({ type: 'floating_text', pos: { ...secondaryTarget }, text: 'ОГЛУШЁН!', color: 'violet' });
+                }
+              } else {
+                eliminateChessPiece(state, impactVictim, piece, events, 'Телекинетический бросок Эбони Мо', {
+                  isIndirect: true,
+                  pierceArmor: true,
+                });
+              }
+            }
+          }
+          addLog(state, `Эбони Мо метнул преграду телекинезом в ${formatCoord(secondaryTarget, boardSize)}!`, 'ability');
+          return { handled: true, ok: true, consumedTurnAction: true };
+        }
+        destroyObstacleWithShrapnel(state, obs, 'Телекинез Эбони Мо', events);
+        events.push({ type: 'floating_text', pos: { ...targetPos }, text: 'РАЗБИТО!', color: 'violet' });
         addLog(state, 'Эбони Мо телекинезом разбил преграду!', 'ability');
         return { handled: true, ok: true, consumedTurnAction: true };
       }
-      const dr = Math.sign(targetPos.row - piece.pos.row);
-      const dc = Math.sign(targetPos.col - piece.pos.col);
+      const dr = secondaryTarget && !samePos(secondaryTarget, targetPos)
+        ? Math.sign(secondaryTarget.row - targetPos.row)
+        : Math.sign(targetPos.row - piece.pos.row);
+      const dc = secondaryTarget && !samePos(secondaryTarget, targetPos)
+        ? Math.sign(secondaryTarget.col - targetPos.col)
+        : Math.sign(targetPos.col - piece.pos.col);
       if (isBossMode) {
         const m = getMinionAt(state, targetPos);
         const ba = getBossAllyAt(state, targetPos);
         if (m) {
-          const killed = damageMinion(state, m, abilityDef.bossDamage, 'Швырок Эбони Мо', events);
-          if (!killed) {
-            for (let s = 0; s < 2; s++) {
-              const nextP = { row: m.pos.row + dr, col: m.pos.col + dc };
-              if (isCellFree(state, nextP)) m.pos = nextP;
-              else break;
+          if (secondaryTarget && chebyshevDist(targetPos, secondaryTarget) <= 3 && isBossAt(state.boss, secondaryTarget)) {
+            events.push({ type: 'vfx_beam', kind: 'telekinesis_throw', from: targetPos, to: secondaryTarget });
+            damageBoss(state, 28, secondaryTarget, 'Швырок миньона Эбони Мо', events, { pierceShield: true });
+            damageMinion(state, m, 24, 'Швырок Эбони Мо', events);
+          } else {
+            const killed = damageMinion(state, m, 22, 'Швырок Эбони Мо', events);
+            if (!killed) {
+              if (secondaryTarget && chebyshevDist(targetPos, secondaryTarget) <= 3 && isCellFree(state, secondaryTarget)) {
+                m.pos = { ...secondaryTarget };
+              } else {
+                for (let s = 0; s < 2; s++) {
+                  const nextP = { row: m.pos.row + dr, col: m.pos.col + dc };
+                  if (isCellFree(state, nextP)) m.pos = nextP;
+                  else break;
+                }
+              }
             }
           }
         } else if (ba) {
-          const killed = damageBossAlly(state, ba, abilityDef.bossDamage, 'Швырок Эбони Мо', events);
-          if (!killed && !isImmuneToKnockback(ba, state)) {
-            for (let s = 0; s < 2; s++) {
-              const nextP = { row: ba.pos.row + dr, col: ba.pos.col + dc };
-              if (isCellFree(state, nextP)) ba.pos = nextP;
-              else break;
+          if (secondaryTarget && chebyshevDist(targetPos, secondaryTarget) <= 3 && isBossAt(state.boss, secondaryTarget)) {
+            events.push({ type: 'vfx_beam', kind: 'telekinesis_throw', from: targetPos, to: secondaryTarget });
+            damageBoss(state, 28, secondaryTarget, 'Швырок Эбони Мо', events, { pierceShield: true });
+            damageBossAlly(state, ba, 22, 'Швырок Эбони Мо', events);
+          } else {
+            const killed = damageBossAlly(state, ba, 22, 'Швырок Эбони Мо', events);
+            if (!killed && !isImmuneToKnockback(ba, state)) {
+              if (secondaryTarget && chebyshevDist(targetPos, secondaryTarget) <= 3 && isCellFree(state, secondaryTarget)) {
+                ba.pos = { ...secondaryTarget };
+              } else {
+                for (let s = 0; s < 2; s++) {
+                  const nextP = { row: ba.pos.row + dr, col: ba.pos.col + dc };
+                  if (isCellFree(state, nextP)) ba.pos = nextP;
+                  else break;
+                }
+              }
             }
           }
         } else if (isBossAt(state.boss, targetPos)) {
-          damageBoss(state, abilityDef.bossDamage, targetPos, 'Швырок Эбони Мо', events);
+          damageBoss(state, 24, targetPos, 'Телекинетический швырок Эбони Мо', events, { pierceShield: true });
           stripBossTelegraphsNear(state, targetPos, 2, events);
         }
       } else {
@@ -798,16 +941,32 @@ export function blackOrderAbilityExecutor(
           if (!isImmuneToKnockback(victim, state)) {
             const orig = { ...victim.pos };
             let collided = false;
-            for (let s = 0; s < 2; s++) {
-              const nextP = { row: victim.pos.row + dr, col: victim.pos.col + dc };
-              if (!inBounds(nextP, boardSize)) {
+            if (secondaryTarget && !samePos(secondaryTarget, targetPos) && chebyshevDist(targetPos, secondaryTarget) <= 3) {
+              events.push({ type: 'vfx_beam', kind: 'telekinesis_throw', from: orig, to: { ...secondaryTarget } });
+              if (isCellFree(state, secondaryTarget)) {
+                victim.pos = { ...secondaryTarget };
+              } else {
+                const impactTarget = getPieceAt(state, secondaryTarget);
                 collided = true;
-                break;
+                if (impactTarget && impactTarget.team !== piece.team && impactTarget.id !== victim.id) {
+                  if (!tryBlockControlWithKrypton(state, impactTarget, events)) {
+                    impactTarget.stunnedTurns = Math.max(impactTarget.stunnedTurns ?? 0, 1);
+                    events.push({ type: 'floating_text', pos: { ...impactTarget.pos }, text: 'СТОЛКНОВЕНИЕ!', color: 'violet' });
+                  }
+                }
               }
-              if (isCellFree(state, nextP)) victim.pos = nextP;
-              else {
-                collided = true;
-                break;
+            } else {
+              for (let s = 0; s < 2; s++) {
+                const nextP = { row: victim.pos.row + dr, col: victim.pos.col + dc };
+                if (!inBounds(nextP, boardSize)) {
+                  collided = true;
+                  break;
+                }
+                if (isCellFree(state, nextP)) victim.pos = nextP;
+                else {
+                  collided = true;
+                  break;
+                }
               }
             }
             if (!samePos(orig, victim.pos)) {
@@ -825,8 +984,8 @@ export function blackOrderAbilityExecutor(
 
     case 'bo_shard_barrage': {
       events.push(
-        { type: 'vfx_beam', kind: 'glaive_slash', from: { ...piece.pos }, to: { ...targetPos } },
-        { type: 'sound', sfx: 'sniperShot' }
+        { type: 'vfx_beam', kind: 'telekinesis_throw', from: { ...piece.pos }, to: { ...targetPos } },
+        { type: 'sound', sfx: 'sniperShot', unitId: 'bo_ebony_maw', abilityId: 'bo_shard_barrage', cue: 'bo_telekinesis' }
       );
       const obs = getObstacleAt(state, targetPos);
       if (obs) {

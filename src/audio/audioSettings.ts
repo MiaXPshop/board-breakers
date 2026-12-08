@@ -9,7 +9,7 @@ export type TrackPreferences = Record<MusicMood, TrackChoice>;
 export type SfxVariantMode = 'random' | SfxVariantIndex;
 
 export const AUDIO_SETTINGS_VERSION = 2;
-export const AUDIO_ASSET_CACHE_VERSION = '1.5.0-1';
+export const AUDIO_ASSET_CACHE_VERSION = '1.5.0-2';
 
 export interface AudioSettings {
   version: number;
